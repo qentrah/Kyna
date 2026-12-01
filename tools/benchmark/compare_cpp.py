@@ -51,10 +51,10 @@ def measurement_orders(labels):
     return rotations + [rotation[::-1] for rotation in rotations]
 
 
-def measure(binaries, args, expected, rounds, env, timeout=30):
+def measure(binaries, args, expected, rounds, env, timeout=30, warmups=6):
     samples = {name: [] for name in binaries}
     orders = measurement_orders(binaries)
-    for i in range(6 + rounds):
+    for i in range(warmups + rounds):
         for name in orders[i % len(orders)]:
             start = time.perf_counter_ns()
             result = subprocess.run([binaries[name], *args], stdout=subprocess.PIPE,
@@ -62,7 +62,7 @@ def measure(binaries, args, expected, rounds, env, timeout=30):
             elapsed = time.perf_counter_ns() - start
             if result.returncode or result.stdout.splitlines() != str(expected).encode().splitlines():
                 raise RuntimeError(f"{name} exited {result.returncode}: {result.stdout!r} {result.stderr!r}")
-            if i >= 6:
+            if i >= warmups:
                 samples[name].append(elapsed / 1_000_000)
     medians = {name: statistics.median(times) for name, times in samples.items()}
     run = {"arguments": args, "expected": expected, "samples_ms": samples, "median_ms": medians}
@@ -97,6 +97,8 @@ def main():
                            help="test Kyna against the Benchmarks Game n-body workload")
     workloads.add_argument("--published-fannkuch", action="store_true",
                            help="test Kyna on the Benchmarks Game fannkuch-redux workload")
+    parser.add_argument("--fannkuch-full", action="store_true",
+                        help="include N = 12 with --published-fannkuch")
     parser.add_argument("--nbody-full", action="store_true",
                         help="include 50 million steps with --published-nbody")
     parser.add_argument("--compare-precompiled", action="store_true",
@@ -104,6 +106,7 @@ def main():
     parser.add_argument("--cold-build-rounds", type=int, default=1,
                         help="empty-cache builds per compiler with --compare-precompiled")
     parser.add_argument("--build-rounds", type=int, default=1)
+    parser.add_argument("--warmups", type=int, default=6)
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
     options = parser.parse_args()
@@ -111,6 +114,10 @@ def main():
         parser.error("--cpp-executable requires --game-only")
     if options.cpp_executable and not options.cpp_executable.is_file():
         parser.error(f"missing C++ executable: {options.cpp_executable}")
+    if options.fannkuch_full and not options.published_fannkuch:
+        parser.error("--fannkuch-full requires --published-fannkuch")
+    if options.warmups < 0:
+        parser.error("--warmups cannot be negative")
     if options.nbody_full and not options.published_nbody:
         parser.error("--nbody-full requires --published-nbody")
     published = options.published_spectral or options.published_nbody or options.published_fannkuch
@@ -142,7 +149,7 @@ def main():
     if options.compare_precompiled:
         precompiled = {f"precompiled_{label}": executable for label, executable in compilers.items()}
         compilers.update(precompiled)
-    report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6, "build_rounds": options.build_rounds,
+    report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": options.warmups, "build_rounds": options.build_rounds,
               "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
               "cpp_version": (subprocess.check_output([options.cxx, "--version"], text=True).splitlines()[0]
@@ -185,6 +192,9 @@ def main():
                 ("fannkuch_7", "fannkuch_redux", ["7"], "228\nPfannkuchen(7) = 16"),
                 ("fannkuch_10", "fannkuch_redux", ["10"], "73196\nPfannkuchen(10) = 38"),
             ])
+            if options.fannkuch_full:
+                cases.append(("fannkuch_12", "fannkuch_redux", ["12"],
+                              "3968050\nPfannkuchen(12) = 65"))
         else:
             cases.extend((f"game_{actors}", "game_sim", [str(actors), str(frames)], expected)
                          for actors, frames, expected in GAME_CASES)
@@ -248,7 +258,7 @@ def main():
                 built[source] = (binaries, build_samples)
             binaries, build_samples = built[source]
             run = measure(binaries, args, expected, options.rounds, env,
-                          timeout=120 if published else 30)
+                          timeout=120 if published else 30, warmups=options.warmups)
             run["build_samples_ms"] = build_samples
             run["build_ms"] = {label: statistics.median(samples)
                                for label, samples in build_samples.items()}

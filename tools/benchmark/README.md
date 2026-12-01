@@ -66,4 +66,4 @@ The 1,000-step output comes from the [Benchmarks Game reference](https://benchma
 python3 tools/benchmark/compare_cpp.py --published-fannkuch --compare-precompiled --rounds 8 --output build-benchmark/fannkuch.json
 ```
 
-The harness checks the [published output for N = 7](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/fannkuchredux-output.txt) and the recorded scalar Kyna output for N = 10. The saved C++ timing uses N = 12 on the Benchmarks Game host. Build `programs/published/fannkuch_redux.ky` and run the resulting executable with argument `12` to measure the full published input locally.
+The harness checks the [published output for N = 7](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/fannkuchredux-output.txt) and the recorded scalar Kyna output for N = 10. The saved C++ timing uses N = 12 on the Benchmarks Game host. Pass `--fannkuch-full` to also check and time N = 12 using the earlier scalar Kyna output. Try `--rounds 2 --warmups 0` for a quick initial measurement, since each full run takes much longer than N = 10.
