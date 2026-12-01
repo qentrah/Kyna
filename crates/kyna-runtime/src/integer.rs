@@ -45,6 +45,19 @@ pub fn square(value: i64) -> i64 {
 }
 
 #[inline]
+pub fn consecutive_product(value: i64, successor: i64) -> i64 {
+    if value.wrapping_add(1) != successor {
+        return multiply(value, successor);
+    }
+    // The caller evaluates checked value + 1 first. The extrema here are
+    // the bounds for value * (value + 1) <= i64::MAX.
+    if !(-3_037_000_500..=3_037_000_499).contains(&value) {
+        fail("KRT2204", "integer overflow while evaluating 'multiply'");
+    }
+    value.wrapping_mul(successor)
+}
+
+#[inline]
 pub fn multiply(a: i64, b: i64) -> i64 {
     a.checked_mul(b)
         .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'multiply'"))

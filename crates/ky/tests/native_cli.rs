@@ -293,3 +293,57 @@ print(exercise(argInt(0)));"#,
     assert_eq!(report["diagnostics"][0]["code"], "KRT2104");
     assert_eq!(report["diagnostics"][0]["range"]["start"]["line"], 5);
 }
+
+#[test]
+fn consecutive_integer_product_keeps_both_overflow_sites() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("consecutive.ky");
+    let exe = dir
+        .path()
+        .join(format!("consecutive{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        "fn product(x: int): int { return x * (x + 1); }\nprint(product(argInt(0)));\n",
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    for x in [-3_037_000_500_i64, -1, 0, 3_037_000_499] {
+        let run = Command::new(&exe).arg(x.to_string()).output().unwrap();
+        assert!(run.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout).trim_end(),
+            (x * (x + 1)).to_string()
+        );
+    }
+    for (x, operator) in [
+        (i64::MAX, "+"),
+        (i64::MIN, "*"),
+        (3_037_000_500, "*"),
+        (-3_037_000_501, "*"),
+    ] {
+        let run = Command::new(&exe)
+            .env("KYNA_DIAGNOSTIC_FORMAT", "json")
+            .arg(x.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(run.status.code(), Some(1));
+        let report: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
+        let error = &report["diagnostics"][0];
+        assert_eq!(error["code"], "KRT2204");
+        assert_eq!(
+            error["range"]["start"]["column"],
+            if operator == "+" { 41 } else { 36 }
+        );
+    }
+}

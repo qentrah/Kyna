@@ -259,8 +259,26 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_expr(out, a);
             out.push(')');
         }
+        Expr::Mul(a, b) if is_successor(a, b) => {
+            emit_binary(out, "consecutive_product", a, b);
+        }
         Expr::Mul(a, b) => emit_binary(out, "multiply", a, b),
     }
+}
+
+// Match a repeated scalar read with an increment, without changing evaluation
+// order or discarding the increment's own checked operation and source site.
+fn is_successor(value: &Expr, successor: &Expr) -> bool {
+    let Expr::Local(slot) = value else {
+        return false;
+    };
+    let mut successor = successor;
+    while let Expr::At(_, inner) = successor {
+        successor = inner;
+    }
+    matches!(successor, Expr::Add(left, right)
+        if matches!(left.as_ref(), Expr::Local(other) if slot == other)
+            && matches!(right.as_ref(), Expr::Int(1)))
 }
 
 // Borrow a destination local only when evaluation cannot replace its handle.
