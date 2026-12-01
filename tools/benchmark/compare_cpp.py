@@ -95,6 +95,8 @@ def main():
                            help="test Kyna at the Benchmarks Game spectral-norm sizes")
     workloads.add_argument("--published-nbody", action="store_true",
                            help="test Kyna against the Benchmarks Game n-body workload")
+    workloads.add_argument("--published-fannkuch", action="store_true",
+                           help="test Kyna on the Benchmarks Game fannkuch-redux workload")
     parser.add_argument("--nbody-full", action="store_true",
                         help="include 50 million steps with --published-nbody")
     parser.add_argument("--compare-precompiled", action="store_true",
@@ -111,7 +113,7 @@ def main():
         parser.error(f"missing C++ executable: {options.cpp_executable}")
     if options.nbody_full and not options.published_nbody:
         parser.error("--nbody-full requires --published-nbody")
-    published = options.published_spectral or options.published_nbody
+    published = options.published_spectral or options.published_nbody or options.published_fannkuch
     if options.build_cpp and published:
         parser.error("published workloads use saved C++ measurements")
     build_cpp = options.build_cpp
@@ -178,12 +180,17 @@ def main():
                           ("nbody_5000000", "nbody", ["5000000"], "-0.169075164\n-0.169083134")])
             if options.nbody_full:
                 cases.append(("nbody_50000000", "nbody", ["50000000"], "-0.169075164\n-0.169059907"))
+        elif options.published_fannkuch:
+            cases.extend([
+                ("fannkuch_7", "fannkuch_redux", ["7"], "228\nPfannkuchen(7) = 16"),
+                ("fannkuch_10", "fannkuch_redux", ["10"], "73196\nPfannkuchen(10) = 38"),
+            ])
         else:
             cases.extend((f"game_{actors}", "game_sim", [str(actors), str(frames)], expected)
                          for actors, frames, expected in GAME_CASES)
         built = {}
         for name, source, args, expected in cases:
-            if source in {"spectral_norm", "nbody"}:
+            if source in {"spectral_norm", "nbody", "fannkuch_redux"}:
                 cpp = None
                 kyna = PROGRAMS / f"published/{source}.ky"
             elif source in {"prime_limit", "game_sim"}:

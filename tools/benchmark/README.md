@@ -59,3 +59,11 @@ python3 tools/benchmark/compare_cpp.py --published-nbody --compare-precompiled -
 ```
 
 The 1,000-step output comes from the [Benchmarks Game reference](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/nbody-output.txt). The 5,000,000-step expectation was recorded from Kyna's boxed implementation. The report includes published C++ timings from a separate machine. Pass `--nbody-full` to include the published 50,000,000-step input. The runner verifies both output lines using the previously recorded scalar Kyna result.
+
+### Published fannkuch-redux workload
+
+```sh
+python3 tools/benchmark/compare_cpp.py --published-fannkuch --compare-precompiled --rounds 8 --output build-benchmark/fannkuch.json
+```
+
+The harness checks the [published output for N = 7](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/fannkuchredux-output.txt) and the recorded scalar Kyna output for N = 10. The saved C++ timing uses N = 12 on the Benchmarks Game host. Build `programs/published/fannkuch_redux.ky` and run the resulting executable with argument `12` to measure the full published input locally.
