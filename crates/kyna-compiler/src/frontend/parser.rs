@@ -19,6 +19,7 @@ pub(super) struct Parser<'s> {
     pub(super) expression_start: usize,
     pub(super) operand_depth: usize,
     pub(super) globals: Scope<'s>,
+    private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
     signatures: HashMap<&'s str, Signature>,
     pub(super) builtin_values: HashMap<&'s str, (usize, usize)>,
     pub(super) result: Option<Type>,
@@ -57,6 +58,7 @@ pub(super) fn program<'s>(
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
         globals: Scope::default(),
+        private_scalars: Default::default(),
         result: None,
         loops: Vec::new(),
         next_loop: 0,
@@ -120,6 +122,7 @@ pub(super) fn program<'s>(
     let mut program = Program {
         sites: Vec::new(),
         body_offsets: Vec::new(),
+        private_scalars: Default::default(),
         declarations: Vec::new(),
         cells: Default::default(),
         functions: hosts
@@ -190,6 +193,7 @@ pub(super) fn program<'s>(
             .declarations
             .push(super::declarations::declaration(&p.tokens[start..p.cursor]));
     }
+    program.private_scalars = p.private_scalars;
     program.sites = p.sites;
     program.cells = p.cells;
     program.functions.extend(
@@ -564,6 +568,17 @@ impl<'s> Parser<'s> {
         let expr = self.coerce(value, ty, name)?;
         if !in_function && depth == 0 {
             let id = self.globals.bind(name, ty, mutable)?;
+            if matches!(
+                ty,
+                Type::Int | Type::Bool | Type::Float | Type::Char | Type::Func(_)
+            ) {
+                let fixed_function = match expr {
+                    super::Expr::Function(id) => Some(id),
+                    _ => None,
+                };
+                self.private_scalars
+                    .insert(id, super::PrivateBinding { ty, fixed_function });
+            }
             Ok(Stmt::DefineGlobal(id, Value::new(expr, ty).boxed()))
         } else {
             Ok(Stmt::Let(scope.bind(name, ty, mutable)?, expr))
@@ -591,17 +606,29 @@ impl<'s> Parser<'s> {
             error
         })?;
         Ok(if global {
+            if let Some(private) = self.private_scalars.get_mut(&binding.slot) {
+                private.fixed_function = None;
+            }
             Stmt::AssignGlobal(binding.slot, Value::new(value, binding.ty).boxed())
         } else {
             Stmt::Assign(binding.slot, value)
         })
     }
 
-    pub(super) fn find_binding(&self, scope: &Scope<'s>, name: &str) -> Option<(Binding, bool)> {
-        scope
-            .lookup(name)
-            .map(|b| (b, false))
-            .or_else(|| self.globals.lookup(name).map(|b| (b, true)))
+    pub(super) fn find_binding(
+        &mut self,
+        scope: &Scope<'s>,
+        name: &str,
+    ) -> Option<(Binding, bool)> {
+        if let Some(binding) = scope.lookup(name) {
+            return Some((binding, false));
+        }
+        let binding = self.globals.lookup(name)?;
+        // Functions, methods and closures must see the same session slot.
+        if self.result.is_some() {
+            self.private_scalars.remove(&binding.slot);
+        }
+        Some((binding, true))
     }
 
     pub(super) fn temp(&mut self) -> usize {

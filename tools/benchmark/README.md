@@ -10,3 +10,11 @@ python3 tools/benchmark/run_native_benchmark.py --build build-benchmark \
 ```
 
 It checks hull coordinates and the delivery of 1,000 timer callbacks, then records executable size, wall time and peak RSS. Use `--baseline native-baseline.json` on subsequent runs to compare timings.
+
+To compare native Kyna execution with optimized C++, run this in a full checkout with a C++17 compiler installed.
+
+```sh
+python3 tools/benchmark/compare_cpp.py --ky target/release/ky --output timings.json
+```
+
+The benchmark builds each pair once, alternates execution order and checks the expected output on every run. Timings include process startup and exclude compilation. The five historical C++ sources come from commit `fc361b3`. For a shallow checkout, supply their directory with `--cpp-dir`. The additional prime-counting workload takes a limit of one million at runtime and uses signed 64-bit arithmetic in both languages. The JSON report includes all samples, medians, compiler versions and the Kyna/C++ time ratio. CI checks the outputs and uploads the timings. Run on the same idle machine for speed comparisons.

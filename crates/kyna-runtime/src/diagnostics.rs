@@ -53,8 +53,11 @@ fn quote_diagnostic(s: &str) -> String {
     out.push('"');
     out
 }
+pub fn json_diagnostics() -> bool {
+    std::env::var_os("KYNA_DIAGNOSTIC_FORMAT").as_deref() == Some(std::ffi::OsStr::new("json"))
+}
 fn report_error(code: &str, message: &str) -> ! {
-    if std::env::var_os("KYNA_DIAGNOSTIC_FORMAT").as_deref() == Some(std::ffi::OsStr::new("json")) {
+    if json_diagnostics() {
         let (site, frames)=CALLS.with_borrow(|calls|{
             let site=calls.iter().rev().find_map(|(_,s)|*s);
             let mut frames=Vec::new();

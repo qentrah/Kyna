@@ -72,3 +72,66 @@ fn build_runs_and_failed_rebuild_preserves_output() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn optimized_scalar_code_preserves_shared_writes_and_square_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("bounds.ky");
+    let exe = dir
+        .path()
+        .join(format!("bounds{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        "var shared = 0;
+fn store(x: int): int { shared = x; return x * x; }
+var value = argInt(0);
+fn identity(x: int): int { return x; }
+var callback = identity;
+if (value != 0) { callback = store; }
+var fixed = identity;
+print(fixed(callback(value)), shared);",
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    for x in [3_037_000_499_i64, -3_037_000_499, 0] {
+        let run = Command::new(&exe).arg(x.to_string()).output().unwrap();
+        assert!(run.status.success());
+        assert_eq!(
+            String::from_utf8(run.stdout).unwrap().trim_end(),
+            format!("{} {x}", x * x)
+        );
+    }
+    for x in [3_037_000_500_i64, -3_037_000_500, i64::MIN, i64::MAX] {
+        for mode in ["text", "json"] {
+            let run = Command::new(&exe)
+                .env("KYNA_DIAGNOSTIC_FORMAT", mode)
+                .arg(x.to_string())
+                .output()
+                .unwrap();
+            assert_eq!(run.status.code(), Some(1));
+            if mode == "json" {
+                let report: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
+                let error = &report["diagnostics"][0];
+                assert_eq!(error["code"], "KRT2204");
+                assert_eq!(error["callFrames"][0]["function"], "store");
+                assert_eq!(error["range"]["start"]["line"], 2);
+            } else {
+                assert_eq!(
+                    String::from_utf8(run.stderr).unwrap().trim_end(),
+                    "KRT2204: integer overflow while evaluating 'multiply'"
+                );
+            }
+        }
+    }
+}

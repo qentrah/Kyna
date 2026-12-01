@@ -51,10 +51,17 @@ pub struct SourceLocation {
     pub column: usize,
 }
 
+#[derive(Debug, Copy, Clone)]
+pub struct PrivateBinding {
+    pub ty: Type,
+    pub fixed_function: Option<usize>,
+}
+
 #[derive(Debug)]
 pub struct Program {
     pub sites: Vec<SourceLocation>,
     pub body_offsets: Vec<usize>,
+    pub private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,
     pub declarations: Vec<Declaration>,
     pub cells: std::collections::BTreeSet<usize>,
     pub functions: Vec<Function>,

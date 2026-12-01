@@ -1,5 +1,5 @@
 //! Emits Rust from checked operations and links a standalone host executable.
-use crate::frontend::{BinaryOp, Comparison, Expr, Function, Program, Stmt, Type};
+use crate::frontend::{BinaryOp, Comparison, Expr, Function, PrivateBinding, Program, Stmt, Type};
 use std::fmt::Write;
 use std::fs;
 use std::io;
@@ -13,6 +13,7 @@ struct Source {
     gui: bool,
     science: bool,
     services: bool,
+    private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,
     frame: Frame,
 }
 #[derive(Default)]
@@ -48,13 +49,20 @@ fn emit_boxed(out: &mut Source, value: &Expr) {
 fn emit_expr(out: &mut Source, expr: &Expr) {
     match expr {
         Expr::At(site, expr) => {
-            write!(out, "{{let _operation=rt::operation(SITES[{site}]);").unwrap();
+            write!(
+                out,
+                "{{let _operation=TRACE.then(|| rt::operation(SITES[{site}]));"
+            )
+            .unwrap();
             emit_expr(out, expr);
             out.push('}');
         }
         Expr::SelfClosure => out.push_str("this.clone()"),
         Expr::Closure(f, captures) => emit_closure(out, f, captures),
         Expr::Null => out.push_str("rt::Null"),
+        Expr::Global(id) if out.private_scalars.contains_key(id) => {
+            write!(out, "rt::Value::from(g{id}.clone())").unwrap()
+        }
         Expr::Global(id) => write!(out, "globals.get({id})").unwrap(),
         Expr::Block(body, value) => {
             out.push('{');
@@ -72,7 +80,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_fields(out, fields);
             out.push_str("],vec![");
             for (name, id) in methods {
-                write!(out, "({name:?},func{id}()),").unwrap();
+                write!(out, "({name:?},func{id}::<TRACE>()),").unwrap();
             }
             out.push_str("])");
         }
@@ -83,6 +91,16 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
         }
         Expr::BoxValue(e) => emit_boxed(out, e),
         Expr::UnboxValue(ty, e) => {
+            if let Expr::Global(id) = e.as_ref() {
+                if out
+                    .private_scalars
+                    .get(id)
+                    .is_some_and(|binding| binding.ty == *ty)
+                {
+                    write!(out, "g{id}.clone()").unwrap();
+                    return;
+                }
+            }
             write!(out, "rt::coerce::<{}>(", rust_type(ty)).unwrap();
             emit_expr(out, e);
             out.push(')');
@@ -99,8 +117,16 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_boxed(out, x);
             write!(out, ",{k:?})").unwrap();
         }
-        Expr::Function(id) => write!(out, "func{id}()").unwrap(),
+        Expr::Function(id) => write!(out, "func{id}::<TRACE>()").unwrap(),
         Expr::Invoke(f, args) => {
+            if let Expr::Global(slot) = f.as_ref() {
+                if let Some(id) = out.private_scalars.get(slot).and_then(|b| b.fixed_function) {
+                    write!(out, "apply{id}::<TRACE>(globals,depth+1,[").unwrap();
+                    emit_list(out, args);
+                    out.push_str("])");
+                    return;
+                }
+            }
             out.push_str("rt::invoke(globals,");
             emit_boxed(out, f);
             out.push_str(",depth+1,vec![");
@@ -165,7 +191,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
         }
         Expr::Local(index) => write!(out, "v{index}.clone()").unwrap(),
         Expr::Call(index, arguments) => {
-            write!(out, "f{index}(globals,depth + 1,").unwrap();
+            write!(out, "f{index}::<TRACE>(globals,depth + 1,").unwrap();
             for arg in arguments {
                 emit_expr(out, arg);
                 out.push(',');
@@ -193,6 +219,14 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
         Expr::Div(a, b) => emit_binary(out, "divide", a, b),
         Expr::Add(a, b) => emit_binary(out, "add", a, b),
         Expr::Sub(a, b) => emit_binary(out, "subtract", a, b),
+        Expr::Mul(a, b)
+            if matches!((a.as_ref(), b.as_ref()),
+            (Expr::Local(i), Expr::Local(j)) if i == j) =>
+        {
+            out.push_str("rt::square(");
+            emit_expr(out, a);
+            out.push(')');
+        }
         Expr::Mul(a, b) => emit_binary(out, "multiply", a, b),
     }
 }
@@ -263,7 +297,7 @@ fn emit_closure(out: &mut Source, f: &Function, captures: &[(usize, usize)]) {
 }
 
 fn emit_function_body(out: &mut Source, f: &Function) {
-    writeln!(out, "let _frame=rt::frame({:?});", f.name).unwrap();
+    writeln!(out, "let _frame=TRACE.then(|| rt::frame({:?}));", f.name).unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
         result: Some(f.result),
@@ -332,7 +366,7 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
     for statement in statements {
         let expr = match statement {
             Stmt::Site(index) => {
-                writeln!(out, "rt::at(SITES[{index}]);").unwrap();
+                writeln!(out, "if TRACE {{ rt::at(SITES[{index}]); }}").unwrap();
                 continue;
             }
             Stmt::Throw(e) => {
@@ -377,6 +411,12 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
             }
             Stmt::Continue(id) if out.frame.guarded && !out.frame.loops.contains(id) => {
                 write!(out, "return rt::Flow::Continue({id});").unwrap();
+                continue;
+            }
+            Stmt::AssignGlobal(id, expr) if out.private_scalars.contains_key(id) => {
+                write!(out, "g{id} = ").unwrap();
+                emit_scalar_initializer(out, expr);
+                out.push_str(";\n");
                 continue;
             }
             Stmt::DefineGlobal(id, expr) | Stmt::AssignGlobal(id, expr) => {
@@ -492,6 +532,15 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
     }
 }
 
+// These expressions have already been coerced to the declared binding type.
+fn emit_scalar_initializer(out: &mut Source, value: &Expr) {
+    if let Expr::BoxValue(inner) = value {
+        emit_expr(out, inner);
+    } else {
+        emit_expr(out, value);
+    }
+}
+
 fn rust_type(ty: &Type) -> &'static str {
     match ty {
         Type::Any | Type::Optional(_) | Type::Num | Type::Func(_) | Type::Union(_) => "rt::Value",
@@ -522,15 +571,16 @@ fn emit(program: &Program) -> Source {
         let n = function.params.len();
         writeln!(
             out,
-            "fn func{id}() -> rt::Value {{ rt::Value::Function({id},{n},|globals,depth,args| {{"
+            "fn func{id}<const TRACE: bool>() -> rt::Value {{ rt::Value::Function({id},{n},apply{id}::<TRACE>) }}"
         )
         .unwrap();
+        writeln!(out, "fn apply{id}<const TRACE: bool>(globals:&rt::Globals,depth:usize,args:impl IntoIterator<Item=rt::Value,IntoIter:ExactSizeIterator>)->rt::Value {{").unwrap();
         writeln!(
             out,
-            "rt::arity({n},args.len()); let mut args=args.into_iter();"
+            "let mut args=args.into_iter(); rt::arity({n},args.len());"
         )
         .unwrap();
-        write!(out, "rt::Value::from(f{id}(globals,depth,").unwrap();
+        write!(out, "rt::Value::from(f{id}::<TRACE>(globals,depth,").unwrap();
         for ty in &function.params {
             write!(
                 out,
@@ -539,8 +589,12 @@ fn emit(program: &Program) -> Source {
             )
             .unwrap();
         }
-        out.push_str(")) }) }\n");
-        write!(out, "fn f{id}(globals:&rt::Globals, depth: usize,").unwrap();
+        out.push_str(")) }\n");
+        write!(
+            out,
+            "fn f{id}<const TRACE: bool>(globals:&rt::Globals, depth: usize,"
+        )
+        .unwrap();
         for (param, ty) in function.params.iter().enumerate() {
             write!(out, "mut v{param}: {},", rust_type(ty)).unwrap();
         }
@@ -549,12 +603,26 @@ fn emit(program: &Program) -> Source {
         emit_function_body(&mut out, function);
         out.push_str("}\n");
     }
-    out.push_str("fn main() {\nlet _frame=rt::frame(\"<module>\");let depth:usize=0;let globals=&rt::Globals::default();\n");
+    // Select tracing once at process entry so plain-text execution pays no
+    // per-operation stack bookkeeping. Both paths use the same checked IR.
+    out.push_str("fn main() { if rt::json_diagnostics() { run::<true>() } else { run::<false>() } }\nfn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
     out.frame = Frame {
         cells: program.cells.clone(),
         ..Frame::default()
     };
-    emit_statements(&mut out, &program.body);
+    for stmt in &program.body {
+        if let Stmt::DefineGlobal(id, value) = stmt {
+            if let Some(binding) = program.private_scalars.get(id) {
+                writeln!(out, "let mut g{id}: {} = ", rust_type(&binding.ty)).unwrap();
+                emit_scalar_initializer(&mut out, value);
+                out.push_str(";\n");
+                // Enable direct reads only after an executed module initializer.
+                out.private_scalars.insert(*id, *binding);
+                continue;
+            }
+        }
+        emit_statements(&mut out, std::slice::from_ref(stmt));
+    }
     out.push_str("}\nmod rt {\n");
     out.push_str(kyna_runtime::RUNTIME_SOURCE);
     if out.services {

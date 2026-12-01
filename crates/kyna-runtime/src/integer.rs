@@ -31,6 +31,17 @@ pub fn subtract(a: i64, b: i64) -> i64 {
         .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'subtract'"))
 }
 
+#[inline]
+pub fn square(value: i64) -> i64 {
+    // floor(sqrt(i64::MAX)). Check the operand once to avoid computing
+    // the high half of a wide product on every iteration.
+    const MAX_ROOT: i64 = 3_037_000_499;
+    if !(-MAX_ROOT..=MAX_ROOT).contains(&value) {
+        fail("KRT2204", "integer overflow while evaluating 'multiply'");
+    }
+    value.wrapping_mul(value)
+}
+
 pub fn multiply(a: i64, b: i64) -> i64 {
     a.checked_mul(b)
         .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'multiply'"))
