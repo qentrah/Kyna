@@ -32,6 +32,12 @@ fn rustc() -> Command {
     command
 }
 
+fn omit_error_handlers(compiler: &mut Command) {
+    // This configuration reports Kyna errors and exits directly. No generated
+    // code can catch Rust's unwind marker in this mode.
+    compiler.args(["--cfg=kyna_omit_error_handlers", "-C", "panic=abort"]);
+}
+
 // Build beside the final output, so atomic publication works across mount points.
 struct BuildDir(PathBuf);
 
@@ -96,7 +102,7 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
             .push_str("extern crate kyna_precompiled_runtime as rt;\n");
     } else {
         if !generated.uses_error_handlers {
-            compiler.arg("--cfg=kyna_omit_error_handlers");
+            omit_error_handlers(&mut compiler);
         }
         generated.append_runtime();
     }
@@ -181,7 +187,7 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
         fs::write(&source, generated.code).map_err(|e| e.to_string())?;
         let mut compiler = rustc();
         if !generated.uses_error_handlers {
-            compiler.arg("--cfg=kyna_omit_error_handlers");
+            omit_error_handlers(&mut compiler);
         }
         compiler.arg(emit_arg).arg("--").arg(source).output()
     }

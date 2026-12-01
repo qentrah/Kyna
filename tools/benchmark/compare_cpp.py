@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import random
 import statistics
 import subprocess
 import tempfile
@@ -23,6 +24,14 @@ GAME_CASES = [
     (8192, 240, 1882829121),
     (32768, 240, 1114779253),
 ]
+
+
+def paired_ratio(timings, reference):
+    ratios = [elapsed / baseline for elapsed, baseline in zip(timings, reference, strict=True)]
+    rng = random.Random(0)
+    estimate = sorted(statistics.median(rng.choices(ratios, k=len(ratios))) for _ in range(2000))
+    return {"median_ratio": statistics.median(ratios),
+            "bootstrap_95_percent": [estimate[50], estimate[1949]]}
 
 
 def measure(binaries, args, expected, rounds, env, timeout=30):
@@ -42,6 +51,10 @@ def measure(binaries, args, expected, rounds, env, timeout=30):
     run = {"arguments": args, "expected": expected, "samples_ms": samples, "median_ms": medians}
     if "cpp" in medians:
         run["kyna_over_cpp"] = medians["kyna"] / medians["cpp"]
+        run["paired_runtime_vs_cpp"] = {
+            name: paired_ratio(timings, samples["cpp"])
+            for name, timings in samples.items() if name != "cpp"
+        }
     return run
 
 

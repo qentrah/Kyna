@@ -38,7 +38,7 @@ python3 tools/benchmark/compare_cpp.py --game-only \
     --cpp-executable build-benchmark/game/cpp --build-rounds 6 --output game-timings.json
 ```
 
-The report records the binary fingerprint, verifies the checksum on both executables, and records fresh build times only for the Kyna compiler. CI uses `--kyna-only` to check the saved expected outputs without compiling C++.
+The report records the binary fingerprint, verifies both executables against the expected checksum, and records fresh build times only for Kyna. It includes the median ratio of Kyna to C++ durations paired by round and a bootstrap interval. Ratios below 1 favor Kyna. An interval that crosses 1 leaves the direction unresolved within the run. CI uses `--kyna-only` to check the saved expected outputs without compiling C++.
 
 Use `--published-spectral` for the Benchmarks Game spectral-norm workload. This mode verifies the output to nine decimal places at N=100 and N=5,500. It includes a small catalog of [published C++ results](https://benchmarksgame-team.pages.debian.net/benchmarksgame/measurements/gpp.html) with their input sizes and build times. The published results were collected on Intel x86-64 Linux. Compare them directly only with results taken under comparable hardware and measurement conditions. See the suite's [measurement methodology](https://benchmarksgame-team.pages.debian.net/benchmarksgame/how-programs-are-measured.html).
 
