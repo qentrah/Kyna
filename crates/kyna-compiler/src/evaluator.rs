@@ -243,6 +243,7 @@ impl<'g> Frame<'g> {
 pub(crate) fn checked(ty: Type, v: Value) -> Value {
     let valid = match ty {
         Type::Optional(_) => return rt::coerce_optional(v, &ty.to_string()),
+        Type::Num => return rt::coerce_num(v),
         Type::Int => matches!(v, Value::Int(_)),
         Type::Char => matches!(v, Value::Char(_)),
         Type::Float => matches!(v, Value::Float(_)),
@@ -262,6 +263,17 @@ pub(crate) fn checked(ty: Type, v: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn numeric_bindings_reject_incompatible_dynamic_values() {
+        let mut session = Session::default();
+        session
+            .submit("var dynamic: any = 3.5; var valid: num = dynamic;")
+            .unwrap();
+        assert!(session
+            .submit("dynamic = true; var invalid: num = dynamic;")
+            .is_err());
+    }
+
     #[test]
     fn nullable_bindings_reject_invalid_dynamic_values() {
         let mut session = Session::default();

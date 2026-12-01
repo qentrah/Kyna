@@ -260,6 +260,13 @@ pub fn coerce<T: FromValue>(v: Value) -> T {
     T::from_value(v)
 }
 
+pub fn coerce_num(value: Value) -> Value {
+    if !matches!(value, Value::Int(_) | Value::Float(_)) {
+        fail("KRT2200", &format!("expected 'num', got '{}'", value.name()));
+    }
+    value
+}
+
 pub fn coerce_optional(value: Value, expected: &str) -> Value {
     let actual = match &value {
         Value::Object(_) => "object",

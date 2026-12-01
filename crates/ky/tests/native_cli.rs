@@ -618,7 +618,7 @@ append(2);"#,
 }
 
 #[test]
-fn nullable_types_check_dynamic_values_and_calls() {
+fn numeric_and_nullable_types_check_dynamic_values_and_calls() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("nullable.ky");
     let exe = dir
@@ -629,15 +629,26 @@ fn nullable_types_check_dynamic_values_and_calls() {
         &source,
         r#"
         fn echo(value: int?): int? { return value; }
+        fn numeric(value: num): num { return value; }
         var target: any = echo;
+        var numericTarget: any = numeric;
         var dynamic: any = "wrong";
         if (argInt(0) == 1) {
             var checked: int? = dynamic;
         } else if (argInt(0) == 2) {
             target(dynamic);
+        } else if (argInt(0) == 3) {
+            var checked: num = dynamic;
+        } else if (argInt(0) == 4) {
+            numericTarget(dynamic);
+        } else if (argInt(0) == 5) {
+            var numbers: array<num> = [];
+            var unchecked: array = numbers;
+            push(unchecked, dynamic);
+            print(numbers[0]);
         } else {
             var n: num? = 3.5;
-            print(n, target(7), target(null));
+            print(n, target(7), target(null), numericTarget(1), numericTarget(2.5));
         }
     "#,
     )
@@ -658,12 +669,18 @@ fn nullable_types_check_dynamic_values_and_calls() {
     assert!(success.status.success());
     assert_eq!(
         String::from_utf8_lossy(&success.stdout).trim(),
-        "3.5 7 null"
+        "3.5 7 null 1 2.5"
     );
-    for mode in ["1", "2"] {
+    for (mode, expected) in [
+        ("1", "int?"),
+        ("2", "int?"),
+        ("3", "num"),
+        ("4", "num"),
+        ("5", "num"),
+    ] {
         let failure = Command::new(&exe).arg(mode).output().unwrap();
         assert!(!failure.status.success());
         assert!(String::from_utf8_lossy(&failure.stderr)
-            .contains("KRT2200: expected 'int?', got 'str'"));
+            .contains(&format!("KRT2200: expected '{expected}', got 'str'")));
     }
 }

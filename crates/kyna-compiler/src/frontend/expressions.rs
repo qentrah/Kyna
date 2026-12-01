@@ -632,7 +632,7 @@ impl<'s> Parser<'s> {
                 if let Type::List(id) = value.ty {
                     let ty = self.contracts.elements[id];
                     let mut item = Value::new(
-                        if ty.dynamic() {
+                        if ty.dynamic() && !matches!(ty, Type::Num | Type::Optional(_)) {
                             expr
                         } else {
                             Expr::UnboxValue(ty, Box::new(expr))

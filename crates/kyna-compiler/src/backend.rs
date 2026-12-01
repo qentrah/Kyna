@@ -720,6 +720,10 @@ fn emit_coercion(out: &mut Source, ty: Type, emit_value: impl FnOnce(&mut Source
         out.push_str("rt::coerce_optional(");
         emit_value(out);
         write!(out, ",{:?})", ty.to_string()).unwrap();
+    } else if ty == Type::Num {
+        out.push_str("rt::coerce_num(");
+        emit_value(out);
+        out.push(')');
     } else {
         write!(out, "rt::coerce::<{}>(", rust_type(&ty)).unwrap();
         emit_value(out);
