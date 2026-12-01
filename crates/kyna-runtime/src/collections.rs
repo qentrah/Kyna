@@ -23,19 +23,27 @@ pub fn array_index_value(array: &Array, key: i64) -> Value {
     let values = array.0.borrow();
     values[checked_array_slot(key, values.len())].clone()
 }
-#[inline]
-pub fn array_index_int(array: &Array, key: i64) -> i64 {
-    let values = array.0.borrow();
-    let value = &values[checked_array_slot(key, values.len())];
-    if let Value::Int(value) = value {
-        *value
-    } else {
-        array_element_not_int(value)
-    }
+// Read a scalar payload directly and retain the type check for erased aliases.
+macro_rules! array_scalar_read {
+    ($method:ident, $ty:ty, $variant:ident, $expected:literal) => {
+        #[inline]
+        pub fn $method(array: &Array, key: i64) -> $ty {
+            let values = array.0.borrow();
+            let value = &values[checked_array_slot(key, values.len())];
+            if let Value::$variant(value) = value {
+                *value
+            } else {
+                array_element_wrong_type(value, $expected)
+            }
+        }
+    };
 }
+array_scalar_read!(array_index_int, i64, Int, "int");
+array_scalar_read!(array_index_float, Float, Float, "float");
+
 #[cold]
-fn array_element_not_int(value: &Value) -> ! {
-    fail("KRT2200", &format!("expected 'int', got '{}'", value.name()))
+fn array_element_wrong_type(value: &Value, expected: &str) -> ! {
+    fail("KRT2200", &format!("expected '{expected}', got '{}'", value.name()))
 }
 #[inline]
 pub fn array_index_write(array: &Array, key: i64, new: Value) {

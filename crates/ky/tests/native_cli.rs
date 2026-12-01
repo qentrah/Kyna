@@ -152,7 +152,8 @@ fn typed_array_indexing_preserves_aliases_and_runtime_errors() {
     print(alias[0]);
     var index = argInt(0);
     if (index == 2) {
-        push(numbers, "string");
+        var dynamic: array = numbers;
+        push(dynamic, "string");
     }
     print(numbers[index]);
 }
@@ -188,6 +189,6 @@ main();"#,
         assert_eq!(run.status.code(), Some(1));
         let report: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
         assert_eq!(report["diagnostics"][0]["code"], code);
-        assert_eq!(report["diagnostics"][0]["range"]["start"]["line"], 10);
+        assert_eq!(report["diagnostics"][0]["range"]["start"]["line"], 11);
     }
 }

@@ -513,10 +513,6 @@ impl<'s> Parser<'s> {
             .ok_or_else(|| member.error("unknown array method"))?;
         let receiver_ty = receiver.ty;
         let mut values = vec![receiver];
-        let element = match receiver_ty {
-            Type::List(id) => Some(self.contracts.elements[id]),
-            _ => None,
-        };
         let mut result_ty = None;
         for (index, arg) in args.into_iter().enumerate() {
             if index == 0 && member.text == "map" {
@@ -526,16 +522,7 @@ impl<'s> Parser<'s> {
                     }
                 }
             }
-            let expected = match (member.text, index) {
-                ("push", 0) | ("setAt", 1) => element,
-                _ => None,
-            };
-            let value = if let Some(ty) = expected {
-                Value::new(self.coerce(arg, ty, member)?, ty)
-            } else {
-                arg
-            };
-            values.push(value);
+            values.push(arg);
         }
         if matches!(
             member.text,
@@ -544,7 +531,7 @@ impl<'s> Parser<'s> {
         {
             result_ty = Some(receiver_ty);
         }
-        let mut call = super::builtins::call(
+        let mut call = self.call_builtin(
             Token {
                 text: canonical,
                 ..member

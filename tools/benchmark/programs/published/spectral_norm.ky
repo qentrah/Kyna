@@ -1,0 +1,58 @@
+// Benchmarks Game spectral-norm, using matrix elements computed on demand.
+fn multiply(input: array<float>, output: array<float>, n: int, transpose: bool): void {
+    loop (var row = 0; row < n; row = row + 1) {
+        var sum = 0.0;
+        loop (var col = 0; col < n; col = col + 1) {
+            var diagonal = row + col;
+            // The product of two consecutive integers is even.
+            var offset = col;
+            if (transpose) { offset = row; }
+            sum = sum + input[col] / (diagonal * (diagonal + 1) / 2 + offset + 1);
+        }
+        output[row] = sum;
+    }
+}
+
+fn norm(n: int): float {
+    var u: array<float> = [];
+    var v: array<float> = [];
+    var temp: array<float> = [];
+    loop (var i = 0; i < n; i = i + 1) {
+        push(u, 1.0);
+        push(v, 0.0);
+        push(temp, 0.0);
+    }
+    loop (var i = 0; i < 10; i = i + 1) {
+        multiply(u, temp, n, false);
+        multiply(temp, v, n, true);
+        multiply(v, temp, n, false);
+        multiply(temp, u, n, true);
+    }
+    var uv = 0.0;
+    var vv = 0.0;
+    loop (var i = 0; i < n; i = i + 1) {
+        uv = uv + u[i] * v[i];
+        vv = vv + v[i] * v[i];
+    }
+    var ratio = uv / vv;
+    var root = ratio;
+    loop (var i = 0; i < 10; i = i + 1) { root = (root + ratio / root) / 2; }
+    return root;
+}
+
+var n = argInt(0);
+if (n < 1 || n > 5500) { error("invalid matrix size"); }
+// Print nine decimal places without changing Kyna's default float formatting.
+var remaining = norm(n) + 0.0000000005;
+var result = "";
+loop (var place = 0; place <= 9; place = place + 1) {
+    var digit = 0;
+    while (remaining >= 1.0) {
+        remaining = remaining - 1.0;
+        digit = digit + 1;
+    }
+    result = result + toString(digit);
+    if (place == 0) { result = result + "."; }
+    remaining = remaining * 10.0;
+}
+print(result);

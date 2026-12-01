@@ -678,6 +678,29 @@ impl<'s> Parser<'s> {
         self.signatures.get(name).map(|s| (s.id, s.signature_id))
     }
 
+    pub(super) fn call_builtin(
+        &self,
+        name: Token<'s>,
+        mut args: Vec<Value>,
+    ) -> Result<Value, Diagnostic> {
+        let value_index = match name.text {
+            "push" | "enqueue" | "@array.push" => Some(1),
+            "@array.set" => Some(2),
+            _ => None,
+        };
+        if let (Some(index), Some(Type::List(id))) = (value_index, args.first().map(|a| a.ty)) {
+            if index < args.len() {
+                let value = args.remove(index);
+                let element = self.contracts.elements[id];
+                args.insert(
+                    index,
+                    Value::new(self.coerce(value, element, name)?, element),
+                );
+            }
+        }
+        super::builtins::call(name, args)
+    }
+
     pub(super) fn call(&self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
@@ -717,7 +740,7 @@ impl<'s> Parser<'s> {
             };
             Ok(Value::new(expr, sig.checked_result))
         } else {
-            super::builtins::call(name, args)
+            self.call_builtin(name, args)
         }
     }
 }

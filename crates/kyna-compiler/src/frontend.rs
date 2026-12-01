@@ -199,6 +199,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn typed_array_mutators_require_the_element_type() {
+        for expression in [
+            "push(items, \"text\")",
+            "enqueue(items, \"text\")",
+            "items.push(\"text\")",
+            "items.setAt(0, \"text\")",
+        ] {
+            let source = format!("var items: array<int> = []; {expression};");
+            assert_eq!(parse(&source).unwrap_err().code, "KSEM1505", "{expression}");
+        }
+        parse("var items: array<int> = []; push(items, 1); items.setAt(0, 2);").unwrap();
+    }
+
+    #[test]
     fn resolves_calls_and_parameters_and_binding_slots() {
         let p = parse("print(f(3, 4)); fn f(x: int, y: int): int { var z = x + y * 2; return z; }")
             .unwrap();

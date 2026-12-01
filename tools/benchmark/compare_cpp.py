@@ -25,35 +25,53 @@ GAME_CASES = [
 ]
 
 
-def measure(binaries, args, expected, rounds, env):
+def measure(binaries, args, expected, rounds, env, timeout=30):
     samples = {name: [] for name in binaries}
     orders = list(itertools.permutations(binaries))
     for i in range(6 + rounds):
         for name in orders[i % len(orders)]:
             start = time.perf_counter_ns()
             result = subprocess.run([binaries[name], *args], stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, env=env, close_fds=False, timeout=30)
+                                    stderr=subprocess.PIPE, env=env, close_fds=False, timeout=timeout)
             elapsed = time.perf_counter_ns() - start
             if result.returncode or result.stdout.splitlines() != [str(expected).encode()]:
                 raise RuntimeError(f"{name} exited {result.returncode}: {result.stdout!r} {result.stderr!r}")
             if i >= 6:
                 samples[name].append(elapsed / 1_000_000)
     medians = {name: statistics.median(times) for name, times in samples.items()}
-    return {"arguments": args, "expected": expected, "samples_ms": samples, "median_ms": medians,
-            "kyna_over_cpp": medians["kyna"] / medians["cpp"]}
+    run = {"arguments": args, "expected": expected, "samples_ms": samples, "median_ms": medians}
+    if "cpp" in medians:
+        run["kyna_over_cpp"] = medians["kyna"] / medians["cpp"]
+    return run
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ky", type=Path, default=ROOT / "target/release/ky")
     parser.add_argument("--baseline-ky", type=Path, help="also build and time the same programs with an earlier Kyna compiler")
+    reference_mode = parser.add_mutually_exclusive_group()
+    reference_mode.add_argument("--cpp-executable", type=Path, help="reuse a previously built game simulation")
+    reference_mode.add_argument("--kyna-only", action="store_true",
+                                help="check and time Kyna against the expected outputs (default)")
+    reference_mode.add_argument("--build-cpp", action="store_true",
+                                help="explicitly compile the C++ reference sources")
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--cpp-dir", type=Path, help="directory containing the five reference C++ sources")
-    parser.add_argument("--game-only", action="store_true", help="run only the game simulation sizes")
+    workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument("--game-only", action="store_true", help="run only the game simulation sizes")
+    workloads.add_argument("--published-spectral", action="store_true",
+                           help="test Kyna at the Benchmarks Game spectral-norm sizes")
     parser.add_argument("--build-rounds", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
     options = parser.parse_args()
+    if options.cpp_executable and not options.game_only:
+        parser.error("--cpp-executable requires --game-only")
+    if options.cpp_executable and not options.cpp_executable.is_file():
+        parser.error(f"missing C++ executable: {options.cpp_executable}")
+    if options.build_cpp and options.published_spectral:
+        parser.error("--published-spectral uses published C++ measurements")
+    build_cpp = options.build_cpp
     if options.rounds < 2:
         parser.error("at least two measured rounds are required")
 
@@ -74,25 +92,48 @@ def main():
     report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6, "build_rounds": options.build_rounds,
               "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
-              "cpp_version": subprocess.check_output([options.cxx, "--version"], text=True).splitlines()[0],
+              "cpp_version": (subprocess.check_output([options.cxx, "--version"], text=True).splitlines()[0]
+                              if build_cpp else None),
               "rustc_version": subprocess.check_output([rustc, "--version"], text=True).strip(),
               "reference": str(options.cpp_dir) if options.cpp_dir else REFERENCE, "workloads": {}}
+    if options.cpp_executable:
+        cpp_binary = options.cpp_executable.resolve()
+        report["reference"] = {"kind": "prebuilt", "path": str(cpp_binary),
+                               "sha256": hashlib.sha256(cpp_binary.read_bytes()).hexdigest()}
+    if not build_cpp:
+        report["cpp_flags"] = None
+        if not options.cpp_executable:
+            report["reference"] = {"kind": "expected_outputs"}
+    if options.published_spectral:
+        report["published_cpp"] = json.loads(
+            (PROGRAMS / "published/cpp_baselines.json").read_text(encoding="utf-8"))
+
+
     with tempfile.TemporaryDirectory(prefix="kyna-cpp-") as directory:
         build = Path(directory)
-        cases = [] if options.game_only else [
+        cases = [] if options.game_only or options.published_spectral else [
             (name, name, ["1000000"] if name == "prime_limit" else [], expected)
             for name, expected in EXPECTED.items()
         ]
-        cases.extend((f"game_{actors}", "game_sim", [str(actors), str(frames)], expected)
-                     for actors, frames, expected in GAME_CASES)
+        if options.published_spectral:
+            cases.extend([("spectral_100", "spectral_norm", ["100"], "1.274219991"),
+                          ("spectral_5500", "spectral_norm", ["5500"], "1.274224153")])
+        else:
+            cases.extend((f"game_{actors}", "game_sim", [str(actors), str(frames)], expected)
+                         for actors, frames, expected in GAME_CASES)
         built = {}
         for name, source, args, expected in cases:
-            if source in {"prime_limit", "game_sim"}:
+            if source == "spectral_norm":
+                cpp = None
+                kyna = PROGRAMS / "published/spectral_norm.ky"
+            elif source in {"prime_limit", "game_sim"}:
                 cpp = PROGRAMS / f"native/{source}.cpp"
                 kyna = PROGRAMS / f"native/{source}.ky"
             else:
                 kyna = PROGRAMS / f"{source}.kyna"
-                if options.cpp_dir:
+                if not build_cpp:
+                    cpp = None
+                elif options.cpp_dir:
                     cpp = options.cpp_dir / f"{source}.cpp"
                 else:
                     path = f"tools/benchmark/programs/{source}.cpp"
@@ -100,12 +141,16 @@ def main():
                     cpp.write_bytes(subprocess.check_output(["git", "show", f"{REFERENCE}:{path}"], cwd=ROOT))
             if source not in built:
                 suffix = ".exe" if os.name == "nt" else ""
-                binaries = {lang: build / (source + "-" + lang + suffix) for lang in (*compilers, "cpp")}
+                binaries = {lang: build / (source + "-" + lang + suffix) for lang in compilers}
                 commands = {
                     label: [compiler, "build", kyna, "-o", binaries[label]]
                     for label, compiler in compilers.items()
                 }
-                commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
+                if build_cpp:
+                    binaries["cpp"] = build / (source + "-cpp" + suffix)
+                    commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
+                elif options.cpp_executable:
+                    binaries["cpp"] = cpp_binary
                 build_samples = {label: [] for label in commands}
                 orders = list(itertools.permutations(commands))
                 for round_index in range(options.build_rounds):
@@ -117,7 +162,8 @@ def main():
                         build_samples[label].append(elapsed / 1_000_000)
                 built[source] = (binaries, build_samples)
             binaries, build_samples = built[source]
-            run = measure(binaries, args, expected, options.rounds, env)
+            run = measure(binaries, args, expected, options.rounds, env,
+                          timeout=120 if options.published_spectral else 30)
             run["build_samples_ms"] = build_samples
             run["build_ms"] = {label: statistics.median(samples)
                                for label, samples in build_samples.items()}
@@ -127,7 +173,10 @@ def main():
                                    "actor_updates": actors * ticks}
             report["workloads"][name] = run
             times = run["median_ms"]
-            print(f"{name:16} Kyna {times['kyna']:8.3f} ms   C++ {times['cpp']:8.3f} ms", flush=True)
+            line = f"{name:16} Kyna {times['kyna']:8.3f} ms"
+            if "cpp" in times:
+                line += f"   C++ {times['cpp']:8.3f} ms"
+            print(line, flush=True)
     options.output.parent.mkdir(parents=True, exist_ok=True)
     options.output.write_text(json.dumps(report, indent=2) + "\n")
 
