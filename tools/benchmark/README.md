@@ -58,4 +58,4 @@ Run the five-body simulation with verified energy output at 1,000 and 5,000,000 
 python3 tools/benchmark/compare_cpp.py --published-nbody --compare-precompiled --rounds 8 --output build-benchmark/nbody.json
 ```
 
-The 1,000-step output comes from the [Benchmarks Game reference](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/nbody-output.txt). The 5,000,000-step expectation was recorded from Kyna's boxed implementation. The report includes published C++ timings from a separate machine. For a local run at the published 50,000,000-step input, build `programs/published/nbody.ky` with `ky build` and pass `50000000` to the resulting executable.
+The 1,000-step output comes from the [Benchmarks Game reference](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/nbody-output.txt). The 5,000,000-step expectation was recorded from Kyna's boxed implementation. The report includes published C++ timings from a separate machine. Pass `--nbody-full` to include the published 50,000,000-step input. The runner verifies both output lines using the previously recorded scalar Kyna result.

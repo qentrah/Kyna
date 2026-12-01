@@ -95,6 +95,8 @@ def main():
                            help="test Kyna at the Benchmarks Game spectral-norm sizes")
     workloads.add_argument("--published-nbody", action="store_true",
                            help="test Kyna against the Benchmarks Game n-body workload")
+    parser.add_argument("--nbody-full", action="store_true",
+                        help="include 50 million steps with --published-nbody")
     parser.add_argument("--compare-precompiled", action="store_true",
                         help="also time Kyna builds using a precompiled runtime")
     parser.add_argument("--cold-build-rounds", type=int, default=1,
@@ -107,6 +109,8 @@ def main():
         parser.error("--cpp-executable requires --game-only")
     if options.cpp_executable and not options.cpp_executable.is_file():
         parser.error(f"missing C++ executable: {options.cpp_executable}")
+    if options.nbody_full and not options.published_nbody:
+        parser.error("--nbody-full requires --published-nbody")
     published = options.published_spectral or options.published_nbody
     if options.build_cpp and published:
         parser.error("published workloads use saved C++ measurements")
@@ -172,6 +176,8 @@ def main():
         elif options.published_nbody:
             cases.extend([("nbody_1000", "nbody", ["1000"], "-0.169075164\n-0.169087605"),
                           ("nbody_5000000", "nbody", ["5000000"], "-0.169075164\n-0.169083134")])
+            if options.nbody_full:
+                cases.append(("nbody_50000000", "nbody", ["50000000"], "-0.169075164\n-0.169059907"))
         else:
             cases.extend((f"game_{actors}", "game_sim", [str(actors), str(frames)], expected)
                          for actors, frames, expected in GAME_CASES)
