@@ -56,6 +56,22 @@ pub fn local_int_fill(array: &mut [i64], limit: i64, value: i64) {
 }
 
 #[inline]
+pub fn local_int_append(array: &mut Vec<i64>, count: i64, value: i64) -> bool {
+    if count <= 0 {
+        return true;
+    }
+    let Ok(count) = usize::try_from(count) else {
+        return false;
+    };
+    if array.try_reserve(count).is_err() {
+        // Let the original loop grow incrementally if bulk reservation fails.
+        return false;
+    }
+    array.resize(array.len() + count, value);
+    true
+}
+
+#[inline]
 pub fn array_index_value(array: &Array, key: i64) -> Value {
     let values = array.0.borrow();
     values[checked_array_slot(key, values.len())].clone()

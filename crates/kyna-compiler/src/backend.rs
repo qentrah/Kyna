@@ -246,7 +246,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_expr(out, value);
             out.push(')');
         }
-        Expr::Compare(c, a, b) => emit_compare(out, c, a, b),
+        Expr::Compare(c, a, b, _) => emit_compare(out, c, a, b),
         Expr::And(a, b) => emit_infix(out, "&&", a, b),
         Expr::Or(a, b) => emit_infix(out, "||", a, b),
         Expr::Div(a, b) => emit_binary(out, "divide", a, b),
@@ -586,14 +586,21 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 value
             }
             Stmt::Block(body) => {
-                let fill = local_arrays::fill_loop(body, &out.frame.local_arrays);
-                if let Some(fill) = &fill {
-                    write!(out, "if !TRACE {{let limit=").unwrap();
-                    emit_expr(out, fill.limit);
-                    writeln!(
+                if let Some(array_loop) = local_arrays::array_loop(body, &out.frame.local_arrays) {
+                    let (prefix, method, suffix) = match array_loop.operation {
+                        local_arrays::ArrayOperation::Fill => {
+                            ("if !TRACE {let limit=", "local_int_fill", ");} else ")
+                        }
+                        local_arrays::ArrayOperation::Append => {
+                            ("if TRACE || !{let limit=", "local_int_append", ")} ")
+                        }
+                    };
+                    out.push_str(prefix);
+                    emit_expr(out, array_loop.limit);
+                    write!(
                         out,
-                        ";rt::local_int_fill(&mut v{},limit,{}i64);}} else ",
-                        fill.array, fill.value
+                        ";rt::{method}(&mut v{},limit,{}i64{suffix}",
+                        array_loop.array, array_loop.value
                     )
                     .unwrap();
                 }

@@ -169,7 +169,16 @@ impl Value {
             return Err(op.coded("KSEM1602", "unsupported comparison for these operand types"));
         }
         Ok(Self::new(
-            Expr::Compare(comparison, Box::new(self.expr), Box::new(right.expr)),
+            Expr::Compare(
+                comparison,
+                Box::new(self.expr),
+                Box::new(right.expr),
+                if self.ty == Type::Int && right.ty == Type::Int {
+                    super::IntegerComparison::BothIntegers
+                } else {
+                    super::IntegerComparison::Other
+                },
+            ),
             Type::Bool,
         ))
     }

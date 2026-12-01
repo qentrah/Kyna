@@ -86,7 +86,7 @@ impl Frame<'_> {
             Mul(a, b) | FloatMul(a, b) => rt::dynamic_mul(self.expr(a)?, self.expr(b)?),
             Div(a, b) => rt::dynamic_div(self.expr(a)?, self.expr(b)?),
             Rem(a, b) => rt::dynamic_rem(self.expr(a)?, self.expr(b)?),
-            Compare(op, a, b) => compare(*op, self.expr(a)?, self.expr(b)?),
+            Compare(op, a, b, _) => compare(*op, self.expr(a)?, self.expr(b)?),
             DynamicBinary(op, a, b) => {
                 let a = self.expr(a)?;
                 let b = self.expr(b)?;

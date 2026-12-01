@@ -476,3 +476,63 @@ exercise(argInt(0), argInt(1));"#,
         "array index 2 is out of bounds for length 2"
     );
 }
+
+#[test]
+fn bulk_array_loops_preserve_float_limits_and_existing_elements() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("mixed-bound.ky");
+    let exe = dir
+        .path()
+        .join(format!("mixed-bound{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        r#"fn exercise(limit: float): void {
+    var values: array<int> = [];
+    push(values, 0);
+    push(values, 0);
+    loop (var i = 0; i < limit; i = i + 1) { values[i] = 7; }
+    print(values[0], values[1]);
+}
+fn append(count: int): void {
+    var values: array<int> = [];
+    push(values, 23);
+    loop (var i = 0; i < count; i = i + 1) { push(values, 17); }
+    print(values[0], values[count]);
+}
+exercise(1.5);
+exercise(1.0);
+exercise(-0.5);
+append(0);
+append(2);"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    for mode in ["text", "json"] {
+        let run = Command::new(&exe)
+            .env("KYNA_DIAGNOSTIC_FORMAT", mode)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout)
+                .lines()
+                .collect::<Vec<_>>(),
+            ["7 7", "7 0", "0 0", "23 23", "23 17"]
+        );
+    }
+}

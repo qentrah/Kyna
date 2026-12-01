@@ -1,5 +1,5 @@
 //! Select integer arrays whose handles are never observed outside supported operations.
-use crate::frontend::{Expr, Program, Stmt, Type};
+use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
 use std::collections::BTreeSet;
 
 pub(super) fn analyze(body: &[Stmt], captures: &BTreeSet<usize>) -> BTreeSet<usize> {
@@ -162,7 +162,7 @@ impl Usage {
             }
             Expr::Index(a, b, _)
             | Expr::DynamicBinary(_, a, b)
-            | Expr::Compare(_, a, b)
+            | Expr::Compare(_, a, b, _)
             | Expr::FloatAdd(a, b)
             | Expr::FloatSub(a, b)
             | Expr::FloatMul(a, b)
@@ -197,14 +197,19 @@ impl Usage {
     }
 }
 
-pub(super) struct FillLoop<'a> {
+pub(super) struct ArrayLoop<'a> {
     pub array: usize,
     pub limit: &'a Expr,
     pub value: i64,
+    pub operation: ArrayOperation,
 }
 
-pub(super) fn fill_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Option<FillLoop<'a>> {
-    use crate::frontend::Comparison;
+pub(super) enum ArrayOperation {
+    Fill,
+    Append,
+}
+
+pub(super) fn array_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Option<ArrayLoop<'a>> {
     let [Stmt::Let(counter, Expr::Int(0)), Stmt::Loop {
         condition: Some(condition),
         step: Some(step),
@@ -214,7 +219,9 @@ pub(super) fn fill_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Opti
     else {
         return None;
     };
-    let Expr::Compare(Comparison::Lt, index, limit) = without_site(condition) else {
+    let Expr::Compare(Comparison::Lt, index, limit, IntegerComparison::BothIntegers) =
+        without_site(condition)
+    else {
         return None;
     };
     if !matches!(index.as_ref(), Expr::Local(slot) if slot == counter)
@@ -233,26 +240,35 @@ pub(super) fn fill_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Opti
     {
         return None;
     }
-    let Stmt::SetIndex(
-        Expr::Local(array),
-        Expr::Local(index),
-        Expr::BoxValue(value),
-        true,
-        Some(Type::Int),
-    ) = single_statement(body)?
-    else {
+    let (array, value, operation) = match single_statement(body)? {
+        Stmt::SetIndex(
+            Expr::Local(array),
+            Expr::Local(index),
+            Expr::BoxValue(value),
+            true,
+            Some(Type::Int),
+        ) if index == counter => (*array, value.as_ref(), ArrayOperation::Fill),
+        Stmt::Eval(expr) => {
+            let Expr::Builtin(builtin, arguments) = without_site(expr) else {
+                return None;
+            };
+            let ("push", [Expr::Local(array), Expr::BoxValue(value)]) =
+                (builtin.runtime, arguments.as_slice())
+            else {
+                return None;
+            };
+            (*array, value.as_ref(), ArrayOperation::Append)
+        }
+        _ => return None,
+    };
+    let Expr::Int(value) = value else {
         return None;
     };
-    let Expr::Int(value) = value.as_ref() else {
-        return None;
-    };
-    if index != counter || !arrays.contains(array) {
-        return None;
-    }
-    Some(FillLoop {
-        array: *array,
+    arrays.contains(&array).then_some(ArrayLoop {
+        array,
         limit,
         value: *value,
+        operation,
     })
 }
 

@@ -139,7 +139,7 @@ pub enum Expr {
     Builtin(Builtin, Vec<Expr>),
     Bool(bool),
     Text(String),
-    Compare(Comparison, Box<Expr>, Box<Expr>),
+    Compare(Comparison, Box<Expr>, Box<Expr>, IntegerComparison),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
@@ -161,6 +161,12 @@ pub enum BinaryOp {
     Div,
     Rem,
     Compare(Comparison),
+}
+
+#[derive(Debug, Copy, Clone)]
+pub enum IntegerComparison {
+    BothIntegers,
+    Other,
 }
 
 #[derive(Debug, Copy, Clone)]
