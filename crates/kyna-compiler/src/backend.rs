@@ -1,7 +1,9 @@
 //! Emits Rust from checked Kyna operations.
 use crate::frontend::{BinaryOp, Comparison, Expr, Function, PrivateBinding, Program, Stmt, Type};
 use std::fmt::Write;
+mod literals;
 mod local_arrays;
+use literals::{fold_literal, Literal};
 mod native;
 pub(crate) use native::{build, export_gui, mir};
 
@@ -55,75 +57,6 @@ fn emit_boxed(out: &mut Source, value: &Expr) {
     emit_expr(out, value);
     out.push(')');
 }
-enum Literal {
-    Int(i64),
-    Bool(bool),
-}
-
-impl Literal {
-    fn integer(self) -> Option<i64> {
-        match self {
-            Self::Int(value) => Some(value),
-            Self::Bool(_) => None,
-        }
-    }
-
-    fn boolean(self) -> Option<bool> {
-        match self {
-            Self::Bool(value) => Some(value),
-            Self::Int(_) => None,
-        }
-    }
-}
-
-// Bound speculative work on expressions containing a dynamic operand.
-fn constant_literal(expr: &Expr, depth: u8) -> Option<Literal> {
-    if depth == 0 {
-        return None;
-    }
-    let nested = |expr| constant_literal(expr, depth - 1);
-    let expr = without_site(expr);
-    let (left, right, evaluate): (_, _, fn(i64, i64) -> Option<i64>) = match expr {
-        Expr::Int(value) => return Some(Literal::Int(*value)),
-        Expr::Bool(value) => return Some(Literal::Bool(*value)),
-        Expr::Not(value) => return Some(Literal::Bool(!nested(value.as_ref())?.boolean()?)),
-        Expr::And(left, right) | Expr::Or(left, right) => {
-            // Require both operands so feature discovery still visits any
-            // calls in a nonliteral short-circuit branch.
-            let left = nested(left.as_ref())?.boolean()?;
-            let right = nested(right.as_ref())?.boolean()?;
-            let value = if matches!(expr, Expr::And(..)) {
-                left && right
-            } else {
-                left || right
-            };
-            return Some(Literal::Bool(value));
-        }
-        Expr::Compare(comparison, left, right, _) => {
-            let left = nested(left.as_ref())?.integer()?;
-            let right = nested(right.as_ref())?.integer()?;
-            return Some(Literal::Bool(match comparison {
-                Comparison::Eq => left == right,
-                Comparison::Ne => left != right,
-                Comparison::Lt => left < right,
-                Comparison::Le => left <= right,
-                Comparison::Gt => left > right,
-                Comparison::Ge => left >= right,
-            }));
-        }
-        Expr::Add(left, right) => (left, right, i64::checked_add),
-        Expr::Sub(left, right) => (left, right, i64::checked_sub),
-        Expr::Mul(left, right) => (left, right, i64::checked_mul),
-        Expr::Rem(left, right) => (left, right, |a, b| (b != 0).then(|| a.wrapping_rem(b))),
-        _ => return None,
-    };
-    evaluate(
-        nested(left.as_ref())?.integer()?,
-        nested(right.as_ref())?.integer()?,
-    )
-    .map(Literal::Int)
-}
-
 fn without_site(mut expr: &Expr) -> &Expr {
     while let Expr::At(_, inner) = expr {
         expr = inner;
@@ -132,7 +65,7 @@ fn without_site(mut expr: &Expr) -> &Expr {
 }
 
 fn emit_expr(out: &mut Source, expr: &Expr) {
-    if let Some(literal) = constant_literal(expr, 8) {
+    if let Some(literal) = fold_literal(expr) {
         match literal {
             Literal::Int(value) => write!(out, "{value}i64").unwrap(),
             Literal::Bool(value) => write!(out, "{value}").unwrap(),
