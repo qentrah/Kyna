@@ -61,6 +61,8 @@ def main():
     workloads.add_argument("--game-only", action="store_true", help="run only the game simulation sizes")
     workloads.add_argument("--published-spectral", action="store_true",
                            help="test Kyna at the Benchmarks Game spectral-norm sizes")
+    parser.add_argument("--compare-precompiled", action="store_true",
+                        help="also time Kyna builds using a precompiled runtime")
     parser.add_argument("--build-rounds", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
@@ -80,6 +82,7 @@ def main():
 
     env = os.environ.copy()
     env.pop("KYNA_DIAGNOSTIC_FORMAT", None)
+    env.pop("KYNA_PRECOMPILE_RUNTIME", None)
     rustc = env.get("RUSTC", "rustc")
     if platform.system() == "Darwin" and "MACOSX_DEPLOYMENT_TARGET" not in env:
         deployment = subprocess.check_output([rustc, "--print", "deployment-target"], text=True).strip()
@@ -89,6 +92,8 @@ def main():
     compilers = {"kyna": options.ky.resolve()}
     if options.baseline_ky:
         compilers["baseline_kyna"] = options.baseline_ky.resolve()
+    if options.compare_precompiled:
+        compilers["precompiled_kyna"] = compilers["kyna"]
     report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6, "build_rounds": options.build_rounds,
               "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
@@ -111,6 +116,8 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="kyna-cpp-") as directory:
         build = Path(directory)
+        precompiled_env = dict(env, KYNA_PRECOMPILE_RUNTIME="1",
+                               CARGO_TARGET_DIR=str(build / "runtime-cache"))
         cases = [] if options.game_only or options.published_spectral else [
             (name, name, ["1000000"] if name == "prime_limit" else [], expected)
             for name, expected in EXPECTED.items()
@@ -151,13 +158,19 @@ def main():
                     commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
                 elif options.cpp_executable:
                     binaries["cpp"] = cpp_binary
+                if options.compare_precompiled and "first_precompiled_build_ms" not in report:
+                    started = time.perf_counter_ns()
+                    subprocess.run(commands["precompiled_kyna"], check=True, env=precompiled_env)
+                    report["first_precompiled_build_ms"] = (time.perf_counter_ns() - started) / 1_000_000
+                    report["first_precompiled_build_workload"] = name
                 build_samples = {label: [] for label in commands}
                 orders = list(itertools.permutations(commands))
                 for round_index in range(options.build_rounds):
                     for label in orders[round_index % len(orders)]:
                         binaries[label].unlink(missing_ok=True)
                         started = time.perf_counter_ns()
-                        subprocess.run(commands[label], check=True, env=env)
+                        build_env = precompiled_env if label == "precompiled_kyna" else env
+                        subprocess.run(commands[label], check=True, env=build_env)
                         elapsed = time.perf_counter_ns() - started
                         build_samples[label].append(elapsed / 1_000_000)
                 built[source] = (binaries, build_samples)
@@ -174,6 +187,8 @@ def main():
             report["workloads"][name] = run
             times = run["median_ms"]
             line = f"{name:16} Kyna {times['kyna']:8.3f} ms"
+            if "precompiled_kyna" in times:
+                line += f"   Kyna with precompiled runtime {times['precompiled_kyna']:8.3f} ms"
             if "cpp" in times:
                 line += f"   C++ {times['cpp']:8.3f} ms"
             print(line, flush=True)

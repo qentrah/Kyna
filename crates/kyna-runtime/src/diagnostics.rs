@@ -53,6 +53,7 @@ fn quote_diagnostic(s: &str) -> String {
     out.push('"');
     out
 }
+#[inline]
 pub fn json_diagnostics() -> bool {
     std::env::var_os("KYNA_DIAGNOSTIC_FORMAT").as_deref() == Some(std::ffi::OsStr::new("json"))
 }

@@ -687,17 +687,23 @@ fn emit(program: &Program) -> Source {
         }
         emit_statements(&mut out, std::slice::from_ref(stmt));
     }
-    out.push_str("}\nmod rt {\n");
-    out.push_str(kyna_runtime::RUNTIME_SOURCE);
-    if out.services {
-        out.push_str(include_str!("services_adapter.rs.in"));
-    }
-    if out.science {
-        out.push_str(include_str!("science_adapter.rs.in"));
-    }
-    if out.gui {
-        out.push_str(include_str!("gui_adapter.rs.in"));
-    }
-    out.push_str("\n}\n");
+    out.push_str("}\n");
     out
+}
+
+impl Source {
+    fn append_runtime(&mut self) {
+        self.push_str("mod rt {\n");
+        self.push_str(kyna_runtime::RUNTIME_SOURCE);
+        if self.services {
+            self.push_str(include_str!("services_adapter.rs.in"));
+        }
+        if self.science {
+            self.push_str(include_str!("science_adapter.rs.in"));
+        }
+        if self.gui {
+            self.push_str(include_str!("gui_adapter.rs.in"));
+        }
+        self.push_str("\n}\n");
+    }
 }

@@ -41,3 +41,9 @@ python3 tools/benchmark/compare_cpp.py --game-only \
 The report records the binary fingerprint, verifies the checksum on both executables, and records fresh build times only for the Kyna compiler. CI uses `--kyna-only` to check the saved expected outputs without compiling C++.
 
 Use `--published-spectral` for the Benchmarks Game spectral-norm workload. This mode verifies the output to nine decimal places at N=100 and N=5,500. It includes a small catalog of [published C++ results](https://benchmarksgame-team.pages.debian.net/benchmarksgame/measurements/gpp.html) with their input sizes and build times. The published results were collected on Intel x86-64 Linux. Compare them directly only with results taken under comparable hardware and measurement conditions. See the suite's [measurement methodology](https://benchmarksgame-team.pages.debian.net/benchmarksgame/how-programs-are-measured.html).
+
+## Precompiled Kyna runtime
+
+Set `KYNA_PRECOMPILE_RUNTIME=1` to reuse a statically linked runtime library when building standalone Kyna programs. The first build prepares the library for the current Rust toolchain. Subsequent fresh executables can reuse it. Programs that use GUI, science, or service crates continue through their regular Cargo build. Keep the cache private to the build user because it contains linkable code.
+
+Pass `--compare-precompiled` to the benchmark runner to measure both Kyna build paths. The benchmark uses a new cache, reports the first build including runtime precompilation separately, and compares subsequent fresh app builds in rotating order. Either path can be timed alongside an existing C++ executable without recompiling C++.

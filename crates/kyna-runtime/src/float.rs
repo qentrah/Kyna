@@ -75,16 +75,20 @@ impl std::fmt::Display for Float {
     }
 }
 
+#[inline]
 pub fn float_add(a: Float, b: Float) -> Float {
     Float(a.0 + b.0)
 }
+#[inline]
 pub fn float_sub(a: Float, b: Float) -> Float {
     Float(a.0 - b.0)
 }
+#[inline]
 pub fn float_mul(a: Float, b: Float) -> Float {
     Float(a.0 * b.0)
 }
 
+#[inline]
 pub fn divide(a: Float, b: Float) -> Float {
     if b.0 == 0.0 {
         fail("KRT2201", "division by zero");

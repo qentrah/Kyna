@@ -21,11 +21,13 @@ pub fn argument_int(index: i64) -> i64 {
         })
 }
 
+#[inline]
 pub fn add(a: i64, b: i64) -> i64 {
     a.checked_add(b)
         .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'add'"))
 }
 
+#[inline]
 pub fn subtract(a: i64, b: i64) -> i64 {
     a.checked_sub(b)
         .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'subtract'"))
@@ -42,17 +44,20 @@ pub fn square(value: i64) -> i64 {
     value.wrapping_mul(value)
 }
 
+#[inline]
 pub fn multiply(a: i64, b: i64) -> i64 {
     a.checked_mul(b)
         .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'multiply'"))
 }
 
+#[inline]
 pub fn check_call_depth(depth: usize) {
     if depth >= 4096 {
         fail("KVM2004", "maximum call depth of 4096 exceeded");
     }
 }
 
+#[inline]
 pub fn remainder(a: i64, b: i64) -> i64 {
     if b == 0 {
         fail("KRT2201", "remainder by zero");

@@ -192,3 +192,47 @@ main();"#,
         assert_eq!(report["diagnostics"][0]["range"]["start"]["line"], 11);
     }
 }
+
+#[test]
+fn concurrent_builds_share_a_precompiled_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("arithmetic.ky");
+    let cache = dir.path().join("cache");
+    fs::write(&source, "print(argInt(0) * 2);").unwrap();
+
+    let start = |name: &str| {
+        let exe = dir
+            .path()
+            .join(format!("{name}{}", env::consts::EXE_SUFFIX));
+        let child = Command::new(env!("CARGO_BIN_EXE_ky"))
+            .env("CARGO_TARGET_DIR", &cache)
+            .env("KYNA_PRECOMPILE_RUNTIME", "1")
+            .arg("build")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        (exe, child)
+    };
+    let builds = [start("first"), start("second")];
+    for (exe, child) in builds {
+        let build = child.wait_with_output().unwrap();
+        assert!(
+            build.status.success(),
+            "{}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let run = Command::new(exe).arg("21").output().unwrap();
+        assert!(run.status.success());
+        assert_eq!(String::from_utf8_lossy(&run.stdout).trim_end(), "42");
+    }
+
+    let keys: Vec<_> = fs::read_dir(cache.join("kyna-standalone-runtime"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(keys.len(), 1);
+    assert!(keys[0].join("libkyna_precompiled_runtime.rlib").is_file());
+}

@@ -1,14 +1,20 @@
 //! Invokes the host toolchain and publishes native artifacts.
 use super::{emit, Program};
+
+mod precompiled;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn rustc() -> Command {
+fn toolchain() -> Command {
     let executable = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let mut command = Command::new(executable);
+    Command::new(executable)
+}
+
+fn rustc() -> Command {
+    let mut command = toolchain();
     command.args([
         "--edition=2021",
         "--crate-name",
@@ -58,8 +64,9 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
     let binary = work
         .0
         .join(format!("program{}", std::env::consts::EXE_SUFFIX));
-    let generated = emit(program);
+    let mut generated = emit(program);
     if generated.gui || generated.science || generated.services {
+        generated.append_runtime();
         crate::gui_project::build(
             &work.0,
             &generated.code,
@@ -71,9 +78,21 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
         return fs::rename(binary, output)
             .map_err(|err| format!("cannot publish {}: {err}", output.display()));
     }
+    let mut compiler = rustc();
+    if std::env::var_os("KYNA_PRECOMPILE_RUNTIME").as_deref() == Some("1".as_ref()) {
+        let library = precompiled::library()?;
+        let mut dependency = std::ffi::OsString::from("kyna_precompiled_runtime=");
+        dependency.push(library);
+        compiler.arg("--extern").arg(dependency);
+        generated
+            .code
+            .push_str("extern crate kyna_precompiled_runtime as rt;\n");
+    } else {
+        generated.append_runtime();
+    }
     fs::write(&source, generated.code)
         .map_err(|err| format!("cannot write generated code: {err}"))?;
-    let result = rustc()
+    let result = compiler
         .arg("-o")
         .arg(&binary)
         .arg("--")
@@ -91,7 +110,7 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn export_gui(program: &Program, directory: &Path) -> Result<(), String> {
-    let generated = emit(program);
+    let mut generated = emit(program);
     if !generated.gui {
         return Err("GUI project export requires a GUI application".into());
     }
@@ -104,6 +123,7 @@ pub(crate) fn export_gui(program: &Program, directory: &Path) -> Result<(), Stri
     {
         return Err("GUI export directory must be empty".into());
     }
+    generated.append_runtime();
     crate::gui_project::write(
         directory,
         &generated.code,
@@ -115,10 +135,11 @@ pub(crate) fn export_gui(program: &Program, directory: &Path) -> Result<(), Stri
 }
 
 pub(crate) fn mir(program: &Program) -> Result<String, String> {
-    let generated = emit(program);
+    let mut generated = emit(program);
     let work = BuildDir::create(&std::env::temp_dir()).map_err(|e| e.to_string())?;
     let listing = work.0.join("program.mir");
     let emit_arg = format!("--emit=mir={}", listing.display());
+    generated.append_runtime();
     let output = if generated.gui || generated.science || generated.services {
         crate::gui_project::write(
             &work.0,
