@@ -253,13 +253,13 @@ impl Usage {
 pub(super) struct ArrayLoop<'a> {
     pub array: usize,
     pub limit: &'a Expr,
-    pub value: i64,
     pub operation: ArrayOperation,
 }
 
 pub(super) enum ArrayOperation {
-    Fill,
-    Append,
+    Fill(i64),
+    Append(i64),
+    Copy(usize),
 }
 
 pub(super) fn array_loop<'a>(
@@ -296,39 +296,56 @@ pub(super) fn array_loop<'a>(
     {
         return None;
     }
-    let (array, value, operation) = match single_statement(body)? {
+    let (array, operation) = match single_statement(body)? {
         Stmt::SetIndex(
             Expr::Local(array),
             Expr::Local(index),
             Expr::BoxValue(value),
             true,
-            Some(Type::Int),
-        ) if index == counter => (*array, value.as_ref(), ArrayOperation::Fill),
+            Some(ty @ (Type::Int | Type::Float)),
+        ) if index == counter && arrays.get(array)?.element == *ty => {
+            let operation = match without_site(value) {
+                Expr::Int(value) if *ty == Type::Int => ArrayOperation::Fill(*value),
+                Expr::UnboxValue(read_ty, read) if read_ty == ty => {
+                    let Expr::Index(source, key, true) = read.as_ref() else {
+                        return None;
+                    };
+                    let Expr::Local(source) = source.as_ref() else {
+                        return None;
+                    };
+                    if source == array
+                        || arrays.get(source)?.element != *ty
+                        || !matches!(key.as_ref(), Expr::Local(slot) if slot == counter)
+                    {
+                        return None;
+                    }
+                    ArrayOperation::Copy(*source)
+                }
+                _ => return None,
+            };
+            (*array, operation)
+        }
         Stmt::Eval(expr) => {
             let Expr::Builtin(builtin, arguments) = without_site(expr) else {
                 return None;
             };
-            let ("push", [Expr::Local(array), Expr::BoxValue(value)]) =
-                (builtin.runtime, arguments.as_slice())
+            let Some((array, ArrayBuiltin::Push(Expr::Int(value)))) =
+                array_builtin(builtin.runtime, arguments)
             else {
                 return None;
             };
-            (*array, value.as_ref(), ArrayOperation::Append)
+            if arrays.get(&array)?.element != Type::Int {
+                return None;
+            }
+            (array, ArrayOperation::Append(*value))
         }
         _ => return None,
     };
-    let Expr::Int(value) = value else {
-        return None;
-    };
-    arrays
-        .get(&array)
-        .is_some_and(|array| array.element == Type::Int)
-        .then_some(ArrayLoop {
-            array,
-            limit,
-            value: *value,
-            operation,
-        })
+    Some(ArrayLoop {
+        array,
+        limit,
+        operation,
+    })
 }
 
 fn single_statement(body: &[Stmt]) -> Option<&Stmt> {

@@ -643,22 +643,33 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
             }
             Stmt::Block(body) => {
                 if let Some(array_loop) = local_arrays::array_loop(body, &out.frame.local_arrays) {
-                    let (prefix, method, suffix) = match array_loop.operation {
-                        local_arrays::ArrayOperation::Fill => {
-                            ("if !TRACE {let limit=", "local_int_fill", ");} else ")
+                    use local_arrays::ArrayOperation;
+                    let array = array_loop.array;
+                    if let ArrayOperation::Fill(value) = array_loop.operation {
+                        out.push_str("if !TRACE {let limit=");
+                        emit_expr(out, array_loop.limit);
+                        write!(
+                            out,
+                            ";rt::local_int_fill(&mut v{array},limit,{value}i64);}} else "
+                        )
+                        .unwrap();
+                    } else {
+                        out.push_str("if TRACE || !{let limit=");
+                        emit_expr(out, array_loop.limit);
+                        match array_loop.operation {
+                            ArrayOperation::Append(value) => write!(
+                                out,
+                                ";rt::local_int_append(&mut v{array},limit,{value}i64)}} "
+                            )
+                            .unwrap(),
+                            ArrayOperation::Copy(source) => write!(
+                                out,
+                                ";rt::local_scalar_copy(&mut v{array},&v{source},limit)}} "
+                            )
+                            .unwrap(),
+                            ArrayOperation::Fill(_) => unreachable!(),
                         }
-                        local_arrays::ArrayOperation::Append => {
-                            ("if TRACE || !{let limit=", "local_int_append", ")} ")
-                        }
-                    };
-                    out.push_str(prefix);
-                    emit_expr(out, array_loop.limit);
-                    write!(
-                        out,
-                        ";rt::{method}(&mut v{},limit,{}i64{suffix}",
-                        array_loop.array, array_loop.value
-                    )
-                    .unwrap();
+                    }
                 }
                 out.push_str("{\n");
                 emit_statements(out, body);

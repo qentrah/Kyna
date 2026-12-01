@@ -753,3 +753,54 @@ fn literal_folding_preserves_checked_errors_and_short_circuiting() {
         ]
     );
 }
+
+#[test]
+fn bulk_local_copy_preserves_partial_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("copy.ky");
+    let exe = dir
+        .path()
+        .join("copy")
+        .with_extension(env::consts::EXE_EXTENSION);
+    fs::write(
+        &source,
+        r#"fn copy(): void {
+        var source: array<int> = [7, 8];
+        var destination: array<int> = [0, 0, 0];
+        var count = argInt(0);
+        try {
+            loop (var i = 0; i < count; i = i + 1) { destination[i] = source[i]; }
+        } catch (failure) { print(failure.code); }
+        print(destination[0], destination[1], destination[2]);
+    }
+    copy();"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    for diagnostics in ["text", "json"] {
+        for (count, output) in [("-1", "0 0 0"), ("2", "7 8 0"), ("3", "KRT2104\n7 8 0")] {
+            let run = Command::new(&exe)
+                .env("KYNA_DIAGNOSTIC_FORMAT", diagnostics)
+                .arg(count)
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), output);
+        }
+    }
+}

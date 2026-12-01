@@ -49,6 +49,20 @@ pub fn local_scalar_write<T>(array: &mut [T], key: i64, new: T) {
     }
 }
 
+// Leave an invalid span to the original loop so any successful writes
+// before the failed iteration are visible to a Kyna error handler.
+#[inline]
+pub fn local_scalar_copy<T: Copy>(destination: &mut [T], source: &[T], count: i64) -> bool {
+    let Ok(count) = usize::try_from(count.max(0)) else { return false };
+    match (destination.get_mut(..count), source.get(..count)) {
+        (Some(destination), Some(source)) => {
+            destination.copy_from_slice(source);
+            true
+        }
+        _ => false,
+    }
+}
+
 #[inline]
 pub fn local_int_fill(array: &mut [i64], limit: i64, value: i64) {
     if limit <= 0 {
