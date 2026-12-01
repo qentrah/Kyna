@@ -33,6 +33,18 @@ def paired_ratio(timings, reference):
             "bootstrap_95_percent": [estimate[50], estimate[1949]]}
 
 
+def compare_kyna_versions(samples):
+    profiles = {
+        "fresh": ("kyna", "baseline_kyna"),
+        "precompiled": ("precompiled_kyna", "precompiled_baseline_kyna"),
+    }
+    return {
+        profile: paired_ratio(samples[current], samples[baseline])
+        for profile, (current, baseline) in profiles.items()
+        if current in samples and baseline in samples
+    }
+
+
 def measurement_orders(labels):
     order = tuple(labels)
     rotations = [order[offset:] + order[:offset] for offset in range(len(order))]
@@ -60,6 +72,8 @@ def measure(binaries, args, expected, rounds, env, timeout=30):
             name: paired_ratio(timings, samples["cpp"])
             for name, timings in samples.items() if name != "cpp"
         }
+    if comparison := compare_kyna_versions(samples):
+        run["paired_runtime_vs_baseline_kyna"] = comparison
     return run
 
 
@@ -225,6 +239,8 @@ def main():
             run["build_samples_ms"] = build_samples
             run["build_ms"] = {label: statistics.median(samples)
                                for label, samples in build_samples.items()}
+            if options.build_rounds > 1 and (comparison := compare_kyna_versions(build_samples)):
+                run["paired_build_vs_baseline_kyna"] = comparison
             if source == "game_sim":
                 actors, ticks = map(int, args)
                 run["scenario"] = {"actors": actors, "ticks": ticks, "cells": 4096,
