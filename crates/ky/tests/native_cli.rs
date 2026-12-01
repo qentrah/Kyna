@@ -260,6 +260,59 @@ fn concurrent_builds_share_a_precompiled_runtime() {
 }
 
 #[test]
+fn local_numeric_array_queries_preserve_boxing_and_empty_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("queries.ky");
+    let exe = dir
+        .path()
+        .join("queries")
+        .with_extension(env::consts::EXE_EXTENSION);
+    fs::write(
+        &source,
+        r#"fn exercise(): void {
+            var fixed: array<int> = [2, 7];
+            print(len(fixed));
+            print(fixed.last());
+            var shrinking: array<float> = [3.5];
+            print(shrinking.pop());
+            print(shrinking.length());
+            print(shrinking.pop());
+            print(shrinking.last());
+            var shared: array<int> = [9];
+            var alias = shared;
+            print(alias.pop());
+            print(len(shared));
+        }
+        exercise();"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(exe).output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["2", "7", "3.5", "0", "null", "null", "9", "0"]
+    );
+}
+
+#[test]
 fn local_int_arrays_keep_write_order_and_bounds_diagnostics() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("local-arrays.ky");

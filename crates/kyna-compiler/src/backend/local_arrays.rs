@@ -4,7 +4,31 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct LocalArray {
     pub element: Type,
-    pub can_grow: bool,
+    pub can_resize: bool,
+}
+
+pub(super) enum ArrayBuiltin<'a> {
+    Len,
+    Pop,
+    Last,
+    Push(&'a Expr),
+}
+
+pub(super) fn array_builtin<'a>(
+    runtime: &str,
+    args: &'a [Expr],
+) -> Option<(usize, ArrayBuiltin<'a>)> {
+    let (array, operation) = match (runtime, args) {
+        ("value_len", [Expr::BoxValue(array)]) => (array.as_ref(), ArrayBuiltin::Len),
+        ("pop", [array]) => (array, ArrayBuiltin::Pop),
+        ("array_last", [array]) => (array, ArrayBuiltin::Last),
+        ("push", [array, Expr::BoxValue(value)]) => (array, ArrayBuiltin::Push(value)),
+        _ => return None,
+    };
+    let Expr::Local(slot) = array else {
+        return None;
+    };
+    Some((*slot, operation))
 }
 
 pub(super) fn analyze(body: &[Stmt], captures: &BTreeSet<usize>) -> BTreeMap<usize, LocalArray> {
@@ -19,7 +43,7 @@ pub(super) fn analyze(body: &[Stmt], captures: &BTreeSet<usize>) -> BTreeMap<usi
                 slot,
                 LocalArray {
                     element,
-                    can_grow: usage.growing.contains(&slot),
+                    can_resize: usage.resized.contains(&slot),
                 },
             )
         })
@@ -40,7 +64,7 @@ pub(super) fn observes_heap(program: &Program) -> bool {
 #[derive(Default)]
 struct Usage {
     candidates: BTreeMap<usize, Type>,
-    growing: BTreeSet<usize>,
+    resized: BTreeSet<usize>,
     escapes: BTreeSet<usize>,
     observes_heap: bool,
 }
@@ -145,15 +169,16 @@ impl Usage {
             }
             Expr::Builtin(builtin, args) => {
                 self.observes_heap |= builtin.runtime == "gc_stats";
-                if let ("push", [Expr::Local(slot), Expr::BoxValue(value)]) =
-                    (builtin.runtime, args.as_slice())
-                {
-                    // The frontend checks a typed array's pushed element
-                    // before boxing it.
-                    self.growing.insert(*slot);
-                    self.expression(value);
-                } else {
-                    self.expressions(args);
+                match array_builtin(builtin.runtime, args) {
+                    Some((slot, ArrayBuiltin::Push(value))) => {
+                        self.resized.insert(slot);
+                        self.expression(value);
+                    }
+                    Some((slot, ArrayBuiltin::Pop)) => {
+                        self.resized.insert(slot);
+                    }
+                    Some((_, ArrayBuiltin::Len | ArrayBuiltin::Last)) => {}
+                    None => self.expressions(args),
                 }
             }
             Expr::Closure(function, captures) => {
@@ -360,17 +385,18 @@ mod tests {
     }
 
     #[test]
-    fn distinguishes_fixed_growing_and_shared_float_arrays() {
+    fn distinguishes_fixed_resizable_and_shared_float_arrays() {
         let program = crate::frontend::parse(
             r#"fn run(): float {
                 var fixed: array<float> = [1.0, 2.0];
                 fixed[0] = 3.0;
-                var growing: array<float> = [];
-                push(growing, fixed[0]);
+                var shrinking: array<float> = [2.5];
+                var discarded = shrinking.pop();
                 var shared: array<float> = [4.0];
                 var alias = shared;
                 alias[0] = 5.0;
-                return growing[0] + shared[0];
+                if (len(fixed) > 0) { return fixed[0] + shared[0]; }
+                return 0.0;
             }"#,
         )
         .unwrap();
@@ -379,7 +405,7 @@ mod tests {
         assert_eq!(
             arrays
                 .values()
-                .map(|array| (&array.element, array.can_grow))
+                .map(|array| (&array.element, array.can_resize))
                 .collect::<Vec<_>>(),
             [(&Type::Float, false), (&Type::Float, true)]
         );

@@ -192,11 +192,24 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str(" })");
         }
         Expr::Builtin(builtin, args) => {
-            if let ("push", [array, Expr::BoxValue(value)]) = (builtin.runtime, args.as_slice()) {
-                if let Some(slot) = local_array_slot(out, array) {
-                    out.push_str("{let item=");
-                    emit_expr(out, value);
-                    write!(out, ";v{slot}.push(item);rt::Null}}").unwrap();
+            if let Some((slot, operation)) = local_arrays::array_builtin(builtin.runtime, args) {
+                if out.frame.local_arrays.contains_key(&slot) {
+                    use local_arrays::ArrayBuiltin;
+                    match operation {
+                        ArrayBuiltin::Len => write!(out, "(v{slot}.len() as i64)").unwrap(),
+                        ArrayBuiltin::Pop | ArrayBuiltin::Last => {
+                            let method = match operation {
+                                ArrayBuiltin::Pop => "pop()",
+                                _ => "last().copied()",
+                            };
+                            write!(out, "v{slot}.{method}.map(rt::Value::from).unwrap_or(rt::Value::Null(rt::Null))").unwrap();
+                        }
+                        ArrayBuiltin::Push(value) => {
+                            out.push_str("{let item=");
+                            emit_expr(out, value);
+                            write!(out, ";v{slot}.push(item);rt::Null}}").unwrap();
+                        }
+                    }
                     return;
                 }
             }
@@ -478,7 +491,7 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
             Stmt::LetScalarArray(slot, element, entries) => {
                 if let Some(storage) = out.frame.local_arrays.get(slot) {
                     let ty = rust_type(element);
-                    if storage.can_grow || entries.len() > 32 {
+                    if storage.can_resize || entries.len() > 32 {
                         write!(out, "let mut v{slot}: Vec<{ty}> = vec![").unwrap();
                     } else {
                         write!(out, "let mut v{slot}: [{ty}; {}] = [", entries.len()).unwrap();

@@ -36,7 +36,7 @@ fn simulate(steps: int): void {
     var momentumX = 0.0;
     var momentumY = 0.0;
     var momentumZ = 0.0;
-    loop (var i = 0; i < 5; i = i + 1) {
+    loop (var i = 0; i < len(x); i = i + 1) {
         mass[i] = mass[i] * solar;
         vx[i] = vx[i] * days;
         vy[i] = vy[i] * days;
@@ -52,9 +52,9 @@ fn simulate(steps: int): void {
     // Compute the same energy expression before and after the integration.
     loop (var phase = 0; phase < 2; phase = phase + 1) {
         var energy = 0.0;
-        loop (var i = 0; i < 5; i = i + 1) {
+        loop (var i = 0; i < len(x); i = i + 1) {
             energy = energy + 0.5 * mass[i] * (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]);
-            loop (var j = i + 1; j < 5; j = j + 1) {
+            loop (var j = i + 1; j < len(x); j = j + 1) {
                 var dx = x[i] - x[j];
                 var dy = y[i] - y[j];
                 var dz = z[i] - z[j];
@@ -65,8 +65,8 @@ fn simulate(steps: int): void {
         if (phase == 1) { break; }
 
         loop (var step = 0; step < steps; step = step + 1) {
-            loop (var i = 0; i < 5; i = i + 1) {
-                loop (var j = i + 1; j < 5; j = j + 1) {
+            loop (var i = 0; i < len(x); i = i + 1) {
+                loop (var j = i + 1; j < len(x); j = j + 1) {
                     var dx = x[i] - x[j];
                     var dy = y[i] - y[j];
                     var dz = z[i] - z[j];
@@ -82,7 +82,7 @@ fn simulate(steps: int): void {
                     vz[j] = vz[j] + dz * left;
                 }
             }
-            loop (var i = 0; i < 5; i = i + 1) {
+            loop (var i = 0; i < len(x); i = i + 1) {
                 x[i] = x[i] + dt * vx[i];
                 y[i] = y[i] + dt * vy[i];
                 z[i] = z[i] + dt * vz[i];
