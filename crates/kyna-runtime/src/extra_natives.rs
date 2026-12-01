@@ -64,7 +64,7 @@ pub fn copy_file(source: Text, destination: Text) -> i64 {
                 destination.clone().into(),
             )
         });
-    let error = |e: io::Error| fail_with("KFS2010", &e.to_string(), destination.clone().into());
+    let error = |e: io::Error| -> ! { fail_with("KFS2010", &e.to_string(), destination.clone().into()) };
     #[cfg(unix)]
     let same = {
         use std::os::unix::fs::MetadataExt;
