@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare the elapsed time of prebuilt Kyna and C++ programs."""
 import argparse
+import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -20,17 +22,16 @@ EXPECTED = {"nested_loops": 396010000, "primes": 5133, "switch_dispatch": 25000,
 
 def measure(binaries, args, expected, rounds, env):
     samples = {name: [] for name in binaries}
-    order = list(binaries)
-    warmups = 4
-    for i in range(warmups + rounds):
-        for name in (order if i % 2 == 0 else reversed(order)):
+    orders = list(itertools.permutations(binaries))
+    for i in range(6 + rounds):
+        for name in orders[i % len(orders)]:
             start = time.perf_counter_ns()
             result = subprocess.run([binaries[name], *args], stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, env=env, close_fds=False, timeout=30)
             elapsed = time.perf_counter_ns() - start
             if result.returncode or result.stdout.splitlines() != [str(expected).encode()]:
                 raise RuntimeError(f"{name} exited {result.returncode}: {result.stdout!r} {result.stderr!r}")
-            if i >= warmups:
+            if i >= 6:
                 samples[name].append(elapsed / 1_000_000)
     medians = {name: statistics.median(times) for name, times in samples.items()}
     return {"arguments": args, "expected": expected, "samples_ms": samples, "median_ms": medians,
@@ -40,6 +41,7 @@ def measure(binaries, args, expected, rounds, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ky", type=Path, default=ROOT / "target/release/ky")
+    parser.add_argument("--baseline-ky", type=Path, help="also build and time the same programs with an earlier Kyna compiler")
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--cpp-dir", type=Path, help="directory containing the five reference C++ sources")
     parser.add_argument("--rounds", type=int, default=32)
@@ -56,7 +58,11 @@ def main():
         key, version = deployment.split("=", 1)
         env[key] = version
 
-    report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 4,
+    compilers = {"kyna": options.ky.resolve()}
+    if options.baseline_ky:
+        compilers["baseline_kyna"] = options.baseline_ky.resolve()
+    report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6,
+              "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
               "cpp_version": subprocess.check_output([options.cxx, "--version"], text=True).splitlines()[0],
               "rustc_version": subprocess.check_output([rustc, "--version"], text=True).strip(),
@@ -77,8 +83,9 @@ def main():
                 cpp = build / f"{name}.cpp"
                 cpp.write_bytes(subprocess.check_output(["git", "show", f"{REFERENCE}:{path}"], cwd=ROOT))
             suffix = ".exe" if os.name == "nt" else ""
-            binaries = {lang: build / (name + "-" + lang + suffix) for lang in ("kyna", "cpp")}
-            subprocess.run([options.ky.resolve(), "build", kyna, "-o", binaries["kyna"]], check=True, env=env)
+            binaries = {lang: build / (name + "-" + lang + suffix) for lang in (*compilers, "cpp")}
+            for label, compiler in compilers.items():
+                subprocess.run([compiler, "build", kyna, "-o", binaries[label]], check=True, env=env)
             subprocess.run([options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]], check=True, env=env)
             run = measure(binaries, args, expected, options.rounds, env)
             report["workloads"][name] = run

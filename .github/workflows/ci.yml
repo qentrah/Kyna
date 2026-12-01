@@ -66,21 +66,21 @@ jobs:
       - name: Build CLI binaries
         run: cargo build --locked --release -p ky
       - name: Check out the C++ benchmark sources
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         uses: actions/checkout@v7
         with:
           ref: fc361b3638e2bd75adc4f4cac1853871f2f98156
           path: reference-benchmarks
           sparse-checkout: tools/benchmark/programs
       - name: Compare native C++ and Kyna programs
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           python tools/benchmark/compare_cpp.py --ky "$CLI" --rounds 10 \
             --cpp-dir reference-benchmarks/tools/benchmark/programs --output "$RUNNER_TEMP/native-timings.json"
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         with:
-          name: native-cpp-comparison
+          name: native-cpp-comparison-${{ runner.os }}
           path: ${{ runner.temp }}/native-timings.json
       - name: Compare with the reference compiler
         run: python tests/rust_native/verify_legacy_cases.py "$CLI"
