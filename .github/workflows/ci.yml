@@ -13,6 +13,22 @@ concurrency:
   # Preserve dependency builds and save reusable caches; superseded pending runs are coalesced.
   cancel-in-progress: false
 jobs:
+  rust-toolchain:
+    name: Rust toolchain (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --all --check
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Exercise a real window and timer on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: xvfb-run -a cargo run --locked -p kyna-gui --example window_smoke
   build-and-test:
     name: Build, install, and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -47,6 +63,11 @@ jobs:
         run: npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Verify Rust native compiler and compare with C++ reference
+        if: runner.os != 'Windows'
+        run: |
+          cargo build --release --locked -p ky
+          python3 tests/rust_native/verify_parity.py build/bin/ky target/release/ky
       - name: Verify the staged installation
         run: cmake --install build --config Release --prefix staged-install
       - name: Verify Debug and sanitizer configurations

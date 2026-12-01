@@ -19,3 +19,6 @@ __pycache__/
 *.py[cod]
 aqtinstall.log
 node_modules/
+
+# Cargo workspace build artifacts
+/target/

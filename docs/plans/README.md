@@ -9,6 +9,10 @@ remaining work; several original unchecked steps already have implementations.
 
 ---
 
+## Rust migration
+
+The [Rust migration and native compiler plan](rust-native-compiler.md) covers the Rust SDK, typed compiler architecture, executable generation, performance measurements, and release criteria.
+
 ## Phased Execution Roadmap
 
 ```mermaid

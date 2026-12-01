@@ -13,14 +13,14 @@ on:
       desktop-target:
         description: Desktop package to verify (all also builds Android)
         type: choice
-        options: [all, windows-x86_64, darwin-x86_64, darwin-arm64, linux-x86_64, linux-arm64]
+        options: [all, android-arm64, windows-x86_64, darwin-x86_64, darwin-arm64, linux-x86_64, linux-arm64]
         default: all
       android-emulator-smoke:
-        description: Run ARM64 application smoke on the dedicated physical Mac runner
+        description: Run the application lifecycle smoke on a hosted Android emulator
         type: boolean
         default: false
   pull_request:
-    paths: ['compiler/**', 'runtime/**', 'library/**', 'sdk/**', 'tools/**', 'build_tools/**', 'tests/**', 'cmake/**', 'CMakeLists.txt', 'vcpkg*', 'editors/vscode-kyna/**', '.github/workflows/**']
+    paths: ['crates/**', 'Cargo.toml', 'Cargo.lock', 'compiler/**', 'runtime/**', 'library/**', 'sdk/**', 'tools/**', 'build_tools/**', 'tests/**', 'cmake/**', 'CMakeLists.txt', 'vcpkg*', 'editors/vscode-kyna/**', '.github/workflows/**']
 permissions:
   contents: read
   id-token: write
@@ -31,6 +31,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   select-desktop:
+    if: inputs.desktop-target != 'android-arm64'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
@@ -178,8 +179,8 @@ jobs:
           path: .vcpkg-binary-cache
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
   android-arm64:
-    if: ${{ !inputs.desktop-target || inputs.desktop-target == 'all' }}
-    runs-on: macos-14
+    if: ${{ !inputs.desktop-target || inputs.desktop-target == 'all' || inputs.desktop-target == 'android-arm64' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -192,64 +193,64 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - run: sdkmanager 'ndk;26.1.10909125' 'platforms;android-35' 'build-tools;35.0.0'
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.7.3'
-          host: mac
-          target: android
-          arch: android_arm64_v8a
-          install-deps: true
-          dir: '${{ github.workspace }}/Qt'
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.7.3'
-          host: mac
-          target: desktop
-          arch: clang_64
-          dir: '${{ github.workspace }}/Qt'
-      - name: Collect verified Qt notices for the application
-        run: python3 build_tools/packaging/qt_source_notices.py --version 6.7.3 --payload android-notices --cache android-qt-sources --qrc android-notices.qrc
-      - name: Cross-compile runtime and application shell
-        shell: bash
+      - name: Install Rust Android build tools
         run: |
-          "$GITHUB_WORKSPACE/Qt/Qt/6.7.3/android_arm64_v8a/bin/qt-cmake" -S . -B build-android -DCMAKE_BUILD_TYPE=Release -DKYNA_BUILD_TESTS=OFF -DKYNA_BUILD_CLI=OFF -DKYNA_WITH_GUI=ON -DKYNA_ANDROID_SHELL=ON -DKYNA_ANDROID_NOTICES_QRC="$GITHUB_WORKSPACE/android-notices.qrc" -DANDROID_PLATFORM=android-28 -DQT_HOST_PATH="$GITHUB_WORKSPACE/Qt/Qt/6.7.3/macos" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
-          cmake --build build-android --target apk --parallel 3
+          rustup target add aarch64-linux-android
+          cargo install cargo-apk --locked --version 0.10.0
+      - name: Compile Android application with the Rust GUI backend
+        env:
+          ANDROID_NDK_VERSION: 26.1.10909125
+        run: |
+          cargo run --release --locked -p ky -- build tools/android-shell/assets/main.ky --gui-project build-android
+          cd build-android
+          ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" cargo apk build --lib
       - name: Sign APK with an ephemeral smoke-test key
-        shell: bash
-        run: python3 tests/native/sign_android_smoke.py "$(find build-android -name '*.apk' -print -quit)" build-android/kyna-android-arm64-smoke.apk
-      - name: Archive matching Qt corresponding source
         run: |
           mkdir android-release-assets
-          cp build-android/kyna-android-arm64-smoke.apk android-release-assets/
-          tar -czf android-release-assets/kyna-android-qt-sources-6.7.3.tar.gz -C android-qt-sources .
+          python3 tests/native/sign_android_smoke.py "$(find build-android/target -name '*.apk' -print -quit)" android-release-assets/kyna-android-arm64-smoke.apk
       - uses: actions/upload-artifact@v7
         with:
           name: android-arm64
           path: android-release-assets/*
 
-  # Hosted macOS VMs cannot initialize HVF for nested ARM64 emulation. The
-  # application gate runs only on an explicitly provisioned physical runner;
-  # cross-compilation by itself never establishes Android target support.
+      - name: Build an x86_64 APK from the same application for the hosted emulator
+        if: inputs.android-emulator-smoke
+        working-directory: build-android
+        run: |
+          rustup target add x86_64-linux-android
+          CARGO_TARGET_DIR="$PWD/target-emulator" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/26.1.10909125" cargo apk build --lib --target x86_64-linux-android
+          cp "$(find target-emulator -name '*.apk' -type f -print -quit)" ../kyna-emulator.apk
+      - uses: actions/upload-artifact@v7
+        if: inputs.android-emulator-smoke
+        with:
+          name: android-emulator-apk
+          path: kyna-emulator.apk
+
   android-emulator-smoke:
     if: inputs.android-emulator-smoke
     needs: android-arm64
-    runs-on: [self-hosted, macOS, ARM64, kyna-android]
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v5
         with:
-          name: android-arm64
+          name: android-emulator-apk
           path: android-artifacts
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          arch: arm64-v8a
+          arch: x86_64
           target: google_apis
           emulator-boot-timeout: 300
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot
           script: |
-            adb install "$(find android-artifacts -name kyna-android-arm64-smoke.apk -print -quit)"
+            adb install android-artifacts/kyna-emulator.apk
             adb logcat -c
             adb shell monkey -p org.kyna.application 1
             python3 tests/native/verify_android_smoke.py

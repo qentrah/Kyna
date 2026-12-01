@@ -1,0 +1,69 @@
+use kyna_services::{
+    fetch, json, json_parse, parse_ip, query, toml_parse, toml_stringify, xml_parse, xml_stringify,
+};
+use std::io::{Read, Write};
+
+#[test]
+fn document_round_trips_and_reports_format_errors() {
+    let cfg = toml_parse("title='Kyna'\n[server]\nport=8080\n").unwrap();
+    assert_eq!(toml_parse(&toml_stringify(&cfg).unwrap()).unwrap(), cfg);
+    let tree =
+        xml_parse("<project version='1'><name>Kyna &amp; Rust</name><files count='2'/></project>")
+            .unwrap();
+    assert_eq!(tree["children"][0]["text"], "Kyna & Rust");
+    assert_eq!(xml_parse(&xml_stringify(&tree).unwrap()).unwrap(), tree);
+    assert_eq!(json_parse("{broken}").unwrap_err().0, "K5100");
+    assert_eq!(xml_parse("<root>").unwrap_err().0, "KFORMAT1101");
+    assert_eq!(toml_parse("broken = [").unwrap_err().0, "KFORMAT1001");
+}
+
+#[test]
+fn http_status_headers_and_request_body() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/items", listener.local_addr().unwrap());
+    let worker = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut request = vec![];
+        let mut buf = [0; 1024];
+        while !request.ends_with(b"payload") {
+            let n = s.read(&mut buf).unwrap();
+            assert_ne!(n, 0);
+            request.extend_from_slice(&buf[..n]);
+        }
+        let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+        assert!(request.starts_with("post /items"));
+        assert!(request.contains("x-kyna: yes"));
+        s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 5\r\nX-Reply: here\r\nConnection: close\r\n\r\nhello").unwrap();
+    });
+    let result = fetch(
+        &url,
+        &json!({"method":"POST","headers":{"X-Kyna":"yes"},"body":"payload","timeout":5000}),
+    )
+    .unwrap();
+    worker.join().unwrap();
+    assert_eq!(result["status"], 404);
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["headers"]["x-reply"], "here");
+    assert_eq!(result["__kynaResponseBody"], "hello");
+    assert_eq!(
+        fetch("mock://kyna/users", &json!({"timeout":0}))
+            .unwrap_err()
+            .0,
+        "KNET1002"
+    );
+    assert_eq!(parse_ip("001.2.3.4").as_deref(), Some("1.2.3.4"));
+}
+
+#[test]
+#[ignore = "requires a local PostgreSQL test database"]
+fn live_postgres_binds_scalars_and_decodes_rows() {
+    let url = std::env::var("KYNA_TEST_DATABASE_URL").unwrap();
+    let r=query(&url,"SELECT $1::int8 AS n, $2::text AS name, $3::bool AS flag, $4::float8 AS real, $5::text AS absent",
+        &json!([42,"O'Brien",true,2.5,null])).unwrap();
+    assert_eq!(
+        r,
+        json!({"command":"SELECT 1","affectedRows":1,"rows":[{"n":42,"name":"O'Brien","flag":true,"real":2.5,"absent":null}]})
+    );
+}

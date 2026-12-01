@@ -1,0 +1,10 @@
+[package]
+name = "kyna-science"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+robust = "1.2"
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }

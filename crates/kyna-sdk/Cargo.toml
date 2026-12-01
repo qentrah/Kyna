@@ -1,0 +1,13 @@
+[package]
+name = "kyna-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kyna-compiler = { path = "../kyna-compiler" }
+tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"

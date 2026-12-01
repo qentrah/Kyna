@@ -1,0 +1,13 @@
+[package]
+name = "ky"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kyna-sdk = { path = "../kyna-sdk" }
+serde_json = "1.0.154"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std", "serde"] }
+
+tempfile = "3.27.0"

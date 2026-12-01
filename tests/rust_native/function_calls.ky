@@ -1,0 +1,8 @@
+fn scale(value: int, factor: int): int {
+    const shifted: int = value - 2;
+    return factor * shifted;
+}
+
+const result = scale(16, 3);
+print(result);
+print(scale(result, 2) + 1);

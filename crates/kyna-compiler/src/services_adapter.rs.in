@@ -1,0 +1,212 @@
+use kyna_services::Data as ServiceData;
+
+fn service_result<T>(result: kyna_services::Result<T>) -> T {
+    result.unwrap_or_else(|(code, message)| fail(code, &message))
+}
+fn service_data(value: &Value) -> kyna_services::Result<ServiceData> {
+    fn encode(
+        value: &Value,
+        active: &mut HashSet<*const ()>,
+    ) -> kyna_services::Result<ServiceData> {
+        if active.len() > 256 {
+            return Err(("K5101", "document nesting exceeds 256 levels".into()));
+        }
+        Ok(match value {
+            Value::Null(_) => ServiceData::Null,
+            Value::Char(c) => ServiceData::String(c.to_string()),
+            Value::Text(s) => ServiceData::String(s.to_string()),
+            Value::Int(i) => (*i).into(),
+            Value::Float(f) if f.0.is_finite() => f.0.into(),
+            Value::Float(_) => {
+                return Err(("K5101", "JSON cannot encode a non-finite number".into()))
+            }
+            Value::Bool(b) => (*b).into(),
+            Value::Array(a) => {
+                let key = Rc::as_ptr(&a.0).cast();
+                if !active.insert(key) {
+                    return Err(("K5101", "JSON cannot encode a cyclic array".into()));
+                }
+                let list =
+                    a.0.borrow()
+                        .iter()
+                        .map(|v| encode(v, active))
+                        .collect::<Result<Vec<_>, _>>()?;
+                active.remove(&key);
+                ServiceData::Array(list)
+            }
+            Value::Object(o) => {
+                let key = Rc::as_ptr(&o.0).cast();
+                if !active.insert(key) {
+                    return Err(("K5101", "JSON cannot encode a cyclic object".into()));
+                }
+                let mut fields = kyna_services::json!({});
+                for (k, v) in o.0.borrow().iter() {
+                    if !matches!(
+                        v,
+                        Value::Function(..) | Value::Closure(..) | Value::Bound(..)
+                    ) {
+                        fields[&**k] = encode(v, active)?;
+                    }
+                }
+                active.remove(&key);
+                fields
+            }
+            _ => {
+                return Err((
+                    "K5101",
+                    format!(
+                        "value of type '{}' cannot be converted to JSON",
+                        value.name()
+                    ),
+                ))
+            }
+        })
+    }
+    encode(value, &mut HashSet::new())
+}
+fn service_value(data: ServiceData) -> Value {
+    match data {
+        ServiceData::Null => Null.into(),
+        ServiceData::Bool(b) => b.into(),
+        ServiceData::Number(n) => n
+            .as_i64()
+            .map(Value::Int)
+            .unwrap_or_else(|| Float(n.as_f64().unwrap()).into()),
+        ServiceData::String(s) => Value::Text(s.into()),
+        ServiceData::Array(v) => array(v.into_iter().map(service_value).collect()).into(),
+        ServiceData::Object(v) => object(
+            v.into_iter()
+                .map(|(k, v)| (k.into(), service_value(v)))
+                .collect(),
+        )
+        .into(),
+    }
+}
+
+pub fn service_json_parse(s: Text) -> Value {
+    service_value(service_result(kyna_services::json_parse(&s)))
+}
+pub fn service_json_stringify(v: Value) -> Text {
+    service_result(service_data(&v)).to_string().into()
+}
+pub fn service_read_json(path: Text) -> Value {
+    let source = std::fs::read_to_string(&*path)
+        .unwrap_or_else(|e| fail("KFS2007", &format!("read JSON file '{path}': {e}")));
+    service_json_parse(source.into())
+}
+pub fn service_write_json(path: Text, value: Value) -> bool {
+    let data = service_json_stringify(value);
+    std::fs::write(&*path, data.as_bytes())
+        .unwrap_or_else(|e| fail("KFS2008", &format!("write JSON file '{path}': {e}")));
+    true
+}
+pub fn service_toml_parse(s: Text) -> Object {
+    Object::from_value(service_value(service_result(kyna_services::toml_parse(&s))))
+}
+pub fn service_toml_stringify(o: Object) -> Text {
+    let data = service_data(&o.into()).unwrap_or_else(|(_, m)| fail("KFORMAT1002", &m));
+    service_result(kyna_services::toml_stringify(&data)).into()
+}
+pub fn service_xml_parse(s: Text) -> Object {
+    Object::from_value(service_value(service_result(kyna_services::xml_parse(&s))))
+}
+pub fn service_xml_stringify(o: Object) -> Text {
+    let data = service_data(&o.into()).unwrap_or_else(|(_, m)| fail("KFORMAT1102", &m));
+    service_result(kyna_services::xml_stringify(&data)).into()
+}
+
+fn service_request(url: Text, options: Object) -> kyna_services::Result<Object> {
+    let data = kyna_services::fetch(&url, &service_data(&options.into())?)?;
+    let body: Text = data["__kynaResponseBody"].as_str().unwrap().into();
+    let response = Object::from_value(service_value(data));
+    let text = body.clone();
+    response.0.borrow_mut().insert(
+        "text".into(),
+        closure(0, vec![], move |_, _, _, _| Value::Text(text.clone())),
+    );
+    response.0.borrow_mut().insert(
+        "json".into(),
+        closure(0, vec![], move |_, _, _, _| service_json_parse(body.clone())),
+    );
+    Ok(response)
+}
+pub fn service_fetch_url(url: Text) -> Object {
+    service_fetch(url, object(vec![]))
+}
+pub fn service_fetch(url: Text, options: Object) -> Object {
+    service_result(service_request(url, options))
+}
+pub fn service_try_url(url: Text) -> Object {
+    service_try_fetch(url, object(vec![]))
+}
+pub fn service_try_fetch(url: Text, options: Object) -> Object {
+    let (ok, response, error) = match service_request(url, options) {
+        Ok(r) => (member(r.clone().into(), "ok"), r.into(), Null.into()),
+        Err((code, msg)) => (
+            false.into(),
+            Null.into(),
+            instance(
+                "Error",
+                vec![
+                    ("code".into(), Value::Text(code.into())),
+                    ("message".into(), Value::Text(msg.into())),
+                    ("cause".into(), Null.into()),
+                ],
+                vec![],
+            )
+            .into(),
+        ),
+    };
+    object(vec![
+        ("ok".into(), ok),
+        ("response".into(), response),
+        ("error".into(), error),
+    ])
+}
+pub fn service_response_text(o: Object) -> Text {
+    let fields = o.0.borrow();
+    match (
+        fields.get("__kynaResponse"),
+        fields.get("__kynaResponseBody"),
+    ) {
+        (Some(Value::Bool(true)), Some(Value::Text(body))) => body.clone(),
+        _ => fail("KNET2100", "responseText requires a fetch response"),
+    }
+}
+pub fn service_response_json(o: Object) -> Value {
+    service_json_parse(service_response_text(o))
+}
+pub fn service_http_get(url: Text) -> Text {
+    service_response_text(service_fetch_url(url))
+}
+pub fn service_parse_ip(text: Text) -> Value {
+    kyna_services::parse_ip(&text)
+        .map(|v| Value::Text(v.into()))
+        .unwrap_or_else(|| Null.into())
+}
+pub fn service_db(s: Text, sql: Text) -> Object {
+    service_db_params(s, sql, array(vec![]))
+}
+pub fn service_db_params(s: Text, sql: Text, params: Array) -> Object {
+    let values = service_data(&params.into()).unwrap_or_else(|(_, m)| fail("KDB1002", &m));
+    Object::from_value(service_value(service_result(kyna_services::query(
+        &s, &sql, &values,
+    ))))
+}
+
+pub fn service_sha256(source:Text)->Text {kyna_services::sha256(&source).into()}
+
+fn structured_log(level:&str,message:Text,fields:Option<Value>)->Null {
+    let message=service_json_stringify(message.into());
+    if let Some(value)=fields {
+        let fields=service_json_stringify(value);
+        println!("{{\"level\":\"{level}\",\"msg\":{message},\"fields\":{fields}}}");
+    } else {println!("{{\"level\":\"{level}\",\"msg\":{message}}}");}
+    Null
+}
+pub fn service_info(message:Text)->Null {structured_log("info",message,None)}
+pub fn service_warn(message:Text)->Null {structured_log("warn",message,None)}
+pub fn service_error(message:Text)->Null {structured_log("error",message,None)}
+pub fn service_info_fields(message:Text,fields:Value)->Null {structured_log("info",message,Some(fields))}
+pub fn service_warn_fields(message:Text,fields:Value)->Null {structured_log("warn",message,Some(fields))}
+pub fn service_error_fields(message:Text,fields:Value)->Null {structured_log("error",message,Some(fields))}

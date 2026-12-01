@@ -189,7 +189,7 @@ jobs:
           version=re.search(r'project\(kyna VERSION ([0-9.]+)',pathlib.Path('CMakeLists.txt').read_text())[1]
           npm=json.loads(pathlib.Path('tools/npm-installer/package.json').read_text())
           if npm['version']!=version:raise SystemExit('npm/release version mismatch')
-          required={'install.sh','install.ps1','kyna-android-arm64-smoke.apk','kyna-android-qt-sources-6.7.3.tar.gz',
+          required={'install.sh','install.ps1','kyna-android-arm64-smoke.apk',
                     f'kyna-language-support-{version}.vsix',f'kyna-language-cli-{version}.tgz'}
           for target in ('linux-x86_64','linux-arm64','darwin-x86_64','darwin-arm64','windows-x86_64'):
               required.add(f'kyna-{target}.'+('zip' if target.startswith('windows') else 'tar.gz'))
