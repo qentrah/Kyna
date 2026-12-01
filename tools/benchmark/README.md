@@ -48,6 +48,8 @@ Set `KYNA_PRECOMPILE_RUNTIME=1` to reuse a statically linked runtime library whe
 
 Pass `--compare-precompiled` to the benchmark runner to measure both Kyna build paths. The benchmark uses a new cache, reports the first build including runtime precompilation separately, and compares subsequent fresh app builds in rotating order. Either path can be timed alongside an existing C++ executable without recompiling C++.
 
+Pass `--baseline-ky /path/to/older/ky` with `--compare-precompiled` to measure both versions with isolated runtime caches. Use `--cold-build-rounds 5` for repeated empty-cache builds. The JSON records individual cold samples and medians separately from warm build times.
+
 ### Published n-body workload
 
 Run the five-body simulation with verified energy output at 1,000 and 5,000,000 steps.

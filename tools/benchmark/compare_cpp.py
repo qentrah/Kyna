@@ -2,7 +2,6 @@
 """Compare the elapsed time of prebuilt Kyna and C++ programs."""
 import argparse
 import hashlib
-import itertools
 import json
 import os
 from pathlib import Path
@@ -34,9 +33,15 @@ def paired_ratio(timings, reference):
             "bootstrap_95_percent": [estimate[50], estimate[1949]]}
 
 
+def measurement_orders(labels):
+    order = tuple(labels)
+    rotations = [order[offset:] + order[:offset] for offset in range(len(order))]
+    return rotations + [rotation[::-1] for rotation in rotations]
+
+
 def measure(binaries, args, expected, rounds, env, timeout=30):
     samples = {name: [] for name in binaries}
-    orders = list(itertools.permutations(binaries))
+    orders = measurement_orders(binaries)
     for i in range(6 + rounds):
         for name in orders[i % len(orders)]:
             start = time.perf_counter_ns()
@@ -78,6 +83,8 @@ def main():
                            help="test Kyna against the Benchmarks Game n-body workload")
     parser.add_argument("--compare-precompiled", action="store_true",
                         help="also time Kyna builds using a precompiled runtime")
+    parser.add_argument("--cold-build-rounds", type=int, default=1,
+                        help="empty-cache builds per compiler with --compare-precompiled")
     parser.add_argument("--build-rounds", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
@@ -92,6 +99,9 @@ def main():
     build_cpp = options.build_cpp
     if options.rounds < 2:
         parser.error("at least two measured rounds are required")
+
+    if options.cold_build_rounds < 1:
+        parser.error("at least one measured cold build is required")
 
     if options.build_rounds < 1:
         parser.error("at least one measured build is required")
@@ -108,8 +118,10 @@ def main():
     compilers = {"kyna": options.ky.resolve()}
     if options.baseline_ky:
         compilers["baseline_kyna"] = options.baseline_ky.resolve()
+    precompiled = {}
     if options.compare_precompiled:
-        compilers["precompiled_kyna"] = compilers["kyna"]
+        precompiled = {f"precompiled_{label}": executable for label, executable in compilers.items()}
+        compilers.update(precompiled)
     report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6, "build_rounds": options.build_rounds,
               "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
@@ -132,8 +144,10 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="kyna-cpp-") as directory:
         build = Path(directory)
-        precompiled_env = dict(env, KYNA_PRECOMPILE_RUNTIME="1",
-                               CARGO_TARGET_DIR=str(build / "runtime-cache"))
+        precompiled_envs = {
+            label: dict(env, KYNA_PRECOMPILE_RUNTIME="1", CARGO_TARGET_DIR=str(build / label / "0"))
+            for label in precompiled
+        }
         cases = [] if options.game_only or published else [
             (name, name, ["1000000"] if name == "prime_limit" else [], expected)
             for name, expected in EXPECTED.items()
@@ -177,18 +191,30 @@ def main():
                     commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
                 elif options.cpp_executable:
                     binaries["cpp"] = cpp_binary
-                if options.compare_precompiled and "first_precompiled_build_ms" not in report:
-                    started = time.perf_counter_ns()
-                    subprocess.run(commands["precompiled_kyna"], check=True, env=precompiled_env)
-                    report["first_precompiled_build_ms"] = (time.perf_counter_ns() - started) / 1_000_000
+                if precompiled and "first_precompiled_build_ms" not in report:
+                    cold_samples = {label: [] for label in precompiled}
+                    orders = measurement_orders(precompiled)
+                    for round_index in range(options.cold_build_rounds):
+                        for label in orders[round_index % len(orders)]:
+                            binaries[label].unlink(missing_ok=True)
+                            cold_env = dict(precompiled_envs[label],
+                                            CARGO_TARGET_DIR=str(build / label / str(round_index)))
+                            started = time.perf_counter_ns()
+                            subprocess.run(commands[label], check=True, env=cold_env)
+                            cold_samples[label].append((time.perf_counter_ns() - started) / 1_000_000)
+                    report["first_precompiled_build_ms"] = cold_samples["precompiled_kyna"][0]
                     report["first_precompiled_build_workload"] = name
+                    report["cold_precompiled_build_samples_ms"] = cold_samples
+                    report["cold_precompiled_build_ms"] = {
+                        label: statistics.median(samples) for label, samples in cold_samples.items()
+                    }
                 build_samples = {label: [] for label in commands}
-                orders = list(itertools.permutations(commands))
+                orders = measurement_orders(commands)
                 for round_index in range(options.build_rounds):
                     for label in orders[round_index % len(orders)]:
                         binaries[label].unlink(missing_ok=True)
                         started = time.perf_counter_ns()
-                        build_env = precompiled_env if label == "precompiled_kyna" else env
+                        build_env = precompiled_envs.get(label, env)
                         subprocess.run(commands[label], check=True, env=build_env)
                         elapsed = time.perf_counter_ns() - started
                         build_samples[label].append(elapsed / 1_000_000)
