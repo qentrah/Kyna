@@ -51,7 +51,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
         Expr::At(site, expr) => {
             write!(
                 out,
-                "{{let _operation=TRACE.then(|| rt::operation(SITES[{site}]));"
+                "{{let _operation=TRACE.then(|| rt::operation(SITE{site}));"
             )
             .unwrap();
             emit_expr(out, expr);
@@ -366,7 +366,7 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
     for statement in statements {
         let expr = match statement {
             Stmt::Site(index) => {
-                writeln!(out, "if TRACE {{ rt::at(SITES[{index}]); }}").unwrap();
+                writeln!(out, "if TRACE {{ rt::at(SITE{index}); }}").unwrap();
                 continue;
             }
             Stmt::Throw(e) => {
@@ -557,16 +557,15 @@ fn rust_type(ty: &Type) -> &'static str {
 
 fn emit(program: &Program) -> Source {
     let mut out = Source::default();
-    out.push_str("const SITES: &[rt::Site] = &[");
-    for site in &program.sites {
-        write!(
+    // Separate constants let the linker drop the locations of unused functions.
+    for (id, site) in program.sites.iter().enumerate() {
+        writeln!(
             out,
-            "rt::Site{{file:{:?},start:{},end:{},line:{},column:{}}},",
+            "const SITE{id}:rt::Site = rt::Site{{file:{:?},start:{},end:{},line:{},column:{}}};",
             site.file, site.start, site.end, site.line, site.column
         )
         .unwrap();
     }
-    out.push_str("];\n");
     for (id, function) in program.functions.iter().enumerate() {
         let n = function.params.len();
         writeln!(
@@ -605,7 +604,9 @@ fn emit(program: &Program) -> Source {
     }
     // Select tracing once at process entry so plain-text execution pays no
     // per-operation stack bookkeeping. Both paths use the same checked IR.
-    out.push_str("fn main() { if rt::json_diagnostics() { run::<true>() } else { run::<false>() } }\nfn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+    out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
+    out.push_str("fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n");
+    out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
     out.frame = Frame {
         cells: program.cells.clone(),
         ..Frame::default()
