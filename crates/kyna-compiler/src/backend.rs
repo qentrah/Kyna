@@ -12,6 +12,7 @@ struct Source {
     science: bool,
     services: bool,
     observes_heap: bool,
+    uses_error_handlers: bool,
     private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,
     frame: Frame,
 }
@@ -408,6 +409,7 @@ fn emit_function_body(out: &mut Source, f: &Function) {
     }
 }
 fn emit_guard(out: &mut Source, body: &[Stmt]) {
+    out.uses_error_handlers = true;
     let old = out.frame.guarded;
     let outer_loops = std::mem::take(&mut out.frame.loops);
     out.frame.guarded = true;

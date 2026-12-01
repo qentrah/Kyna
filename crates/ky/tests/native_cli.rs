@@ -347,3 +347,56 @@ fn consecutive_integer_product_keeps_both_overflow_sites() {
         );
     }
 }
+
+#[test]
+fn native_runtime_keeps_handlers_in_nested_callbacks() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("handlers.ky");
+    let exe = dir
+        .path()
+        .join(format!("handlers{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        r#"fn failAt(index: int): int { return 20 % index; }
+fn run(): void {
+    fn recover(): void {
+        try {
+            print(failAt(argInt(0)));
+        } catch (failure) {
+            print(failure.code);
+        } finally {
+            print("finished");
+        }
+    }
+    recover();
+}
+run();"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .env_remove("KYNA_PRECOMPILE_RUNTIME")
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).arg("0").output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["KRT2201", "finished"]
+    );
+    assert!(run.stderr.is_empty());
+}

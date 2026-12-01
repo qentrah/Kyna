@@ -1,5 +1,5 @@
 //! Reuse the standalone Rust runtime on builds that explicitly opt in.
-use super::{toolchain, BuildDir};
+use super::{toolchain, BuildDir, OPTIMIZED_CODEGEN};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 
@@ -8,8 +8,6 @@ const FLAGS: &[&str] = &[
     "--crate-name",
     "kyna_precompiled_runtime",
     "--crate-type=rlib",
-    "-C",
-    "opt-level=2",
 ];
 
 pub(super) fn library() -> Result<PathBuf, String> {
@@ -31,6 +29,7 @@ pub(super) fn library() -> Result<PathBuf, String> {
         digest.update([0]);
     }
     digest.update(FLAGS.join("\0"));
+    digest.update(OPTIMIZED_CODEGEN.join("\0"));
     digest.update(input);
     let key = digest
         .finalize()
@@ -60,6 +59,7 @@ pub(super) fn library() -> Result<PathBuf, String> {
         fs::write(&source, input).map_err(|e| e.to_string())?;
         let output = toolchain()
             .args(FLAGS)
+            .args(OPTIMIZED_CODEGEN)
             .arg("-o")
             .arg(&staged)
             .arg("--")

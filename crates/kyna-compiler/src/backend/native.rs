@@ -13,15 +13,22 @@ fn toolchain() -> Command {
     Command::new(executable)
 }
 
+// Each standalone build supplies a single generated source. Avoid the default
+// local ThinLTO pass and bitcode output to keep fresh builds responsive.
+const OPTIMIZED_CODEGEN: &[&str] = &[
+    "-C",
+    "opt-level=2",
+    "-C",
+    "lto=off",
+    "-C",
+    "embed-bitcode=no",
+];
+
 fn rustc() -> Command {
     let mut command = toolchain();
-    command.args([
-        "--edition=2021",
-        "--crate-name",
-        "kyna_app",
-        "-C",
-        "opt-level=2",
-    ]);
+    command
+        .args(["--edition=2021", "--crate-name", "kyna_app"])
+        .args(OPTIMIZED_CODEGEN);
     command
 }
 
@@ -88,6 +95,9 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
             .code
             .push_str("extern crate kyna_precompiled_runtime as rt;\n");
     } else {
+        if !generated.uses_error_handlers {
+            compiler.arg("--cfg=kyna_omit_error_handlers");
+        }
         generated.append_runtime();
     }
     fs::write(&source, generated.code)
@@ -169,7 +179,11 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
     } else {
         let source = work.0.join("program.rs");
         fs::write(&source, generated.code).map_err(|e| e.to_string())?;
-        rustc().arg(emit_arg).arg("--").arg(source).output()
+        let mut compiler = rustc();
+        if !generated.uses_error_handlers {
+            compiler.arg("--cfg=kyna_omit_error_handlers");
+        }
+        compiler.arg(emit_arg).arg("--").arg(source).output()
     }
     .map_err(|e| format!("cannot start MIR compiler: {e}"))?;
     if !output.status.success() {

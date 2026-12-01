@@ -16,6 +16,15 @@ thread_local! {
     static PENDING:RefCell<Option<Value>>=const{RefCell::new(None)};
     static HANDLERS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
 }
+// The standalone compiler sets this configuration only after checking that
+// the entire generated program has no handler. SDK and Cargo builds can
+// execute runtime callbacks that install handlers.
+#[inline]
+#[allow(unexpected_cfgs)]
+fn has_error_handler() -> bool {
+    !cfg!(kyna_omit_error_handlers) && HANDLERS.with(|n| n.get()) != 0
+}
+
 pub fn guard(body: impl FnOnce() -> Flow) -> Flow {
     HANDLERS.with(|n| n.set(n.get() + 1));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
@@ -36,7 +45,7 @@ pub fn throw_value(v: Value) -> ! {
     fail_with("KVM2301", &message, v)
 }
 fn fail_with(code: &str, message: &str, cause: Value) -> ! {
-    if HANDLERS.with(|n| n.get()) == 0 {
+    if !has_error_handler() {
         report_error(code, message);
     }
     let err = instance(
@@ -51,7 +60,7 @@ fn fail_with(code: &str, message: &str, cause: Value) -> ! {
     raise_error(err.into())
 }
 pub fn raise_error(v: Value) -> ! {
-    if HANDLERS.with(|n| n.get()) == 0 {
+    if !has_error_handler() {
         report_error(&member(v.clone(), "code").to_string(), &member(v, "message").to_string());
     }
     PENDING.with_borrow_mut(|p| *p = Some(v));
