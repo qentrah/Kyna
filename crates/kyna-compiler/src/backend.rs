@@ -47,7 +47,38 @@ fn emit_boxed(out: &mut Source, value: &Expr) {
     emit_expr(out, value);
     out.push(')');
 }
+// Bound speculative work on expressions that contain a dynamic operand.
+fn constant_integer(expr: &Expr, depth: u8) -> Option<i64> {
+    if depth == 0 {
+        return None;
+    }
+    let expr = without_site(expr);
+    let (left, right, evaluate): (_, _, fn(i64, i64) -> Option<i64>) = match expr {
+        Expr::Int(value) => return Some(*value),
+        Expr::Add(left, right) => (left, right, i64::checked_add),
+        Expr::Sub(left, right) => (left, right, i64::checked_sub),
+        Expr::Mul(left, right) => (left, right, i64::checked_mul),
+        Expr::Rem(left, right) => (left, right, |a, b| (b != 0).then(|| a.wrapping_rem(b))),
+        _ => return None,
+    };
+    evaluate(
+        constant_integer(left, depth - 1)?,
+        constant_integer(right, depth - 1)?,
+    )
+}
+
+fn without_site(mut expr: &Expr) -> &Expr {
+    while let Expr::At(_, inner) = expr {
+        expr = inner;
+    }
+    expr
+}
+
 fn emit_expr(out: &mut Source, expr: &Expr) {
+    if let Some(value) = constant_integer(expr, 8) {
+        write!(out, "{value}i64").unwrap();
+        return;
+    }
     match expr {
         Expr::At(site, expr) => {
             write!(
@@ -163,7 +194,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             BinaryOp::Rem => emit_binary(out, "dynamic_rem", a, b),
         },
         Expr::Char(c) => write!(out, "{c:?}").unwrap(),
-        Expr::Int(value) => write!(out, "{value}i64").unwrap(),
+        Expr::Int(_) => unreachable!("integer literals are emitted above"),
         Expr::Bool(value) => write!(out, "{value}").unwrap(),
         Expr::Text(value) => write!(out, "rt::Text::from({value:?})").unwrap(),
         Expr::Float(value) => {

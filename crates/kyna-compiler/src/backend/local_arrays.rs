@@ -1,4 +1,5 @@
 //! Select numeric arrays whose handles are never observed outside supported operations.
+use super::without_site;
 use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -328,13 +329,6 @@ pub(super) fn array_loop<'a>(
             value: *value,
             operation,
         })
-}
-
-fn without_site(mut expr: &Expr) -> &Expr {
-    while let Expr::At(_, inner) = expr {
-        expr = inner;
-    }
-    expr
 }
 
 fn single_statement(body: &[Stmt]) -> Option<&Stmt> {

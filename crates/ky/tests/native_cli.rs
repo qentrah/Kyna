@@ -698,3 +698,47 @@ fn numeric_and_nullable_types_check_dynamic_values_and_calls() {
             .contains(&format!("KRT2200: expected '{expected}', got 'str'")));
     }
 }
+
+#[test]
+fn literal_integer_arithmetic_keeps_checked_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("literal-arithmetic.ky");
+    let exe = dir
+        .path()
+        .join("literal-arithmetic")
+        .with_extension(env::consts::EXE_EXTENSION);
+    fs::write(
+        &source,
+        r#"
+        fn dividend(): int { print("dividend"); return 8; }
+        print((3 * 5 + 2) % 7, (-9223372036854775807 - 1) % (-1), dividend() % 1);
+        try { print((2 + 3) % 0); } catch (failure) { print(failure.code); }
+        try { print(9223372036854775807 + 1); } catch (failure) { print(failure.code); }
+    "#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(exe).output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["dividend", "3 0 0", "KRT2201", "KRT2204"]
+    );
+}
