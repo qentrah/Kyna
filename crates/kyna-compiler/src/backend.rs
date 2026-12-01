@@ -5,10 +5,17 @@ mod local_arrays;
 mod native;
 pub(crate) use native::{build, export_gui, mir};
 
+#[derive(Clone, Copy)]
+enum CallWrapper {
+    Apply,
+    Value,
+}
+
 #[derive(Default)]
 struct Source {
     code: String,
     referenced_sites: Vec<bool>,
+    call_wrappers: Vec<Option<CallWrapper>>,
     gui: bool,
     science: bool,
     services: bool,
@@ -166,6 +173,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_fields(out, fields);
             out.push_str("],vec![");
             for (name, id) in methods {
+                out.call_wrappers[*id] = Some(CallWrapper::Value);
                 write!(out, "({name:?},func{id}::<TRACE>()),").unwrap();
             }
             out.push_str("])");
@@ -223,10 +231,14 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_boxed(out, x);
             write!(out, ",{k:?})").unwrap();
         }
-        Expr::Function(id) => write!(out, "func{id}::<TRACE>()").unwrap(),
+        Expr::Function(id) => {
+            out.call_wrappers[*id] = Some(CallWrapper::Value);
+            write!(out, "func{id}::<TRACE>()").unwrap();
+        }
         Expr::Invoke(f, args) => {
             if let Expr::Global(slot) = f.as_ref() {
                 if let Some(id) = out.private_scalars.get(slot).and_then(|b| b.fixed_function) {
+                    out.call_wrappers[id].get_or_insert(CallWrapper::Apply);
                     write!(out, "apply{id}::<TRACE>(globals,depth+1,[").unwrap();
                     emit_list(out, args);
                     out.push_str("])");
@@ -833,28 +845,11 @@ fn rust_type(ty: &Type) -> &'static str {
 fn emit(program: &Program) -> Source {
     let mut out = Source {
         referenced_sites: vec![false; program.sites.len()],
+        call_wrappers: vec![None; program.functions.len()],
         observes_heap: local_arrays::observes_heap(program),
         ..Source::default()
     };
     for (id, function) in program.functions.iter().enumerate() {
-        let n = function.params.len();
-        writeln!(
-            out,
-            "fn func{id}<const TRACE: bool>() -> rt::Value {{ rt::Value::Function({id},{n},apply{id}::<TRACE>) }}"
-        )
-        .unwrap();
-        writeln!(out, "fn apply{id}<const TRACE: bool>(globals:&rt::Globals,depth:usize,args:impl IntoIterator<Item=rt::Value,IntoIter:ExactSizeIterator>)->rt::Value {{").unwrap();
-        writeln!(
-            out,
-            "let mut args=args.into_iter(); rt::arity({n},args.len());"
-        )
-        .unwrap();
-        write!(out, "rt::Value::from(f{id}::<TRACE>(globals,depth,").unwrap();
-        for ty in &function.params {
-            emit_coercion(&mut out, *ty, |out| out.push_str("args.next().unwrap()"));
-            out.push(',');
-        }
-        out.push_str(")) }\n");
         write!(
             out,
             "fn f{id}<const TRACE: bool>(globals:&rt::Globals, depth: usize,"
@@ -896,6 +891,31 @@ fn emit(program: &Program) -> Source {
         emit_statements(&mut out, std::slice::from_ref(stmt));
     }
     out.push_str("}\n");
+    for (id, function) in program.functions.iter().enumerate() {
+        let Some(wrapper) = out.call_wrappers[id] else {
+            continue;
+        };
+        let n = function.params.len();
+        if matches!(wrapper, CallWrapper::Value) {
+            writeln!(
+                out,
+                "fn func{id}<const TRACE: bool>() -> rt::Value {{ rt::Value::Function({id},{n},apply{id}::<TRACE>) }}"
+            )
+            .unwrap();
+        }
+        writeln!(out, "fn apply{id}<const TRACE: bool>(globals:&rt::Globals,depth:usize,args:impl IntoIterator<Item=rt::Value,IntoIter:ExactSizeIterator>)->rt::Value {{").unwrap();
+        writeln!(
+            out,
+            "let mut args=args.into_iter(); rt::arity({n},args.len());"
+        )
+        .unwrap();
+        write!(out, "rt::Value::from(f{id}::<TRACE>(globals,depth,").unwrap();
+        for ty in &function.params {
+            emit_coercion(&mut out, *ty, |out| out.push_str("args.next().unwrap()"));
+            out.push(',');
+        }
+        out.push_str(")) }\n");
+    }
     // Separate constants let the linker drop the locations of unused functions.
     let mut files = std::collections::BTreeMap::new();
     for (id, site) in program.sites.iter().enumerate() {
