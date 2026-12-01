@@ -18,6 +18,11 @@ REFERENCE = "fc361b3638e2bd75adc4f4cac1853871f2f98156"
 # Preserve the original inputs and outputs for all five historical pairs.
 EXPECTED = {"nested_loops": 396010000, "primes": 5133, "switch_dispatch": 25000,
             "type_heavy": 36, "typed_callbacks": 99990000, "prime_limit": 78498}
+GAME_CASES = [
+    (1024, 240, 502827225),
+    (8192, 240, 1882829121),
+    (32768, 240, 1114779253),
+]
 
 
 def measure(binaries, args, expected, rounds, env):
@@ -44,6 +49,7 @@ def main():
     parser.add_argument("--baseline-ky", type=Path, help="also build and time the same programs with an earlier Kyna compiler")
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--cpp-dir", type=Path, help="directory containing the five reference C++ sources")
+    parser.add_argument("--game-only", action="store_true", help="run only the game simulation sizes")
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
     options = parser.parse_args()
@@ -69,25 +75,46 @@ def main():
               "reference": str(options.cpp_dir) if options.cpp_dir else REFERENCE, "workloads": {}}
     with tempfile.TemporaryDirectory(prefix="kyna-cpp-") as directory:
         build = Path(directory)
-        for name, expected in EXPECTED.items():
-            args = []
-            kyna = PROGRAMS / f"{name}.kyna"
-            if name == "prime_limit":
-                args = ["1000000"]
-                cpp = PROGRAMS / "native/prime_limit.cpp"
-                kyna = PROGRAMS / "native/prime_limit.ky"
-            elif options.cpp_dir:
-                cpp = options.cpp_dir / f"{name}.cpp"
+        cases = [] if options.game_only else [
+            (name, name, ["1000000"] if name == "prime_limit" else [], expected)
+            for name, expected in EXPECTED.items()
+        ]
+        cases.extend((f"game_{actors}", "game_sim", [str(actors), str(frames)], expected)
+                     for actors, frames, expected in GAME_CASES)
+        built = {}
+        for name, source, args, expected in cases:
+            if source in {"prime_limit", "game_sim"}:
+                cpp = PROGRAMS / f"native/{source}.cpp"
+                kyna = PROGRAMS / f"native/{source}.ky"
             else:
-                path = f"tools/benchmark/programs/{name}.cpp"
-                cpp = build / f"{name}.cpp"
-                cpp.write_bytes(subprocess.check_output(["git", "show", f"{REFERENCE}:{path}"], cwd=ROOT))
-            suffix = ".exe" if os.name == "nt" else ""
-            binaries = {lang: build / (name + "-" + lang + suffix) for lang in (*compilers, "cpp")}
-            for label, compiler in compilers.items():
-                subprocess.run([compiler, "build", kyna, "-o", binaries[label]], check=True, env=env)
-            subprocess.run([options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]], check=True, env=env)
+                kyna = PROGRAMS / f"{source}.kyna"
+                if options.cpp_dir:
+                    cpp = options.cpp_dir / f"{source}.cpp"
+                else:
+                    path = f"tools/benchmark/programs/{source}.cpp"
+                    cpp = build / f"{source}.cpp"
+                    cpp.write_bytes(subprocess.check_output(["git", "show", f"{REFERENCE}:{path}"], cwd=ROOT))
+            if source not in built:
+                suffix = ".exe" if os.name == "nt" else ""
+                binaries = {lang: build / (source + "-" + lang + suffix) for lang in (*compilers, "cpp")}
+                commands = {
+                    label: [compiler, "build", kyna, "-o", binaries[label]]
+                    for label, compiler in compilers.items()
+                }
+                commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
+                build_ms = {}
+                for label, command in commands.items():
+                    started = time.perf_counter_ns()
+                    subprocess.run(command, check=True, env=env)
+                    build_ms[label] = (time.perf_counter_ns() - started) / 1_000_000
+                built[source] = (binaries, build_ms)
+            binaries, build_ms = built[source]
             run = measure(binaries, args, expected, options.rounds, env)
+            run["build_ms"] = build_ms
+            if source == "game_sim":
+                actors, ticks = map(int, args)
+                run["scenario"] = {"actors": actors, "ticks": ticks, "cells": 4096,
+                                   "actor_updates": actors * ticks}
             report["workloads"][name] = run
             times = run["median_ms"]
             print(f"{name:16} Kyna {times['kyna']:8.3f} ms   C++ {times['cpp']:8.3f} ms", flush=True)

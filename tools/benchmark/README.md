@@ -20,3 +20,11 @@ python3 tools/benchmark/compare_cpp.py --ky target/release/ky --output timings.j
 ```
 
 The benchmark builds each pair once, alternates execution order and checks the expected output on every run. Timings include process startup and exclude compilation. The five historical C++ sources come from commit `fc361b3`. For a shallow checkout, supply their directory with `--cpp-dir`. The additional prime-counting workload takes a limit of one million at runtime and uses signed 64-bit arithmetic in both languages. Pass `--baseline-ky /path/to/earlier/ky` to time an earlier compiler’s output alongside both implementations. The JSON report includes all samples, medians, compiler versions and the Kyna/C++ time ratio. CI checks the outputs and uploads the timings. Run on the same idle machine for speed comparisons.
+
+## Game simulation
+
+Run the headless game workload with `python3 tools/benchmark/compare_cpp.py --game-only --output game-timings.json`. It runs 240 fixed simulation ticks at each of three sizes, from 1,024 to 32,768 actors. The two programs have the same deterministic initialization, wraparound movement and tile-occupancy collision counting. An actor that enters an occupied tile changes its horizontal speed. Each executable must print the expected checksum on every run.
+
+For `N` actors, `G` tiles and `T` ticks, initialization takes O(N + G) time, simulation takes O(T × (N + G)) time, and state uses O(N + G) space. Counting pairs through each tile's occupancy avoids enumerating the O(N²) possible actor pairs. This benchmark covers a simulation loop and excludes rendering, asset loading, and input sampling.
+
+Each compiler builds its executable once. The report includes this single build time separately from the repeated execution timings, which include process startup. Divide the median run duration by 240 for the average wall-time cost per tick across the run. That figure includes a share of process startup and does not measure frame latency.
