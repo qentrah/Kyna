@@ -1,5 +1,5 @@
 //! Reuse the standalone Rust runtime on builds that explicitly opt in.
-use super::{toolchain, BuildDir, OPTIMIZED_CODEGEN};
+use super::{toolchain, BuildDir, OMIT_ERROR_HANDLERS, OPTIMIZED_CODEGEN};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 
@@ -10,7 +10,12 @@ const FLAGS: &[&str] = &[
     "--crate-type=rlib",
 ];
 
-pub(super) fn library() -> Result<PathBuf, String> {
+pub(super) fn library(handler_free: bool) -> Result<PathBuf, String> {
+    let handler_flags = if handler_free {
+        OMIT_ERROR_HANDLERS
+    } else {
+        &[]
+    };
     let mut compiler = toolchain();
     let rustc = compiler.arg("-vV").output().map_err(|e| e.to_string())?;
     if !rustc.status.success() {
@@ -30,6 +35,7 @@ pub(super) fn library() -> Result<PathBuf, String> {
     }
     digest.update(FLAGS.join("\0"));
     digest.update(OPTIMIZED_CODEGEN.join("\0"));
+    digest.update(handler_flags.join("\0"));
     digest.update(input);
     let key = digest
         .finalize()
@@ -60,6 +66,7 @@ pub(super) fn library() -> Result<PathBuf, String> {
         let output = toolchain()
             .args(FLAGS)
             .args(OPTIMIZED_CODEGEN)
+            .args(handler_flags)
             .arg("-o")
             .arg(&staged)
             .arg("--")

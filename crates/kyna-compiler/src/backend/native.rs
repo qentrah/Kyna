@@ -32,10 +32,12 @@ fn rustc() -> Command {
     command
 }
 
+const OMIT_ERROR_HANDLERS: &[&str] = &["--cfg=kyna_omit_error_handlers", "-C", "panic=abort"];
+
 fn omit_error_handlers(compiler: &mut Command) {
     // This configuration reports Kyna errors and exits directly. No generated
     // code can catch Rust's unwind marker in this mode.
-    compiler.args(["--cfg=kyna_omit_error_handlers", "-C", "panic=abort"]);
+    compiler.args(OMIT_ERROR_HANDLERS);
 }
 
 // Build beside the final output, so atomic publication works across mount points.
@@ -92,8 +94,12 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
             .map_err(|err| format!("cannot publish {}: {err}", output.display()));
     }
     let mut compiler = rustc();
+    let handler_free = !generated.uses_error_handlers;
+    if handler_free {
+        omit_error_handlers(&mut compiler);
+    }
     if std::env::var_os("KYNA_PRECOMPILE_RUNTIME").as_deref() == Some("1".as_ref()) {
-        let library = precompiled::library()?;
+        let library = precompiled::library(handler_free)?;
         let mut dependency = std::ffi::OsString::from("kyna_precompiled_runtime=");
         dependency.push(library);
         compiler.arg("--extern").arg(dependency);
@@ -101,9 +107,6 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
             .code
             .push_str("extern crate kyna_precompiled_runtime as rt;\n");
     } else {
-        if !generated.uses_error_handlers {
-            omit_error_handlers(&mut compiler);
-        }
         generated.append_runtime();
     }
     fs::write(&source, generated.code)
@@ -186,9 +189,6 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
         let source = work.0.join("program.rs");
         fs::write(&source, generated.code).map_err(|e| e.to_string())?;
         let mut compiler = rustc();
-        if !generated.uses_error_handlers {
-            omit_error_handlers(&mut compiler);
-        }
         compiler.arg(emit_arg).arg("--").arg(source).output()
     }
     .map_err(|e| format!("cannot start MIR compiler: {e}"))?;
