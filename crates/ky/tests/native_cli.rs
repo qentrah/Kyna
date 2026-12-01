@@ -700,7 +700,7 @@ fn numeric_and_nullable_types_check_dynamic_values_and_calls() {
 }
 
 #[test]
-fn literal_integer_arithmetic_keeps_checked_errors() {
+fn literal_folding_preserves_checked_errors_and_short_circuiting() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("literal-arithmetic.ky");
     let exe = dir
@@ -711,9 +711,12 @@ fn literal_integer_arithmetic_keeps_checked_errors() {
         &source,
         r#"
         fn dividend(): int { print("dividend"); return 8; }
+        fn check(): bool { print("condition"); return true; }
         print((3 * 5 + 2) % 7, (-9223372036854775807 - 1) % (-1), dividend() % 1);
         try { print((2 + 3) % 0); } catch (failure) { print(failure.code); }
         try { print(9223372036854775807 + 1); } catch (failure) { print(failure.code); }
+        print((1 < 2) && !(3 >= 4), false && check(), false || check());
+        try { print((1 % 0) < 3); } catch (failure) { print(failure.code); }
     "#,
     )
     .unwrap();
@@ -739,6 +742,14 @@ fn literal_integer_arithmetic_keeps_checked_errors() {
         String::from_utf8_lossy(&run.stdout)
             .lines()
             .collect::<Vec<_>>(),
-        ["dividend", "3 0 0", "KRT2201", "KRT2204"]
+        [
+            "dividend",
+            "3 0 0",
+            "KRT2201",
+            "KRT2204",
+            "condition",
+            "true false true",
+            "KRT2201"
+        ]
     );
 }

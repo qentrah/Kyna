@@ -47,14 +47,62 @@ fn emit_boxed(out: &mut Source, value: &Expr) {
     emit_expr(out, value);
     out.push(')');
 }
-// Bound speculative work on expressions that contain a dynamic operand.
-fn constant_integer(expr: &Expr, depth: u8) -> Option<i64> {
+enum Literal {
+    Int(i64),
+    Bool(bool),
+}
+
+impl Literal {
+    fn integer(self) -> Option<i64> {
+        match self {
+            Self::Int(value) => Some(value),
+            Self::Bool(_) => None,
+        }
+    }
+
+    fn boolean(self) -> Option<bool> {
+        match self {
+            Self::Bool(value) => Some(value),
+            Self::Int(_) => None,
+        }
+    }
+}
+
+// Bound speculative work on expressions containing a dynamic operand.
+fn constant_literal(expr: &Expr, depth: u8) -> Option<Literal> {
     if depth == 0 {
         return None;
     }
+    let nested = |expr| constant_literal(expr, depth - 1);
     let expr = without_site(expr);
     let (left, right, evaluate): (_, _, fn(i64, i64) -> Option<i64>) = match expr {
-        Expr::Int(value) => return Some(*value),
+        Expr::Int(value) => return Some(Literal::Int(*value)),
+        Expr::Bool(value) => return Some(Literal::Bool(*value)),
+        Expr::Not(value) => return Some(Literal::Bool(!nested(value.as_ref())?.boolean()?)),
+        Expr::And(left, right) | Expr::Or(left, right) => {
+            // Require both operands so feature discovery still visits any
+            // calls in a nonliteral short-circuit branch.
+            let left = nested(left.as_ref())?.boolean()?;
+            let right = nested(right.as_ref())?.boolean()?;
+            let value = if matches!(expr, Expr::And(..)) {
+                left && right
+            } else {
+                left || right
+            };
+            return Some(Literal::Bool(value));
+        }
+        Expr::Compare(comparison, left, right, _) => {
+            let left = nested(left.as_ref())?.integer()?;
+            let right = nested(right.as_ref())?.integer()?;
+            return Some(Literal::Bool(match comparison {
+                Comparison::Eq => left == right,
+                Comparison::Ne => left != right,
+                Comparison::Lt => left < right,
+                Comparison::Le => left <= right,
+                Comparison::Gt => left > right,
+                Comparison::Ge => left >= right,
+            }));
+        }
         Expr::Add(left, right) => (left, right, i64::checked_add),
         Expr::Sub(left, right) => (left, right, i64::checked_sub),
         Expr::Mul(left, right) => (left, right, i64::checked_mul),
@@ -62,9 +110,10 @@ fn constant_integer(expr: &Expr, depth: u8) -> Option<i64> {
         _ => return None,
     };
     evaluate(
-        constant_integer(left, depth - 1)?,
-        constant_integer(right, depth - 1)?,
+        nested(left.as_ref())?.integer()?,
+        nested(right.as_ref())?.integer()?,
     )
+    .map(Literal::Int)
 }
 
 fn without_site(mut expr: &Expr) -> &Expr {
@@ -75,8 +124,11 @@ fn without_site(mut expr: &Expr) -> &Expr {
 }
 
 fn emit_expr(out: &mut Source, expr: &Expr) {
-    if let Some(value) = constant_integer(expr, 8) {
-        write!(out, "{value}i64").unwrap();
+    if let Some(literal) = constant_literal(expr, 8) {
+        match literal {
+            Literal::Int(value) => write!(out, "{value}i64").unwrap(),
+            Literal::Bool(value) => write!(out, "{value}").unwrap(),
+        }
         return;
     }
     match expr {
@@ -194,8 +246,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             BinaryOp::Rem => emit_binary(out, "dynamic_rem", a, b),
         },
         Expr::Char(c) => write!(out, "{c:?}").unwrap(),
-        Expr::Int(_) => unreachable!("integer literals are emitted above"),
-        Expr::Bool(value) => write!(out, "{value}").unwrap(),
+        Expr::Int(_) | Expr::Bool(_) => unreachable!("literals are emitted above"),
         Expr::Text(value) => write!(out, "rt::Text::from({value:?})").unwrap(),
         Expr::Float(value) => {
             write!(out, "rt::Float(f64::from_bits({}))", value.to_bits()).unwrap()
