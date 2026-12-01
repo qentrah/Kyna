@@ -19,14 +19,20 @@ fn fannkuch(n: int): void {
         }
 
         var flips = 0;
-        if (permutation[0] != 0) {
+        var first: int = permutation[0];
+        if (first != 0) {
             loop (var i = 0; i < n; i = i + 1) {
                 work[i] = permutation[i];
             }
-            var first: int = work[0];
+            // The leading element lives in first. The scratch array is
+            // discarded as soon as this flip would bring zero to the front.
             while (first != 0) {
-                var left = 0;
-                var right = first;
+                flips = flips + 1;
+                var nextFirst: int = work[first];
+                if (nextFirst == 0) { break; }
+                work[first] = first;
+                var left = 1;
+                var right = first - 1;
                 while (left < right) {
                     var saved: int = work[left];
                     work[left] = work[right];
@@ -34,8 +40,7 @@ fn fannkuch(n: int): void {
                     left = left + 1;
                     right = right - 1;
                 }
-                flips = flips + 1;
-                first = work[0];
+                first = nextFirst;
             }
         }
         if (flips > maxFlips) { maxFlips = flips; }
