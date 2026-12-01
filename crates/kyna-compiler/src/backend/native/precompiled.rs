@@ -1,7 +1,12 @@
 //! Reuse the standalone Rust runtime on builds that explicitly opt in.
 use super::{toolchain, BuildDir, OMIT_ERROR_HANDLERS, OPTIMIZED_CODEGEN};
 use sha2::{Digest, Sha256};
-use std::{fs, path::PathBuf};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const FLAGS: &[&str] = &[
     "--edition=2021",
@@ -9,6 +14,16 @@ const FLAGS: &[&str] = &[
     "kyna_precompiled_runtime",
     "--crate-type=rlib",
 ];
+
+// Rust rlibs are archives. A missing archive header indicates a partial
+// or damaged entry and can be repaired under the normal cache lock.
+fn has_archive_header(path: &Path) -> bool {
+    let mut header = [0; 9];
+    fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok()
+        && header.starts_with(b"!<arch>\n")
+}
 
 pub(super) fn library(handler_free: bool) -> Result<PathBuf, String> {
     let handler_flags = if handler_free {
@@ -37,19 +52,19 @@ pub(super) fn library(handler_free: bool) -> Result<PathBuf, String> {
     digest.update(OPTIMIZED_CODEGEN.join("\0"));
     digest.update(handler_flags.join("\0"));
     digest.update(input);
-    let key = digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let hash = digest.finalize();
+    let mut key = String::with_capacity(hash.len() * 2);
+    for byte in hash {
+        write!(key, "{byte:02x}").unwrap();
+    }
     let cache = crate::gui_project::cache_dir()?
         .join("kyna-standalone-runtime")
         .join(key);
-    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let library = cache.join("libkyna_precompiled_runtime.rlib");
-    if library.is_file() {
+    if has_archive_header(&library) {
         return Ok(library);
     }
+    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -58,7 +73,7 @@ pub(super) fn library(handler_free: bool) -> Result<PathBuf, String> {
         .open(cache.join("build.lock"))
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
-    if !library.is_file() {
+    if !has_archive_header(&library) {
         let work = BuildDir::create(&cache).map_err(|e| e.to_string())?;
         let source = work.0.join("runtime.rs");
         let staged = work.0.join("libkyna_precompiled_runtime.rlib");

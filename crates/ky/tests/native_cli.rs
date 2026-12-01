@@ -234,7 +234,21 @@ fn concurrent_builds_share_a_precompiled_runtime() {
         .map(|entry| entry.unwrap().path())
         .collect();
     assert_eq!(keys.len(), 1);
-    assert!(keys[0].join("libkyna_precompiled_runtime.rlib").is_file());
+    let archive = keys[0].join("libkyna_precompiled_runtime.rlib");
+    assert!(archive.is_file());
+    fs::write(&archive, b"!<ar").unwrap();
+    for (exe, child) in [start("repair-first"), start("repair-second")] {
+        let build = child.wait_with_output().unwrap();
+        assert!(
+            build.status.success(),
+            "{}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let run = Command::new(exe).arg("21").output().unwrap();
+        assert!(run.status.success());
+        assert_eq!(String::from_utf8_lossy(&run.stdout).trim_end(), "42");
+    }
+    assert!(fs::read(archive).unwrap().starts_with(b"!<arch>\n"));
 
     fs::write(
         &source,
