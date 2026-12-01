@@ -197,6 +197,84 @@ impl Usage {
     }
 }
 
+pub(super) struct FillLoop<'a> {
+    pub array: usize,
+    pub limit: &'a Expr,
+    pub value: i64,
+}
+
+pub(super) fn fill_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Option<FillLoop<'a>> {
+    use crate::frontend::Comparison;
+    let [Stmt::Let(counter, Expr::Int(0)), Stmt::Loop {
+        condition: Some(condition),
+        step: Some(step),
+        body,
+        ..
+    }] = block
+    else {
+        return None;
+    };
+    let Expr::Compare(Comparison::Lt, index, limit) = without_site(condition) else {
+        return None;
+    };
+    if !matches!(index.as_ref(), Expr::Local(slot) if slot == counter)
+        || !matches!(limit.as_ref(), Expr::Local(slot) if slot != counter)
+            && !matches!(limit.as_ref(), Expr::Int(_))
+    {
+        return None;
+    }
+    let Stmt::Assign(slot, increment) = step.as_ref() else {
+        return None;
+    };
+    if slot != counter
+        || !matches!(without_site(increment), Expr::Add(index, one)
+            if matches!(index.as_ref(), Expr::Local(slot) if slot == counter)
+                && matches!(one.as_ref(), Expr::Int(1)))
+    {
+        return None;
+    }
+    let Stmt::SetIndex(
+        Expr::Local(array),
+        Expr::Local(index),
+        Expr::BoxValue(value),
+        true,
+        Some(Type::Int),
+    ) = single_statement(body)?
+    else {
+        return None;
+    };
+    let Expr::Int(value) = value.as_ref() else {
+        return None;
+    };
+    if index != counter || !arrays.contains(array) {
+        return None;
+    }
+    Some(FillLoop {
+        array: *array,
+        limit,
+        value: *value,
+    })
+}
+
+fn without_site(mut expr: &Expr) -> &Expr {
+    while let Expr::At(_, inner) = expr {
+        expr = inner;
+    }
+    expr
+}
+
+fn single_statement(body: &[Stmt]) -> Option<&Stmt> {
+    let mut statements = body.iter().filter(|stmt| !matches!(stmt, Stmt::Site(_)));
+    let stmt = statements.next()?;
+    if statements.next().is_some() {
+        return None;
+    }
+    match stmt {
+        Stmt::Block(inner) => single_statement(inner),
+        _ => Some(stmt),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

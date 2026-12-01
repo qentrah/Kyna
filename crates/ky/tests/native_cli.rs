@@ -400,3 +400,79 @@ run();"#,
     );
     assert!(run.stderr.is_empty());
 }
+
+#[test]
+fn bulk_fill_preserves_partial_writes_and_traced_bounds_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("bulk-fill.ky");
+    let exe = dir
+        .path()
+        .join(format!("bulk-fill{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        r#"fn exercise(limit: int, recover: int): void {
+    var values: array<int> = [];
+    push(values, 1);
+    push(values, 2);
+    try {
+        loop (var i = 0; i < limit; i = i + 1) { values[i] = 42; }
+    } catch (failure) {
+        if (recover == 0) { throw failure; }
+        print(failure.code);
+    }
+    print(values[0], values[1]);
+}
+exercise(argInt(0), argInt(1));"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    for mode in ["text", "json"] {
+        for (limit, expected) in [
+            ("-1", "1 2"),
+            ("0", "1 2"),
+            ("1", "42 2"),
+            ("2", "42 42"),
+            ("3", "KRT2104\n42 42"),
+        ] {
+            let run = Command::new(&exe)
+                .env("KYNA_DIAGNOSTIC_FORMAT", mode)
+                .args([limit, "1"])
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&run.stdout)
+                    .replace("\r\n", "\n")
+                    .trim_end(),
+                expected
+            );
+        }
+    }
+    let run = Command::new(&exe)
+        .env("KYNA_DIAGNOSTIC_FORMAT", "json")
+        .args(["3", "0"])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
+    assert_eq!(report["diagnostics"][0]["code"], "KRT2104");
+    assert_eq!(
+        report["diagnostics"][0]["message"],
+        "array index 2 is out of bounds for length 2"
+    );
+}

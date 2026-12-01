@@ -586,6 +586,17 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 value
             }
             Stmt::Block(body) => {
+                let fill = local_arrays::fill_loop(body, &out.frame.local_arrays);
+                if let Some(fill) = &fill {
+                    write!(out, "if !TRACE {{let limit=").unwrap();
+                    emit_expr(out, fill.limit);
+                    writeln!(
+                        out,
+                        ";rt::local_int_fill(&mut v{},limit,{}i64);}} else ",
+                        fill.array, fill.value
+                    )
+                    .unwrap();
+                }
                 out.push_str("{\n");
                 emit_statements(out, body);
                 out.push_str("}\n");

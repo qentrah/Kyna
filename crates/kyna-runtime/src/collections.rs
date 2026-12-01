@@ -42,6 +42,20 @@ pub fn local_int_write(array: &mut [i64], key: i64, new: i64) {
 }
 
 #[inline]
+pub fn local_int_fill(array: &mut [i64], limit: i64, value: i64) {
+    if limit <= 0 {
+        return;
+    }
+    let len = array.len();
+    if limit as u64 > len as u64 {
+        // A caught bounds error exposes all writes before the failing index.
+        array.fill(value);
+        array_index_out_of_bounds(len as i64, len);
+    }
+    array[..limit as usize].fill(value);
+}
+
+#[inline]
 pub fn array_index_value(array: &Array, key: i64) -> Value {
     let values = array.0.borrow();
     values[checked_array_slot(key, values.len())].clone()
