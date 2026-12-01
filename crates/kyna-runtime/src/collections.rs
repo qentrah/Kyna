@@ -63,6 +63,33 @@ pub fn local_scalar_copy<T: Copy>(destination: &mut [T], source: &[T], count: i6
     }
 }
 
+// Move a prefix left by one element. Fall back to the scalar loop when
+// its source would go out of bounds after making some of the writes.
+#[inline]
+pub fn local_scalar_shift_left<T: Copy>(array: &mut [T], count: i64) -> bool {
+    if count <= 0 {
+        return true;
+    }
+    let Ok(count) = usize::try_from(count) else { return false };
+    if count >= array.len() {
+        return false;
+    }
+    match count {
+        1 => array[0] = array[1],
+        2 => {
+            array[0] = array[1];
+            array[1] = array[2];
+        }
+        3 => {
+            array[0] = array[1];
+            array[1] = array[2];
+            array[2] = array[3];
+        }
+        _ => array.copy_within(1..=count, 0),
+    }
+    true
+}
+
 #[inline]
 pub fn local_int_fill(array: &mut [i64], limit: i64, value: i64) {
     if limit <= 0 {

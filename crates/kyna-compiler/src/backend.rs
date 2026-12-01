@@ -667,6 +667,10 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                                 ";rt::local_scalar_copy(&mut v{array},&v{source},limit)}} "
                             )
                             .unwrap(),
+                            ArrayOperation::ShiftLeft => {
+                                write!(out, ";rt::local_scalar_shift_left(&mut v{array},limit)}} ")
+                                    .unwrap()
+                            }
                             ArrayOperation::Fill(_) => unreachable!(),
                         }
                     }

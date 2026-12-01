@@ -755,7 +755,7 @@ fn literal_folding_preserves_checked_errors_and_short_circuiting() {
 }
 
 #[test]
-fn bulk_local_copy_preserves_partial_writes() {
+fn bulk_local_copy_and_shift_preserve_partial_writes() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("copy.ky");
     let exe = dir
@@ -773,7 +773,16 @@ fn bulk_local_copy_preserves_partial_writes() {
         } catch (failure) { print(failure.code); }
         print(destination[0], destination[1], destination[2]);
     }
-    copy();"#,
+    fn shift(): void {
+        var values: array<int> = [1, 2, 3];
+        var count = argInt(0);
+        try {
+            loop (var i = 0; i < count; i = i + 1) { values[i] = values[i + 1]; }
+        } catch (failure) { print(failure.code); }
+        print(values[0], values[1], values[2]);
+    }
+    copy();
+    shift();"#,
     )
     .unwrap();
     let build = Command::new(env!("CARGO_BIN_EXE_ky"))
@@ -789,7 +798,11 @@ fn bulk_local_copy_preserves_partial_writes() {
         String::from_utf8_lossy(&build.stderr)
     );
     for diagnostics in ["text", "json"] {
-        for (count, output) in [("-1", "0 0 0"), ("2", "7 8 0"), ("3", "KRT2104\n7 8 0")] {
+        for (count, output) in [
+            ("-1", "0 0 0\n1 2 3"),
+            ("2", "7 8 0\n2 3 3"),
+            ("3", "KRT2104\n7 8 0\nKRT2104\n2 3 3"),
+        ] {
             let run = Command::new(&exe)
                 .env("KYNA_DIAGNOSTIC_FORMAT", diagnostics)
                 .arg(count)

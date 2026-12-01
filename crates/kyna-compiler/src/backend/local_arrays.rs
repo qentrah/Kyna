@@ -260,6 +260,7 @@ pub(super) enum ArrayOperation {
     Fill(i64),
     Append(i64),
     Copy(usize),
+    ShiftLeft,
 }
 
 pub(super) fn array_loop<'a>(
@@ -313,13 +314,22 @@ pub(super) fn array_loop<'a>(
                     let Expr::Local(source) = source.as_ref() else {
                         return None;
                     };
-                    if source == array
-                        || arrays.get(source)?.element != *ty
-                        || !matches!(key.as_ref(), Expr::Local(slot) if slot == counter)
-                    {
-                        return None;
+                    if source == array {
+                        if !matches!(without_site(key), Expr::Add(index, one)
+                            if matches!(index.as_ref(), Expr::Local(slot) if slot == counter)
+                                && matches!(one.as_ref(), Expr::Int(1)))
+                        {
+                            return None;
+                        }
+                        ArrayOperation::ShiftLeft
+                    } else {
+                        if arrays.get(source)?.element != *ty
+                            || !matches!(key.as_ref(), Expr::Local(slot) if slot == counter)
+                        {
+                            return None;
+                        }
+                        ArrayOperation::Copy(*source)
                     }
-                    ArrayOperation::Copy(*source)
                 }
                 _ => return None,
             };
