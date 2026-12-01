@@ -123,46 +123,20 @@ complete syntax and behavior, read the [language specification](docs/language-sp
 
 `ky hello.kyna` is shorthand for `ky run hello.kyna`.
 
-## Architecture
+## Build the Rust compiler from source
 
-```text
-source
-  → lexer
-  → parser / syntax tree
-  → type checker
-  → HIR
-  → MIR
-  → bytecode
-  → virtual machine
-```
-
-The repository keeps compiler stages, runtime components, standard libraries,
-the embedding SDK, and developer tools in separate modules:
-
-```text
-compiler/   lexing, parsing, types, checking, HIR, MIR, bytecode
-runtime/    virtual machine, interpreter, and host capabilities
-library/    core and standard-library modules
-sdk/        embedding API
-tools/      CLI and benchmarks
-tests/      unit, integration, and architecture verification
-docs/       specifications, research, and design records
-```
-
-Read the [architecture guide](docs/architecture.md), [source-layout rules](docs/source-layout.md),
-and [compiler research](docs/compiler-architecture-research.md) for the complete design.
-
-## Build from source
-
-Requirements: CMake 3.25+, Python 3.10+, a C++23 compiler, and libcurl.
+The migration branch builds the compiler and SDK with Cargo. Building a Kyna program requires Rust, Cargo, and the platform linker on the development machine. A compiled program runs as a native executable. GUI programs use the Rust egui/eframe backend on desktop and Android.
 
 ```sh
 git clone https://github.com/qentrah/Kyna.git
 cd Kyna
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
+cargo build --release --locked -p ky
+cargo test --workspace --locked
+target/release/ky build examples/hello.kyna -o hello
+./hello
 ```
+
+On Windows use `target\release\ky.exe` and name the executable `hello.exe`. The Cargo workspace contains the compiler, SDK, CLI, and runtime, plus crates for GUI, scientific computing, and host services. The C++ implementation and its CTest suite provide the migration baseline. The CLI table above describes the released toolchain. See the [migration plan](docs/plans/rust-native-compiler.md) and [Android build guide](docs/android.md) for branch coverage and verification.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before changing the compiler or adding a
 language feature.

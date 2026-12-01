@@ -24,7 +24,7 @@ pub fn build(source: &str, output: &Path) -> Result<(), String> {
 
 pub use kyna_compiler::source::{tokenize, SourceToken};
 
-pub use kyna_compiler::{check_detailed, export_gui_project, Diagnostic};
+pub use kyna_compiler::{check_detailed, export_gui_project, Diagnostic, Session};
 
 /// Compile and run a program with the caller's working directory and standard streams.
 pub fn run(
@@ -38,6 +38,18 @@ fn run_temporary(
     arguments: &[std::ffi::OsString],
     build: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<std::process::ExitStatus, String> {
+    with_executable(build, |executable| {
+        std::process::Command::new(executable)
+            .args(arguments)
+            .status()
+            .map_err(|error| format!("cannot run compiled program: {error}"))
+    })
+}
+
+fn with_executable<T>(
+    build: impl FnOnce(&Path) -> Result<(), String>,
+    execute: impl FnOnce(&Path) -> Result<T, String>,
+) -> Result<T, String> {
     let workspace = tempfile::Builder::new()
         .prefix("kyna-run-")
         .tempdir()
@@ -46,8 +58,5 @@ fn run_temporary(
         .path()
         .join(format!("program{}", std::env::consts::EXE_SUFFIX));
     build(&executable)?;
-    std::process::Command::new(executable)
-        .args(arguments)
-        .status()
-        .map_err(|error| format!("cannot run compiled program: {error}"))
+    execute(&executable)
 }

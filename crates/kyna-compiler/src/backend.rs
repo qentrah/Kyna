@@ -146,11 +146,11 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             if builtin.needs_session() {
                 out.push_str("globals,depth,");
             }
-            if builtin.runtime == "log" {
+            if matches!(builtin.runtime, "log" | "array_concat") {
                 out.push_str("vec![");
             }
             emit_list(out, args);
-            if builtin.runtime == "log" {
+            if matches!(builtin.runtime, "log" | "array_concat") {
                 out.push(']');
             }
             out.push(')');
@@ -258,6 +258,7 @@ fn emit_closure(out: &mut Source, f: &Function, captures: &[(usize, usize)]) {
 }
 
 fn emit_function_body(out: &mut Source, f: &Function) {
+    writeln!(out, "let _frame=rt::frame({:?});", f.name).unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
         result: Some(f.result),
@@ -271,7 +272,7 @@ fn emit_function_body(out: &mut Source, f: &Function) {
     emit_statements(out, &f.body);
     if matches!(f.result, Type::Void | Type::Null) {
         out.push_str("rt::Null\n");
-    } else if f.body.iter().any(|s| matches!(s, Stmt::Try { .. })) {
+    } else {
         out.push_str("unreachable!(\"checked function fell through\")\n");
     }
 }
@@ -325,6 +326,10 @@ fn emit_try(out: &mut Source, body: &[Stmt], catch: &Option<(usize, Vec<Stmt>)>,
 fn emit_statements(out: &mut Source, statements: &[Stmt]) {
     for statement in statements {
         let expr = match statement {
+            Stmt::Site(index) => {
+                writeln!(out, "rt::at(SITES[{index}]);").unwrap();
+                continue;
+            }
             Stmt::Throw(e) => {
                 out.push_str("rt::throw_value(");
                 emit_boxed(out, e);
@@ -488,7 +493,7 @@ fn rust_type(ty: &Type) -> &'static str {
         Type::Null | Type::Void => "rt::Null",
         Type::Array | Type::List(_) => "rt::Array",
         Type::Char => "char",
-        Type::Object | Type::Class(_) => "rt::Object",
+        Type::Object | Type::Class(_) | Type::Record(_) => "rt::Object",
         Type::Int => "i64",
         Type::Float => "rt::Float",
         Type::Bool => "bool",
@@ -498,6 +503,16 @@ fn rust_type(ty: &Type) -> &'static str {
 
 fn emit(program: &Program) -> Source {
     let mut out = Source::default();
+    out.push_str("const SITES: &[rt::Site] = &[");
+    for site in &program.sites {
+        write!(
+            out,
+            "rt::Site{{file:{:?},start:{},end:{},line:{},column:{}}},",
+            site.file, site.start, site.end, site.line, site.column
+        )
+        .unwrap();
+    }
+    out.push_str("];\n");
     for (id, function) in program.functions.iter().enumerate() {
         let n = function.params.len();
         writeln!(
@@ -529,7 +544,7 @@ fn emit(program: &Program) -> Source {
         emit_function_body(&mut out, function);
         out.push_str("}\n");
     }
-    out.push_str("fn main() {\nlet depth:usize=0;let globals=&rt::Globals::default();\n");
+    out.push_str("fn main() {\nlet _frame=rt::frame(\"<module>\");let depth:usize=0;let globals=&rt::Globals::default();\n");
     out.frame = Frame {
         cells: program.cells.clone(),
         ..Frame::default()
@@ -537,7 +552,9 @@ fn emit(program: &Program) -> Source {
     emit_statements(&mut out, &program.body);
     out.push_str("}\nmod rt {\n");
     out.push_str(kyna_runtime::RUNTIME_SOURCE);
-    if out.services {out.push_str(include_str!("services_adapter.rs.in"));}
+    if out.services {
+        out.push_str(include_str!("services_adapter.rs.in"));
+    }
     if out.science {
         out.push_str(include_str!("science_adapter.rs.in"));
     }
@@ -649,4 +666,62 @@ pub(crate) fn export_gui(program: &Program, directory: &Path) -> Result<(), Stri
         generated.services,
     )
     .map_err(|e| e.to_string())
+}
+
+pub(crate) fn mir(program: &Program) -> Result<String, String> {
+    let generated = emit(program);
+    let work = BuildDir::create(&std::env::temp_dir()).map_err(|e| e.to_string())?;
+    let listing = work.0.join("program.mir");
+    let emit_arg = format!("--emit=mir={}", listing.display());
+    let output = if generated.gui || generated.science || generated.services {
+        crate::gui_project::write(
+            &work.0,
+            &generated.code,
+            generated.gui,
+            generated.science,
+            generated.services,
+        )
+        .map_err(|e| e.to_string())?;
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        Command::new(cargo)
+            .current_dir(&work.0)
+            .args([
+                "rustc",
+                "--locked",
+                "--release",
+                "--bin",
+                "kyna_app",
+                "--jobs",
+                "2",
+                "--target-dir",
+            ])
+            .arg(crate::gui_project::cache_dir()?)
+            .arg("--")
+            .arg(emit_arg)
+            .output()
+    } else {
+        let source = work.0.join("program.rs");
+        fs::write(&source, generated.code).map_err(|e| e.to_string())?;
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        Command::new(rustc)
+            .args([
+                "--edition=2021",
+                "--crate-name",
+                "kyna_app",
+                "-C",
+                "opt-level=2",
+            ])
+            .arg(emit_arg)
+            .arg("--")
+            .arg(source)
+            .output()
+    }
+    .map_err(|e| format!("cannot start MIR compiler: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "MIR inspection failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    fs::read_to_string(listing).map_err(|e| e.to_string())
 }

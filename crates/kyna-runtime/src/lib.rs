@@ -16,6 +16,7 @@ runtime_modules!(
     "extra_natives.rs",
     "gc.rs",
     "callbacks.rs",
+    "diagnostics.rs",
     "unwind.rs"
 );
 

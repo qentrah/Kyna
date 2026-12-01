@@ -2,7 +2,47 @@ use super::expressions::Value;
 use super::lexer::Token;
 use super::parser::Parser;
 use super::scope::Scope;
-use super::{Diagnostic, Expr, Stmt};
+use super::{Diagnostic, Expr, Stmt, Type};
+use std::collections::HashSet;
+
+#[derive(Hash, PartialEq, Eq)]
+enum CaseKey {
+    Int(i64),
+    Float(u64),
+    Text(String),
+    Char(char),
+    Bool(bool),
+    Null,
+}
+impl CaseKey {
+    fn float(value: f64) -> Self {
+        if value.fract() == 0.0 && (-9223372036854775808.0..9223372036854775808.0).contains(&value)
+        {
+            Self::Int(value as i64)
+        } else {
+            Self::Float(value.to_bits())
+        }
+    }
+    fn literal(expr: &Expr) -> Option<Self> {
+        Some(match expr {
+            Expr::Int(i) => Self::Int(*i),
+            Expr::Float(f) => Self::float(*f),
+            Expr::Text(s) => Self::Text(s.clone()),
+            Expr::Char(c) => Self::Char(*c),
+            Expr::Bool(b) => Self::Bool(*b),
+            Expr::Null => Self::Null,
+            Expr::Sub(a, b) => match (&**a, &**b) {
+                (Expr::Int(0), Expr::Int(i)) => Self::Int(i.checked_neg()?),
+                _ => return None,
+            },
+            Expr::FloatMul(a, b) => match (&**a, &**b) {
+                (Expr::Float(n), Expr::Float(f)) if *n == -1.0 => Self::float(-f),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+}
 
 impl<'s> Parser<'s> {
     pub(super) fn value_block(&mut self, scope: &mut Scope<'s>) -> Result<Value, Diagnostic> {
@@ -61,14 +101,36 @@ impl<'s> Parser<'s> {
         let slot = self.temp();
         let mut arms = Vec::new();
         let mut default = None;
+        let mut patterns = HashSet::new();
+        let mut booleans = [false, false];
+        let mut exhaustive_arm = None;
+        let mut results = Vec::new();
         while !self.take("}") {
+            let at = self.peek();
             if default.is_some() {
-                return Err(self.peek().error("wildcard must be the last match arm"));
+                return Err(at.coded("KSEM1402", "match arm follows the wildcard"));
             }
             let condition = if self.take("_") {
                 None
             } else {
+                let mark = self.cursor;
                 let pattern = self.expression(scope, 0)?;
+                if !self.contracts.fits(pattern.ty, subject.ty)
+                    && !(pattern.ty.numeric() && subject.ty.numeric())
+                {
+                    return Err(at.coded("KSEM1404", "match pattern does not fit the subject type"));
+                }
+                if self.cursor == mark + 1 && CaseKey::literal(&pattern.expr).is_some() {
+                    if !patterns.insert(at.text) {
+                        return Err(at.coded("KSEM1403", "duplicate literal match pattern"));
+                    }
+                    if let Expr::Bool(value) = &pattern.expr {
+                        booleans[usize::from(*value)] = true;
+                        if subject.ty == Type::Bool && booleans == [true, true] {
+                            exhaustive_arm = Some(arms.len());
+                        }
+                    }
+                }
                 Some(
                     Value::new(Expr::Local(slot), subject.ty)
                         .binary(
@@ -84,21 +146,30 @@ impl<'s> Parser<'s> {
             self.expect("=>")?;
             let result = self.expression(scope, 0)?;
             self.expect(";")?;
+            results.push(result.ty);
             if let Some(cond) = condition {
                 arms.push((cond, result));
             } else {
                 default = Some(result);
             }
         }
-        let mut result = default.ok_or_else(|| {
-            start.coded(
-                "KSEM1401",
-                "native match expression requires a wildcard arm",
-            )
+        if let Some(last) = exhaustive_arm.filter(|_| default.is_none()) {
+            let (_, fallback) = arms.remove(last);
+            // All subsequent patterns are unreachable once both literals occur.
+            arms.truncate(last);
+            default = Some(fallback);
+        }
+        let otherwise = default.ok_or_else(|| {
+            start.coded("KSEM1401", "match expression does not cover every value")
         })?;
+        let ty = self.contracts.merge(results);
+        let mut result = Value::new(self.coerce(otherwise, ty, start)?, ty);
         for (cond, arm) in arms.into_iter().rev() {
-            let yes = arm.require(result.ty, start)?;
-            result.expr = Expr::If(Box::new(cond), Box::new(yes), Box::new(result.expr));
+            result.expr = Expr::If(
+                Box::new(cond),
+                Box::new(self.coerce(arm, ty, start)?),
+                Box::new(result.expr),
+            );
         }
         result.expr = Expr::Block(vec![Stmt::Let(slot, subject.expr)], Box::new(result.expr));
         Ok(result)
@@ -119,18 +190,42 @@ impl<'s> Parser<'s> {
         let id = self.next_loop;
         self.next_loop += 1;
         self.loops.push((None, id, false));
+        let mut keys = HashSet::new();
         let mut cases = Vec::new();
         let mut default = None;
         while !self.take("}") {
             if default.is_some() {
-                return Err(self.peek().error("default must be the last switch arm"));
+                return Err(self.peek().coded(
+                    if self.peek().text == "default" {
+                        "KSYN1301"
+                    } else {
+                        "KSYN1302"
+                    },
+                    "default must be the last switch arm",
+                ));
             }
             if self.take("default") {
                 self.expect(":")?;
                 default = Some(self.block(scope, in_function, depth + 1)?);
             } else {
                 self.expect("case")?;
+                let at = self.peek();
+                let index = self.cursor;
                 let test = self.statement_expression(scope)?;
+                let key = CaseKey::literal(&test.expr)
+                    .filter(|_| {
+                        self.cursor - index == 1 || self.cursor - index == 2 && at.text == "-"
+                    })
+                    .ok_or_else(|| at.coded("KSEM1305", "switch case requires a literal"))?;
+                if !keys.insert(key) {
+                    return Err(at.coded("KSEM1306", "duplicate switch case"));
+                }
+                if subject.ty != Type::Any
+                    && !(subject.ty.numeric() && test.ty.numeric())
+                    && !self.contracts.fits(test.ty, subject.ty)
+                {
+                    return Err(at.coded("KSEM1307", "case type incompatible with switch subject"));
+                }
                 let condition = Value::new(Expr::Local(slot), subject.ty)
                     .binary(
                         Token {

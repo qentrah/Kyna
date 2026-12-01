@@ -6,7 +6,7 @@ use super::scope::Scope;
 use super::{Diagnostic, Expr, Function, Stmt, Type};
 use std::collections::{BTreeMap, HashMap};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Access {
     Private,
     Protected,
@@ -21,10 +21,15 @@ struct Method<'s> {
     params: Vec<(Token<'s>, Type)>,
     result: Type,
     body_start: usize,
+    abstract_method: bool,
+    final_method: bool,
+    static_method: bool,
 }
 
 #[derive(Clone)]
 struct Field {
+    initial: Expr,
+    global: Option<usize>,
     owner: usize,
     ty: Type,
     access: Access,
@@ -36,13 +41,15 @@ struct Class<'s> {
     fields: BTreeMap<&'s str, Field>,
     methods: BTreeMap<&'s str, Method<'s>>,
     defined: bool,
+    final_class: bool,
+    abstract_class: bool,
+    field_order: Vec<&'s str>,
 }
 
 #[derive(Default)]
 pub(super) struct Classes<'s> {
     names: HashMap<&'s str, usize>,
     classes: Vec<Class<'s>>,
-    pub interfaces: HashMap<&'s str, Vec<(&'s str, Type)>>,
 }
 
 impl<'s> Classes<'s> {
@@ -62,6 +69,14 @@ impl<'s> Classes<'s> {
     pub fn id(&self, name: &str) -> Option<usize> {
         self.names.get(name).copied()
     }
+    pub fn conforms(
+        &self,
+        id: usize,
+        record: &super::interfaces::Record,
+        contracts: &super::contracts::Contracts<'s>,
+    ) -> bool {
+        self.classes[id].conforms(record, contracts)
+    }
     pub(super) fn is_subclass(&self, id: usize, ancestor: usize) -> bool {
         let mut current = Some(id);
         while let Some(cls) = current {
@@ -74,28 +89,50 @@ impl<'s> Classes<'s> {
     }
 }
 
-impl<'s> Parser<'s> {
-    pub(super) fn interface_declaration(&mut self) -> Result<(), Diagnostic> {
-        let name = self.name()?;
-        if self.classes.interfaces.contains_key(name.text) || self.classes.id(name.text).is_some() {
-            return Err(name.error("duplicate type declaration"));
-        }
-        let mut fields = Vec::new();
-        self.expect("{")?;
-        while !self.take("}") {
-            let field = self.name()?;
-            if fields.iter().any(|(name, _)| *name == field.text) {
-                return Err(field.error("duplicate interface field"));
-            }
-            self.expect(":")?;
-            fields.push((field.text, self.type_name()?));
-            self.expect(";")?;
-        }
-        self.classes.interfaces.insert(name.text, fields);
-        Ok(())
+impl Class<'_> {
+    fn conforms(
+        &self,
+        record: &super::interfaces::Record,
+        contracts: &super::contracts::Contracts<'_>,
+    ) -> bool {
+        record.fields.iter().all(|(name, (ty, optional))| {
+            self.fields
+                .get(name.as_str())
+                .map_or(*optional, |f| contracts.fits(f.ty, *ty))
+        }) && record.methods.iter().all(|(name, id)| {
+            self.methods.get(name.as_str()).is_some_and(|m| {
+                let (params, result) = &contracts.signatures[*id];
+                m.access == Access::Public
+                    && !m.static_method
+                    && contracts.fits(m.result, *result)
+                    && m.params.iter().map(|(_, t)| t).eq(params)
+            })
+        })
     }
+}
 
-    pub(super) fn class_declaration(&mut self) -> Result<(), Diagnostic> {
+impl<'s> Parser<'s> {
+    pub(super) fn class_declaration(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        let mut static_initializers = Vec::new();
+        let mut final_class = false;
+        let mut abstract_class = false;
+        while matches!(self.peek().text, "final" | "abstract") {
+            let at = self.peek();
+            let flag = if at.text == "final" {
+                &mut final_class
+            } else {
+                &mut abstract_class
+            };
+            if *flag {
+                return Err(at.error("duplicate class modifier"));
+            }
+            self.cursor += 1;
+            *flag = true;
+        }
+        if final_class && abstract_class {
+            return Err(self.peek().error("class cannot be both abstract and final"));
+        }
+        self.expect("class")?;
         let name = self.name()?;
         let id = self.classes.id(name.text).expect("class was indexed");
         let mut class = if self.take("extends") {
@@ -108,15 +145,21 @@ impl<'s> Parser<'s> {
                 return Err(parent.error("parent class must be defined before its subclass"));
             }
             let mut class = self.classes.classes[base].clone();
+            if class.final_class {
+                return Err(parent.error("cannot extend a final class"));
+            }
             class.parent = Some(base);
             class
         } else {
             Class::default()
         };
+        class.final_class = final_class;
+        class.abstract_class = abstract_class;
         let mut contracts = Vec::new();
         if self.take("implements") {
             loop {
-                contracts.push(self.name()?);
+                let contract = self.name()?;
+                contracts.push((contract, self.interface_ref(contract, 0)?));
                 if !self.take(",") {
                     break;
                 }
@@ -126,12 +169,18 @@ impl<'s> Parser<'s> {
         while !self.take("}") {
             let mut access = Access::Private;
             let mut overriding = false;
+            let mut abstract_method = false;
+            let mut final_method = false;
+            let mut static_method = false;
             loop {
                 match self.peek().text {
                     "public" => access = Access::Public,
                     "private" => access = Access::Private,
                     "protected" => access = Access::Protected,
                     "override" => overriding = true,
+                    "abstract" => abstract_method = true,
+                    "final" => final_method = true,
+                    "static" => static_method = true,
                     _ => break,
                 }
                 self.cursor += 1;
@@ -148,9 +197,22 @@ impl<'s> Parser<'s> {
                 let params = self.parameters()?;
                 let result = if self.take(":") {
                     self.type_name()?
+                } else if abstract_method {
+                    Type::Void
                 } else {
                     self.inferred_result()?
                 };
+                if abstract_method
+                    && (!abstract_class
+                        || static_method
+                        || final_method
+                        || method_name.text == "init")
+                {
+                    return Err(method_name.error("invalid abstract method declaration"));
+                }
+                if method_name.text == "init" && static_method {
+                    return Err(method_name.error("constructor cannot be static"));
+                }
                 if method_name.text == "init" && result != Type::Void {
                     return Err(method_name.error("constructor must return void"));
                 }
@@ -158,6 +220,14 @@ impl<'s> Parser<'s> {
                     return Err(method_name.error("method conflicts with field"));
                 }
                 if let Some(previous) = class.methods.get(method_name.text) {
+                    if previous.final_method
+                        || previous.static_method != static_method
+                        || access < previous.access
+                    {
+                        return Err(
+                            method_name.error("override conflicts with inherited method modifiers")
+                        );
+                    }
                     if previous.owner == id {
                         return Err(method_name.error("duplicate method"));
                     }
@@ -178,9 +248,13 @@ impl<'s> Parser<'s> {
                     return Err(method_name.error("no base method to override"));
                 }
                 let fid = self.top_function_count + self.extra.len();
-                self.extra.push(None);
                 let body_start = self.cursor;
-                self.skip_body()?;
+                if abstract_method {
+                    self.expect(";")?;
+                } else {
+                    self.extra.push(None);
+                    self.skip_body()?;
+                }
                 class.methods.insert(
                     method_name.text,
                     Method {
@@ -190,13 +264,30 @@ impl<'s> Parser<'s> {
                         result,
                         access,
                         body_start,
+                        abstract_method,
+                        final_method,
+                        static_method,
                     },
                 );
             } else {
                 let field = self.name()?;
                 self.expect(":")?;
                 let ty = self.type_name()?;
+                let initial = if self.take("=") {
+                    let value = self.statement_expression(&mut Scope::default())?;
+                    Value::new(self.coerce(value, ty, field)?, ty).boxed()
+                } else {
+                    Value::new(Expr::Null, Type::Null).boxed()
+                };
                 self.expect(";")?;
+                let global = if static_method {
+                    let slot = self.globals.reserve();
+                    static_initializers.push(Stmt::DefineGlobal(slot, initial.clone()));
+                    Some(slot)
+                } else {
+                    class.field_order.push(field.text);
+                    None
+                };
                 if class.methods.contains_key(field.text)
                     || class
                         .fields
@@ -206,6 +297,8 @@ impl<'s> Parser<'s> {
                                 owner: id,
                                 ty,
                                 access,
+                                initial,
+                                global,
                             },
                         )
                         .is_some()
@@ -214,36 +307,37 @@ impl<'s> Parser<'s> {
                 }
             }
         }
-        for contract in contracts {
-            let fields = self
-                .classes
-                .interfaces
-                .get(contract.text)
-                .ok_or_else(|| contract.error("unknown interface"))?;
-            for (field, ty) in fields {
-                if !matches!(class.fields.get(field), Some(f) if f.ty==*ty && f.access==Access::Public)
-                {
-                    return Err(name.error(format!("missing public interface field {field}")));
-                }
+        if !abstract_class && class.methods.values().any(|m| m.abstract_method) {
+            return Err(name.error("concrete class must implement all abstract methods"));
+        }
+        for (name, contract) in contracts {
+            if !class.conforms(&self.interfaces.records[contract], &self.contracts) {
+                return Err(name.coded("KSEM1506", "class does not implement interface contract"));
             }
         }
         let end = self.cursor;
         class.defined = true;
         self.classes.classes[id] = class.clone();
         self.owner = Some(id);
-        for method in class.methods.values().filter(|m| m.owner == id) {
+        for method in class
+            .methods
+            .values()
+            .filter(|m| m.owner == id && !m.abstract_method)
+        {
             self.cursor = method.body_start;
             self.result = Some(method.result);
             let main_cells = std::mem::take(&mut self.cells);
             let mut locals = Scope::default();
-            locals.bind(
-                Token {
-                    text: "self",
-                    ..name
-                },
-                Type::Class(id),
-                false,
-            )?;
+            if !method.static_method {
+                locals.bind(
+                    Token {
+                        text: "self",
+                        ..name
+                    },
+                    Type::Class(id),
+                    false,
+                )?;
+            }
             for (param, ty) in &method.params {
                 locals.bind(*param, *ty, false)?;
             }
@@ -251,10 +345,18 @@ impl<'s> Parser<'s> {
             if method.result != Type::Void && !always_returns(&body) {
                 return Err(name.error("method requires a return value on every path"));
             }
-            let params = std::iter::once(Type::Class(id))
+            let params = (!method.static_method)
+                .then_some(Type::Class(id))
+                .into_iter()
                 .chain(method.params.iter().map(|(_, ty)| *ty))
                 .collect();
             self.extra[method.id - self.top_function_count] = Some(Function {
+                name: class
+                    .methods
+                    .iter()
+                    .find(|(_, m)| m.id == method.id)
+                    .map(|(field, _)| format!("{}.{}", name.text, field))
+                    .unwrap_or_else(|| name.text.into()),
                 cells: std::mem::replace(&mut self.cells, main_cells),
                 params,
                 result: method.result,
@@ -264,7 +366,7 @@ impl<'s> Parser<'s> {
         self.result = None;
         self.owner = None;
         self.cursor = end;
-        Ok(())
+        Ok(static_initializers)
     }
 
     pub(super) fn skip_body(&mut self) -> Result<(), Diagnostic> {
@@ -302,15 +404,20 @@ impl<'s> Parser<'s> {
         if !class.defined {
             return Err(name.error("class must be defined before construction"));
         }
+        if class.abstract_class {
+            return Err(name.error("cannot instantiate abstract class"));
+        }
         let fields = class
-            .fields
-            .keys()
-            .map(|s| ((*s).to_owned(), Expr::BoxValue(Box::new(Expr::Null))))
+            .field_order
+            .iter()
+            .map(|&s| (s.to_owned(), class.fields[s].initial.clone()))
             .collect();
         let methods = class
             .methods
             .iter()
-            .filter(|(name, _)| **name != "init")
+            .filter(|(name, method)| {
+                **name != "init" && !method.static_method && !method.abstract_method
+            })
             .map(|(name, m)| ((*name).to_owned(), m.id))
             .collect();
         let init = class.methods.get("init").cloned();
@@ -362,6 +469,9 @@ impl<'s> Parser<'s> {
         let class = &self.classes.classes[id];
         let member = Expr::Member(Box::new(receiver.expr), name.text.to_owned());
         if let Some(field) = class.fields.get(name.text) {
+            if field.global.is_some() {
+                return Err(name.error("static field requires class receiver"));
+            }
             if !self.can_access(field.owner, field.access) {
                 return Err(name.error("inaccessible field"));
             }
@@ -375,6 +485,9 @@ impl<'s> Parser<'s> {
             .get(name.text)
             .cloned()
             .ok_or_else(|| name.error("unknown class member"))?;
+        if method.static_method {
+            return Err(name.error("static method requires class receiver"));
+        }
         if !self.can_access(method.owner, method.access) {
             return Err(name.error("inaccessible method"));
         }
@@ -401,6 +514,47 @@ impl<'s> Parser<'s> {
         }
     }
 
+    pub(super) fn static_member(
+        &mut self,
+        id: usize,
+        name: Token<'s>,
+        scope: &mut Scope<'s>,
+    ) -> Result<Value, Diagnostic> {
+        let class = &self.classes.classes[id];
+        if let Some(f) = class.fields.get(name.text) {
+            let id = f
+                .global
+                .ok_or_else(|| name.error("instance field requires an instance receiver"))?;
+            if !self.can_access(f.owner, f.access) {
+                return Err(name.error("inaccessible static field"));
+            }
+            let mut v = Value::new(Expr::Global(id), Type::Any);
+            v.field_type = Some(f.ty);
+            return Ok(v);
+        }
+        let m = class
+            .methods
+            .get(name.text)
+            .cloned()
+            .ok_or_else(|| name.error("unknown static member"))?;
+        if !m.static_method || !self.can_access(m.owner, m.access) {
+            return Err(name.error("inaccessible static method"));
+        }
+        if self.take("(") {
+            let args = self.arguments(scope, ")")?;
+            return Ok(Value::new(
+                Expr::Call(m.id, self.method_args(&m, args, name)?),
+                m.result,
+            ));
+        }
+        let sig = self
+            .contracts
+            .signature(m.params.iter().map(|(_, t)| *t).collect(), m.result);
+        let mut value = Value::new(Expr::Function(m.id), Type::Func(sig));
+        value.method = true;
+        Ok(value)
+    }
+
     pub(super) fn super_call(
         &mut self,
         scope: &mut Scope<'s>,
@@ -417,12 +571,16 @@ impl<'s> Parser<'s> {
             .get(name.text)
             .cloned()
             .ok_or_else(|| name.error("unknown parent method"))?;
-        if !self.can_access(method.owner, method.access) {
+        if method.abstract_method
+            || method.static_method
+            || scope.lookup("self").is_none()
+            || !self.can_access(method.owner, method.access)
+        {
             return Err(name.error("inaccessible parent method"));
         }
         self.expect("(")?;
         let args = self.arguments(scope, ")")?;
-        let mut params = vec![Expr::Local(0)];
+        let mut params = vec![Expr::Local(scope.lookup("self").unwrap().slot)];
         params.extend(self.method_args(&method, args, name)?);
         Ok(Value::new(Expr::Call(method.id, params), method.result))
     }

@@ -5,7 +5,7 @@ fn collect(root: &Path, directory: &Path, files: &mut Vec<std::path::PathBuf>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect(root, &path, files);
-        } else {
+        } else if path.extension().is_none_or(|ext| ext != "kyc") {
             files.push(path.strip_prefix(root).unwrap().to_owned());
         }
     }

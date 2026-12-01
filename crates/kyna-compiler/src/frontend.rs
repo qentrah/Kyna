@@ -1,6 +1,8 @@
 //! Checked operations, resolved bindings and control flow for native code generation.
 mod builtins;
+mod declarations;
 mod expressions;
+pub use declarations::Declaration;
 mod loops;
 pub use builtins::Builtin;
 pub use scope::Type;
@@ -8,6 +10,7 @@ mod branches;
 mod classes;
 mod closures;
 mod contracts;
+mod interfaces;
 mod lexer;
 mod parser;
 mod scope;
@@ -32,23 +35,44 @@ impl fmt::Display for Diagnostic {
 
 impl std::error::Error for Diagnostic {}
 
+impl Diagnostic {
+    fn with_code(mut self, code: &'static str) -> Self {
+        self.code = code;
+        self
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SourceLocation {
+    pub file: String,
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
 #[derive(Debug)]
 pub struct Program {
+    pub sites: Vec<SourceLocation>,
+    pub body_offsets: Vec<usize>,
+    pub declarations: Vec<Declaration>,
     pub cells: std::collections::BTreeSet<usize>,
     pub functions: Vec<Function>,
     pub body: Vec<Stmt>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Function {
+    pub name: String,
     pub cells: std::collections::BTreeSet<usize>,
     pub params: Vec<Type>,
     pub result: Type,
     pub body: Vec<Stmt>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Stmt {
+    Site(usize),
     Let(usize, Expr),
     DefineGlobal(usize, Expr),
     AssignGlobal(usize, Expr),
@@ -77,7 +101,7 @@ pub enum Stmt {
     Eval(Expr),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Expr {
     Int(i64),
     Char(char),
@@ -244,6 +268,9 @@ mod tests {
 
     #[test]
     fn preserves_typed_array_and_function_contracts() {
+        parse("var nums:array<int> = [1]; nums.push(2).reverse().setAt(1,3);").unwrap();
+        assert!(parse("var nums=[1]; nums.reverse().push(false);").is_err());
+        assert!(parse("var nums=[1]; nums.setAt(0,false);").is_err());
         parse("type Count = int; fn plus(x: Count): int {return x+1;} var f: fn(int):int = plus; var nums:array<int> = [1,2]; nums[1]=f(nums[0]);").unwrap();
         parse("var numValue:num=2; numValue=2.5; const c:char='x'; const s:string=\"abc\";")
             .unwrap();

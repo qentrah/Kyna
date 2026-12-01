@@ -1,7 +1,9 @@
 use super::{
+    cache::{self, Edit, Pending},
     canonical,
     imports::{self, Import, Imported},
     issue,
+    package::Package,
     source_map::Sources,
     ModuleError, ModuleOptions,
 };
@@ -12,14 +14,25 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type Exports = HashMap<String, String>;
+#[derive(Clone)]
+pub(super) struct Export {
+    symbol: String,
+    is_type: bool,
+}
+type Exports = HashMap<String, Export>;
 enum Name {
-    Value(String),
-    Namespace(Exports),
+    Value(Export),
+    Namespace(Exports, bool),
 }
 pub(super) struct Loader<'a> {
     options: &'a ModuleOptions,
     stack: Vec<PathBuf>,
+    directories: HashMap<PathBuf, Package>,
+    siblings: HashMap<PathBuf, HashMap<PathBuf, Exports>>,
+    dependencies: HashMap<PathBuf, Vec<PathBuf>>,
+    stamps: HashMap<PathBuf, [u8; 32]>,
+    pending: Vec<Pending>,
+    runtime_edges: HashMap<PathBuf, Vec<PathBuf>>,
     loaded: HashMap<PathBuf, Exports>,
     pub(super) output: Sources,
 }
@@ -29,13 +42,99 @@ impl<'a> Loader<'a> {
         Self {
             options,
             stack: Vec::new(),
+            directories: HashMap::new(),
+            siblings: HashMap::new(),
+            dependencies: HashMap::new(),
+            stamps: HashMap::new(),
+            pending: Vec::new(),
+            runtime_edges: HashMap::new(),
             loaded: HashMap::new(),
             output: Sources::default(),
         }
     }
 
+    pub(super) fn inputs(&self) -> Vec<PathBuf> {
+        let mut inputs = self.output.files.clone();
+        inputs.extend(
+            self.directories
+                .values()
+                .flat_map(|p| p.parts.iter().map(|f| f.path.clone())),
+        );
+        inputs
+    }
+    pub(super) fn source_path<'b>(&'b self, path: &'b Path, offset: usize) -> &'b Path {
+        self.directories
+            .get(path)
+            .map_or(path, |p| p.at(offset).path.as_path())
+    }
+    pub(super) fn remap(&self, error: ModuleError) -> ModuleError {
+        match self.directories.get(&error.file) {
+            Some(p) => p.remap(error),
+            None => error,
+        }
+    }
+    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleError> {
+        let (package, source) = Package::read(path, self.options)?;
+        let prefix = if self.output.files.is_empty() {
+            "0".to_owned()
+        } else {
+            format!("m{:032x}", cache::module_key(path))
+        };
+        let siblings = package
+            .sources(&source)
+            .map(|(file, source)| (file.to_owned(), sibling_exports(source, &prefix)))
+            .collect();
+        self.siblings.insert(path.to_owned(), siblings);
+        self.directories.insert(path.to_owned(), package);
+        self.visit(path, &source).map_err(|e| self.remap(e))
+    }
+    pub(super) fn publish_caches(&self) {
+        for entry in &self.pending {
+            let _ = entry.publish();
+        }
+    }
+
+    pub(super) fn runtime_modules(&self, entry: &Path) -> HashSet<PathBuf> {
+        let mut result = HashSet::new();
+        let mut pending = vec![entry];
+        while let Some(path) = pending.pop() {
+            if result.insert(path.to_owned()) {
+                if let Some(children) = self.runtime_edges.get(path) {
+                    pending.extend(children.iter().map(PathBuf::as_path));
+                }
+            }
+        }
+        result
+    }
+
     fn resolve(&self, file: &Path, request: &str) -> Option<PathBuf> {
-        let dir = file.parent().unwrap_or(Path::new("."));
+        let (name, member) = request.split_once('/').unwrap_or((request, ""));
+        if let Some(package) = self.options.packages.get(name) {
+            let root = package.canonicalize().ok()?;
+            let path = if member.is_empty() {
+                let text = fs::read_to_string(root.join("kyna.toml")).ok()?;
+                let table = text.parse::<toml::Table>().ok()?;
+                root.join(table.get("project")?.get("entry")?.as_str()?)
+            } else {
+                root.join(member)
+            };
+            for candidate in
+                std::iter::once(path.clone()).chain(["kyna", "ky"].map(|x| path.with_extension(x)))
+            {
+                let candidate = canonical(&candidate);
+                if candidate.starts_with(&root)
+                    && (candidate.is_file() || self.options.overlays.contains_key(&candidate))
+                {
+                    return Some(candidate);
+                }
+            }
+            return None;
+        }
+        let dir = if file.is_dir() {
+            file
+        } else {
+            file.parent().unwrap_or(Path::new("."))
+        };
         for root in std::iter::once(dir).chain(self.options.paths.iter().map(PathBuf::as_path)) {
             let base = root.join(request);
             let mut candidates = vec![base.clone()];
@@ -63,6 +162,23 @@ impl<'a> Loader<'a> {
         let path = self
             .resolve(file, import.path)
             .ok_or_else(|| error("K4001", format!("cannot resolve module '{}'", import.path)))?;
+        if let Some(exports) = self
+            .siblings
+            .get(file)
+            .and_then(|members| members.get(&path))
+        {
+            return Ok(exports.clone());
+        }
+        self.dependencies
+            .entry(file.to_owned())
+            .or_default()
+            .push(path.clone());
+        if !import.types_only {
+            self.runtime_edges
+                .entry(file.to_owned())
+                .or_default()
+                .push(path.clone());
+        }
         if let Some(internal) = path
             .ancestors()
             .skip(1)
@@ -93,11 +209,8 @@ impl<'a> Loader<'a> {
         if self.stack.len() >= 128 {
             return Err(error("K4000", "module import depth exceeds 128".into()));
         }
-        if path.is_dir()
-            || path.to_string_lossy().ends_with(".d")
-            || path.to_string_lossy().ends_with(".d.ky")
-        {
-            return Err(error("K4000",format!("native compilation of package directories and declaration files is unsupported: {}",path.display())));
+        if path.is_dir() {
+            return self.directory(&path);
         }
         let code = match self.options.overlays.get(&path) {
             Some(text) => text.clone(),
@@ -112,6 +225,11 @@ impl<'a> Loader<'a> {
         self.output.files.push(path.to_owned());
         self.stack.push(path.to_owned());
         let tokens = tokenize(code);
+        let prefix = if id == 0 {
+            "0".to_owned()
+        } else {
+            format!("m{:032x}", cache::module_key(path))
+        };
         let mut names = HashMap::new();
         let mut aliases = HashSet::new();
         let mut exports = Exports::new();
@@ -147,13 +265,23 @@ impl<'a> Loader<'a> {
                         Ok(())
                     };
                     match import.names {
-                        Imported::Namespace(alias) => bind(alias, Name::Namespace(dep))?,
+                        Imported::Namespace(alias) => {
+                            bind(alias, Name::Namespace(dep, import.types_only))?
+                        }
                         Imported::Named(pairs) => {
                             for (member, alias) in pairs {
                                 let global = dep.get(member).ok_or_else(|| {
                                     err("K4004", format!("module does not export '{member}'"))
                                 })?;
-                                bind(alias, Name::Value(global.clone()))?;
+                                if import.types_only && !global.is_type {
+                                    return Err(err(
+                                        "KSEM1504",
+                                        format!("'{member}' is a value, not a type"),
+                                    ));
+                                }
+                                if global.symbol != format!("__ky_module_{prefix}_{alias}") {
+                                    bind(alias, Name::Value(global.clone()))?;
+                                }
                             }
                         }
                     }
@@ -162,16 +290,21 @@ impl<'a> Loader<'a> {
                     continue;
                 }
                 "export" if depth == 0 => {
-                    if tokens[i + 1].text == "{" {
+                    let type_list = tokens[i + 1].text == "type"
+                        && tokens.get(i + 2).is_some_and(|t| t.text == "{");
+                    if tokens[i + 1].text == "{" || type_list {
                         let (end, items) =
-                            imports::export_list(&tokens, i).map_err(|msg| err("K2000", msg))?;
-                        explicit_exports.extend(items);
+                            imports::export_list(&tokens, i + usize::from(type_list))
+                                .map_err(|msg| err("K2000", msg))?;
+                        explicit_exports.extend(items.into_iter().map(|t| (t, type_list)));
                         skip.insert(i, end);
                         i = end;
                         continue;
                     }
+                    let default = tokens[i + 1].text == "default";
+                    let decl = i + 1 + usize::from(default);
                     if !matches!(
-                        tokens[i + 1].kind,
+                        tokens[decl].kind,
                         "fn" | "var" | "const" | "class" | "intf" | "type"
                     ) {
                         return Err(err(
@@ -179,7 +312,7 @@ impl<'a> Loader<'a> {
                             "native modules support exported functions and bindings".into(),
                         ));
                     }
-                    skip.insert(i, i + 1);
+                    skip.insert(i, decl);
                 }
                 _ if depth == 0
                     && parens == 0
@@ -187,7 +320,10 @@ impl<'a> Loader<'a> {
                 {
                     let name = tokens[i + 1];
                     if name.kind == "identifier" {
-                        let target = format!("__ky_module_{id}_{}", name.text);
+                        let target = Export {
+                            symbol: format!("__ky_module_{prefix}_{}", name.text),
+                            is_type: matches!(t.kind, "intf" | "type" | "class"),
+                        };
                         if names
                             .insert(name.text.to_owned(), Name::Value(target.clone()))
                             .is_some()
@@ -200,6 +336,17 @@ impl<'a> Loader<'a> {
                             ));
                         }
                         if i > 0 && tokens[i - 1].text == "export" {
+                            exports.insert(name.text.to_owned(), target);
+                        } else if i >= 2
+                            && tokens[i - 1].text == "default"
+                            && tokens[i - 2].text == "export"
+                        {
+                            if exports
+                                .insert("default".to_owned(), target.clone())
+                                .is_some()
+                            {
+                                return Err(issue(path, name, "K4003", "duplicate default export"));
+                            }
                             exports.insert(name.text.to_owned(), target);
                         }
                     }
@@ -224,7 +371,7 @@ impl<'a> Loader<'a> {
                 "expected '}'",
             ));
         }
-        for name in explicit_exports {
+        for (name, type_list) in explicit_exports {
             let Some(Name::Value(target)) = names.get(name.text) else {
                 return Err(issue(
                     path,
@@ -233,12 +380,63 @@ impl<'a> Loader<'a> {
                     format!("cannot export unresolved binding '{}'", name.text),
                 ));
             };
+            if type_list && !target.is_type {
+                return Err(issue(
+                    path,
+                    name,
+                    "KSEM1504",
+                    format!("'{}' is a value, not a type", name.text),
+                ));
+            }
             exports.insert(name.text.to_owned(), target.clone());
         }
+        let stamp = cache::fingerprint(
+            path,
+            code,
+            self.dependencies
+                .get(path)
+                .into_iter()
+                .flatten()
+                .map(|dep| self.stamps[dep]),
+        );
+        self.stamps.insert(path.to_owned(), stamp);
+        let cache_path = if id != 0 && self.options.overlays.is_empty() {
+            cache::cache_path(path)
+        } else {
+            None
+        };
+        if let Some(edits) = cache_path
+            .as_deref()
+            .and_then(|p| cache::read(p, stamp, tokens.len()))
+        {
+            let mut at = 0;
+            for edit in edits {
+                for token in &tokens[at..edit.at] {
+                    self.output.token(id, *token, token.text);
+                }
+                if let Some(spelling) = edit.spelling {
+                    self.output.token(id, tokens[edit.at], &spelling);
+                }
+                at = edit.next;
+            }
+            for token in &tokens[at..] {
+                self.output.token(id, *token, token.text);
+            }
+            self.stack.pop();
+            self.loaded.insert(path.to_owned(), exports.clone());
+            return Ok(exports);
+        }
+        let mut edits = Vec::new();
         let mut delimiters = Vec::new();
         i = 0;
         while i < tokens.len() {
+            let start = i;
             if let Some(&next) = skip.get(&i) {
+                edits.push(Edit {
+                    at: i,
+                    next,
+                    spelling: None,
+                });
                 i = next;
                 continue;
             }
@@ -283,8 +481,8 @@ impl<'a> Loader<'a> {
             if identifier {
                 if let Some(name) = names.get(t.text) {
                     spelling = match name {
-                        Name::Value(name) => name,
-                        Name::Namespace(members) => {
+                        Name::Value(name) => &name.symbol,
+                        Name::Namespace(members, types_only) => {
                             let member = tokens
                                 .get(i + 2)
                                 .filter(|m| tokens[i + 1].text == "." && m.kind == "identifier")
@@ -292,19 +490,28 @@ impl<'a> Loader<'a> {
                                     issue(path, t, "K4004", "expected an exported namespace member")
                                 })?;
                             i += 2;
-                            members.get(member.text).ok_or_else(|| {
+                            let exported = members.get(member.text).ok_or_else(|| {
                                 issue(
                                     path,
                                     *member,
-                                    "K4004",
+                                    if *types_only { "KSEM1505" } else { "K4004" },
                                     format!("module does not export '{}'", member.text),
                                 )
-                            })?
+                            })?;
+                            if *types_only && !exported.is_type {
+                                return Err(issue(
+                                    path,
+                                    *member,
+                                    "KSEM1504",
+                                    "namespace member is a value, not a type",
+                                ));
+                            }
+                            &exported.symbol
                         }
                     }
                 }
             }
-            if bound && tokens.get(i + 1).is_some_and(|t| t.text == "=") {
+            if bound && before != Some(":") && tokens.get(i + 1).is_some_and(|t| t.text == "=") {
                 return Err(issue(
                     path,
                     t,
@@ -312,11 +519,72 @@ impl<'a> Loader<'a> {
                     "cannot assign to an imported binding",
                 ));
             }
+            if spelling != t.text || start != i {
+                edits.push(Edit {
+                    at: start,
+                    next: i + 1,
+                    spelling: Some(spelling.to_owned()),
+                });
+            }
             self.output.token(id, t, spelling);
             i += 1;
+        }
+        if let Some(path) = cache_path {
+            self.pending.push(Pending::new(path, stamp, edits));
         }
         self.stack.pop();
         self.loaded.insert(path.to_owned(), exports.clone());
         Ok(exports)
     }
+}
+
+/// Register sibling exports before resolving package imports. All files share one namespace.
+fn sibling_exports(source: &str, prefix: &str) -> Exports {
+    let tokens = tokenize(source);
+    let mut exports = Exports::new();
+    let mut declarations = Exports::new();
+    let mut lists = Vec::new();
+    let mut depth = 0usize;
+    for (i, t) in tokens.iter().enumerate() {
+        if t.text == "{" {
+            depth += 1;
+            continue;
+        }
+        if t.text == "}" {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        if depth != 0 {
+            continue;
+        }
+        if t.text == "export" && tokens.get(i + 1).is_some_and(|n| n.text == "{") {
+            if let Ok((_, items)) = imports::export_list(&tokens, i) {
+                lists.extend(items.into_iter().map(|x| x.text));
+            }
+        }
+        if matches!(t.kind, "fn" | "var" | "const" | "class" | "intf" | "type") {
+            let Some(name) = tokens.get(i + 1).filter(|name| name.kind == "identifier") else {
+                continue;
+            };
+            let target = Export {
+                symbol: format!("__ky_module_{prefix}_{}", name.text),
+                is_type: matches!(t.kind, "intf" | "type" | "class"),
+            };
+            declarations.insert(name.text.to_string(), target.clone());
+            let default =
+                i >= 2 && tokens[i - 2].text == "export" && tokens[i - 1].text == "default";
+            if default || i > 0 && tokens[i - 1].text == "export" {
+                exports.insert(name.text.to_owned(), target.clone());
+            }
+            if default {
+                exports.insert("default".into(), target);
+            }
+        }
+    }
+    for key in lists {
+        if let Some(symbol) = declarations.get(key) {
+            exports.insert(key.to_owned(), symbol.clone());
+        }
+    }
+    exports
 }

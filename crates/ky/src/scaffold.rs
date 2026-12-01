@@ -25,6 +25,9 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
         .collect();
     let json = flag(&mut args, "--json");
     flag(&mut args, "--no-color");
+    if !matches!(command, "init" | "new") {
+        flag(&mut args, "--no-interactive");
+    }
     let result = match command {
         "--version" | "-V" => {
             println!("ky {}", env!("CARGO_PKG_VERSION"));
@@ -50,7 +53,7 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     })
 }
 
-fn flag(args: &mut Vec<String>, flag: &str) -> bool {
+pub(crate) fn flag(args: &mut Vec<String>, flag: &str) -> bool {
     if let Some(i) = args.iter().position(|s| s == flag) {
         args.remove(i);
         true
@@ -59,7 +62,7 @@ fn flag(args: &mut Vec<String>, flag: &str) -> bool {
     }
 }
 
-fn option(args: &mut Vec<String>, flag: &str) -> Result<Option<String>> {
+pub(crate) fn option(args: &mut Vec<String>, flag: &str) -> Result<Option<String>> {
     let Some(i) = args.iter().position(|s| s == flag) else {
         return Ok(None);
     };
@@ -85,11 +88,12 @@ fn prompt(message: &str) -> Result<String> {
 }
 
 fn new_project(command: &str, mut args: Vec<String>) -> Result<()> {
+    let noninteractive = flag(&mut args, "--no-interactive");
     let template = option(&mut args, "--template")?;
     let git = !flag(&mut args, "--no-git");
     let force = flag(&mut args, "--force");
     let quiet = flag(&mut args, "--quiet");
-    let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    let terminal = !noninteractive && io::stdin().is_terminal() && io::stdout().is_terminal();
     let dir = match args.as_slice() {
         [dir] if !dir.starts_with('-') => dir.clone(),
         [] if command == "init" => ".".into(),
@@ -243,7 +247,7 @@ fn execute(cwd: &Path, name: &str, args: &[&str]) -> Result<()> {
     }
 }
 
-fn simple(s: &str) -> bool {
+pub(crate) fn simple(s: &str) -> bool {
     !s.is_empty()
         && s != "."
         && s != ".."

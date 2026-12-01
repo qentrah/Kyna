@@ -2,7 +2,7 @@ use super::lexer::Token;
 use super::Diagnostic;
 use std::collections::HashMap;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum Type {
     Int,
     Float,
@@ -13,6 +13,7 @@ pub enum Type {
     Any,
     Array,
     Object,
+    Record(usize),
     Optional(Scalar),
     Class(usize),
     Char,
@@ -22,7 +23,7 @@ pub enum Type {
     Union(usize),
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub enum Scalar {
     Int,
     Float,
@@ -99,6 +100,12 @@ impl<'s> Scope<'s> {
         Ok(slot)
     }
 
+    pub fn reserve(&mut self) -> usize {
+        let slot = self.next_slot;
+        self.next_slot += 1;
+        slot
+    }
+
     pub fn enter(&mut self) {
         self.frames.push(HashMap::new());
     }
@@ -118,7 +125,7 @@ impl std::fmt::Display for Type {
             Self::Void => "void",
             Self::Any => "any",
             Self::Array => "array",
-            Self::Object => "object",
+            Self::Object | Self::Record(_) => "object",
             Self::Class(_) => "class",
             Self::Char => "char",
             Self::Num => "num",

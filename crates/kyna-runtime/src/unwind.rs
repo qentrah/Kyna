@@ -1,4 +1,4 @@
-fn fail(code: &str, message: &str) -> ! {
+pub fn fail(code: &str, message: &str) -> ! {
     fail_with(code, message, Null.into())
 }
 
@@ -37,8 +37,7 @@ pub fn throw_value(v: Value) -> ! {
 }
 fn fail_with(code: &str, message: &str, cause: Value) -> ! {
     if HANDLERS.with(|n| n.get()) == 0 {
-        eprintln!("{code}: {message}");
-        std::process::exit(1);
+        report_error(code, message);
     }
     let err = instance(
         "Error",
@@ -53,8 +52,7 @@ fn fail_with(code: &str, message: &str, cause: Value) -> ! {
 }
 pub fn raise_error(v: Value) -> ! {
     if HANDLERS.with(|n| n.get()) == 0 {
-        eprintln!("{}: {}", member(v.clone(), "code"), member(v, "message"));
-        std::process::exit(1);
+        report_error(&member(v.clone(), "code").to_string(), &member(v, "message").to_string());
     }
     PENDING.with_borrow_mut(|p| *p = Some(v));
     std::panic::resume_unwind(Box::new(LanguageException))

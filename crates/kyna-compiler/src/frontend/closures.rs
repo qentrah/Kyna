@@ -11,7 +11,7 @@ impl<'s> Parser<'s> {
         parent: &mut Scope<'s>,
         depth: usize,
     ) -> Result<Stmt, Diagnostic> {
-        let (name, params, result) = self.signature()?;
+        let (name, params, result, _) = self.signature()?;
         let start = self.cursor;
         self.skip_body()?;
         // Include references in descendant functions, so a grandparent binding can
@@ -44,7 +44,9 @@ impl<'s> Parser<'s> {
         let enclosing_result = self.result.replace(result);
         let enclosing_closure = self.current_closure.replace(name.text);
         let loops = std::mem::take(&mut self.loops);
+        let enclosing_inference = self.inferring.take();
         let body = self.block(&mut locals, true, depth + 1)?;
+        self.inferring = enclosing_inference;
         self.loops = loops;
         self.result = enclosing_result;
         self.current_closure = enclosing_closure;
@@ -52,6 +54,7 @@ impl<'s> Parser<'s> {
             return Err(name.error("nested function requires a return value on every path"));
         }
         let function = Function {
+            name: "<closure>".into(),
             params: params.iter().map(|(_, ty)| *ty).collect(),
             result,
             body,

@@ -1,5 +1,6 @@
 use crate::{json, Data, Result};
 use bytes::BytesMut;
+use postgres::config::SslMode;
 use postgres::{
     fallible_iterator::FallibleIterator,
     types::{Format, IsNull, ToSql, Type},
@@ -56,17 +57,24 @@ pub fn query(connection: &str, sql: &str, values: &Data) -> Result<Data> {
             )),
         })
         .collect::<Result<Vec<_>>>()?;
-    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|e| ("KDB2001", e.to_string()))?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    let tls = tokio_postgres_rustls::MakeRustlsConnect::new(config);
-    let mut client = postgres::Client::connect(connection, tls)
-        .map_err(|e| ("KDB2001", format!("database connect error: {e}")))?;
+    let db_config = connection
+        .parse::<postgres::Config>()
+        .map_err(|e| ("KDB2001", format!("database configuration error: {e}")))?;
+    let client = if db_config.get_ssl_mode() == SslMode::Disable {
+        db_config.connect(postgres::NoTls)
+    } else {
+        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let config = ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| ("KDB2001", e.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        let tls = tokio_postgres_rustls::MakeRustlsConnect::new(config);
+        db_config.connect(tls)
+    };
+    let mut client = client.map_err(|e| ("KDB2001", format!("database connect error: {e}")))?;
     let mut result = client
         .query_raw(sql, params.iter())
         .map_err(execute_error)?;
@@ -90,14 +98,16 @@ pub fn query(connection: &str, sql: &str, values: &Data) -> Result<Data> {
                 Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME | Type::UNKNOWN => {
                     scalar!(String)
                 }
-                _ => return Err((
-                    "KDB2001",
-                    format!(
+                _ => {
+                    return Err((
+                        "KDB2001",
+                        format!(
                         "unsupported PostgreSQL result type '{}' in '{}'; cast this column to text",
                         c.type_(),
                         c.name()
                     ),
-                )),
+                    ))
+                }
             };
             object.insert(c.name().to_owned(), value);
         }

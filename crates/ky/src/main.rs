@@ -1,6 +1,12 @@
+mod bundle;
 mod check;
+mod dependencies;
+mod dev;
 mod project;
+mod repl;
+mod run_child;
 mod scaffold;
+mod self_manage;
 mod source_tools;
 
 use std::{
@@ -12,12 +18,13 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky tokens|inspect <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]";
+const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Check,
     Build,
     Run,
+    Serve,
 }
 
 struct Options {
@@ -25,11 +32,14 @@ struct Options {
     source: Option<PathBuf>,
     output: Option<PathBuf>,
     gui_project: Option<PathBuf>,
+    bundle: Option<PathBuf>,
     source_name: Option<PathBuf>,
     overlay: Option<PathBuf>,
     module_paths: Vec<PathBuf>,
     json: bool,
     arguments: Vec<OsString>,
+    host: Option<String>,
+    port: Option<u16>,
 }
 
 impl Options {
@@ -37,6 +47,7 @@ impl Options {
         let (action, rest) = match args.split_first() {
             Some((first, rest)) if first == "check" => (Action::Check, rest),
             Some((first, rest)) if first == "build" => (Action::Build, rest),
+            Some((first, rest)) if first == "serve" => (Action::Serve, rest),
             Some((first, rest)) if first == "run" => (Action::Run, rest),
             Some(_) => (Action::Run, args),
             None => return Err(USAGE.into()),
@@ -46,11 +57,14 @@ impl Options {
             source: None,
             output: None,
             gui_project: None,
+            bundle: None,
             source_name: None,
             overlay: None,
             module_paths: Vec::new(),
             json: false,
             arguments: Vec::new(),
+            host: None,
+            port: None,
         };
         let mut iter = rest.iter();
         while let Some(arg) = iter.next() {
@@ -69,6 +83,9 @@ impl Options {
                 Some("--source-name") if action == Action::Check => {
                     options.source_name = Some(value()?.into())
                 }
+                Some("--bundle") if action == Action::Build => {
+                    options.bundle = Some(value()?.into())
+                }
                 Some("--gui-project") if action == Action::Build => {
                     options.gui_project = Some(value()?.into())
                 }
@@ -76,17 +93,27 @@ impl Options {
                 Some("--source-overlay") if action == Action::Check => {
                     options.overlay = Some(value()?.into())
                 }
-                Some("--json" | "--diagnostic-format=json") if action == Action::Check => {
-                    options.json = true
-                }
-                Some("--diagnostic-format") if action == Action::Check => {
+                Some("--json" | "--diagnostic-format=json") => options.json = true,
+                Some("--diagnostic-format") => {
                     options.json = match value()?.to_str() {
                         Some("json") => true,
                         Some("text") => false,
                         _ => return Err("expected --diagnostic-format text or json".into()),
                     };
                 }
-                Some("--no-color") => (),
+                Some("--host") if action == Action::Serve => {
+                    options.host = Some(value()?.to_string_lossy().into_owned())
+                }
+                Some("--port") if action == Action::Serve => {
+                    options.port = Some(
+                        value()?
+                            .to_str()
+                            .and_then(|s| s.parse().ok())
+                            .filter(|n| *n != 0)
+                            .ok_or("port must be between 1 and 65535")?,
+                    )
+                }
+                Some("--no-color" | "--quiet" | "--no-interactive") => (),
                 Some(flag) if flag.starts_with('-') && flag != "-" => {
                     return Err(format!("unknown option {flag}\n{USAGE}"))
                 }
@@ -103,7 +130,24 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     }
-    if let Some(exit) = scaffold::dispatch(args) {
+    if let [cmd, rest @ ..] = args {
+        if cmd == "repl" {
+            return repl::run(rest).map(|()| ExitCode::SUCCESS);
+        }
+        if cmd == "self" {
+            return self_manage::run(rest);
+        }
+        if cmd == "dev" {
+            return dev::run(rest);
+        }
+        if cmd == "run"
+            && rest.first().is_some_and(|arg| arg == "dev")
+            && !Path::new("dev").exists()
+        {
+            return dev::run(&rest[1..]);
+        }
+    }
+    if let Some(exit) = scaffold::dispatch(args).or_else(|| dependencies::dispatch(args)) {
         return Ok(exit);
     }
     if let Some(result) = source_tools::dispatch(args) {
@@ -111,7 +155,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     }
     let options = Options::parse(args)?;
     let path = match options.source {
-        Some(path) if path.is_dir() => project::entry(&path)?,
+        Some(path) if path.join("kyna.toml").is_file() => project::entry(&path)?,
         Some(path) => path,
         None => project::entry(Path::new("."))?,
     };
@@ -127,6 +171,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     };
     let mut modules = kyna_sdk::modules::ModuleOptions {
         paths: options.module_paths,
+        packages: dependencies::packages(&name)?,
         ..Default::default()
     };
     if let Some(overlay) = options.overlay {
@@ -144,6 +189,8 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
             .read_to_string(&mut text)
             .map_err(|e| e.to_string())?;
         text
+    } else if path.is_dir() {
+        String::new()
     } else if let Some(source) = modules.overlays.get(&kyna_sdk::modules::canonical(&name)) {
         source.clone()
     } else {
@@ -154,6 +201,21 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     match options.action {
         Action::Check => (),
         Action::Build => {
+            if let Some(directory) = options.bundle {
+                if options.gui_project.is_some() || options.output.is_some() {
+                    return Err("choose a single build output".into());
+                }
+                if let Err(bundle::Error(code, message)) =
+                    bundle::build(&name, &program, &directory)
+                {
+                    eprintln!(
+                        "{}",
+                        check::project_error(&name, code, &message, options.json)
+                    );
+                    return Ok(ExitCode::from(2));
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             if let Some(directory) = options.gui_project {
                 if options.output.is_some() {
                     return Err("choose either --gui-project or --output".into());
@@ -176,9 +238,21 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                 .build(&output)
                 .map_err(|e| format!("{}: {e}", name.display()))?;
         }
-        Action::Run => {
+        Action::Run | Action::Serve => {
+            let environment = if stdin {
+                vec![]
+            } else {
+                project::server_options(&path, options.host, options.port)?
+            };
             let status = program
-                .run(&options.arguments)
+                .with_executable(|program| {
+                    let mut command = std::process::Command::new(program);
+                    command.args(&options.arguments).envs(environment);
+                    if options.json {
+                        command.env("KYNA_DIAGNOSTIC_FORMAT", "json");
+                    }
+                    run_child::run(&mut command).map_err(|e| e.to_string())
+                })
                 .map_err(|e| format!("{}: {e}", name.display()))?;
             return Ok(ExitCode::from(
                 status
@@ -197,12 +271,17 @@ fn command_arguments() -> Vec<OsString> {
     let mut i = 0;
     while let Some(arg) = args.get(i).and_then(|s| s.to_str()) {
         match arg {
-            "--no-color" | "--json" | "--diagnostic-format=json" => i += 1,
+            "--no-color"
+            | "--no-interactive"
+            | "--quiet"
+            | "--json"
+            | "--diagnostic-format=json" => i += 1,
             "--module-path" | "--source-overlay" | "--source-name" | "--diagnostic-format" => {
                 i += 2
             }
-            "check" | "build" | "run" | "tokens" | "inspect" | "fmt" | "doctor" | "generate"
-            | "new" | "init"
+            "check" | "build" | "run" | "serve" | "dev" | "tokens" | "inspect" | "fmt" | "self"
+            | "doctor" | "generate" | "ast" | "hir" | "mir" | "new" | "init" | "add" | "remove"
+            | "install"
                 if i > 0 =>
             {
                 args[..=i].rotate_right(1);

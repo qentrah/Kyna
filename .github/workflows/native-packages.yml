@@ -43,11 +43,11 @@ jobs:
           python3 - <<'PYCODE'
           import json,os
           platforms=[
-            {'os':'ubuntu-24.04','target':'linux-x86_64','qt-arch':'linux_gcc_64'},
-            {'os':'ubuntu-24.04-arm','target':'linux-arm64','system-qt':True},
-            {'os':'windows-latest','target':'windows-x86_64','qt-arch':'win64_msvc2019_64'},
-            {'os':'macos-14','target':'darwin-arm64','qt-arch':'clang_64'},
-            {'os':'macos-15-intel','target':'darwin-x86_64','qt-arch':'clang_64'},
+            {'os':'ubuntu-24.04','target':'linux-x86_64'},
+            {'os':'ubuntu-24.04-arm','target':'linux-arm64'},
+            {'os':'windows-latest','target':'windows-x86_64'},
+            {'os':'macos-14','target':'darwin-arm64'},
+            {'os':'macos-15-intel','target':'darwin-x86_64'},
           ]
           target=os.environ['REQUESTED_TARGET']
           selected=platforms if target=='all' else [item for item in platforms if item['target']==target]
@@ -61,123 +61,44 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select-desktop.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    env:
-      QT_QPA_PLATFORM: offscreen
-      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-cache,readwrite
     steps:
       - uses: actions/checkout@v7
-      - name: Install Unix native build tools
+      - run: cargo build --release --locked -p ky
+      - name: Build and run the desktop apps
+        if: runner.os != 'Linux'
+        run: python3 build_tools/packaging/stage_rust.py apps desktop-apps
+      - name: Build and run the desktop apps on X11
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake libtool pkg-config patchelf
-      - name: Install macOS native build tools
-        if: runner.os == 'macOS'
-        run: brew install autoconf autoconf-archive automake libtool
-      - name: Select the Qt-compatible Intel SDK
-        if: matrix.target == 'darwin-x86_64'
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-      - name: Install system Qt on Linux ARM64
-        if: matrix.system-qt
-        run: |
-          sudo apt-get install -y qt6-base-dev qt6-declarative-dev qt6-base-dev-tools qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-window
-          echo "QT_ROOT_DIR=/usr/lib/qt6" >> "$GITHUB_ENV"
-      - uses: jurplel/install-qt-action@v4
-        if: ${{ !matrix.system-qt }}
-        with:
-          version: '6.7.3'
-          arch: ${{ matrix.qt-arch }}
-          install-deps: true
-      - uses: actions/cache/restore@v4
-        id: native-cache
-        with:
-          path: .vcpkg-binary-cache
-          key: native-ports-geometry-ml-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: |
-            native-ports-geometry-ml-v2-${{ runner.os }}-${{ runner.arch }}-
-            native-ports-${{ runner.os }}-${{ runner.arch }}-
-      - uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgJsonGlob: vcpkg.json
-      - name: Configure optional packages
-        id: native-configure
-        shell: bash
-        run: cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DKYNA_WITH_GUI=ON -DKYNA_WITH_GEOMETRY=ON -DKYNA_WITH_ML=ON '-DVCPKG_MANIFEST_FEATURES=geometry;ml' -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-      - run: cmake --build build-native --config Release --parallel 3
-      - name: Verify portable x86 BLAS dispatch
-        if: matrix.target == 'linux-x86_64'
-        env:
-          OPENBLAS_CORETYPE: NEHALEM
-        run: ctest --test-dir build-native -R '^kyna_optional_oracle$' --verbose --output-on-failure
-      - name: Install extension runtime dependencies
-        run: npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
-      - name: Diagnose Windows GUI crashes
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: windows
-          QT_QUICK_BACKEND: software
-          QT_FORCE_STDERR_LOGGING: '1'
-        run: |
-          @'
-          from pathlib import Path
-          source = Path('examples/native/apps/gui_smoke.ky').read_text()
-          statements = []
-          for index, line in enumerate(source.splitlines()):
-              statements.append('writeFile("build-native/gui-phase.txt", "GUI_PHASE '+str(index)+'");')
-              statements.append(line)
-          statements.append('writeFile("build-native/gui-phase.txt", "GUI_PHASE completed");')
-          Path('build-native/gui-diagnostic.ky').write_text('\n'.join(statements))
-          '@ | python
-          build-native/bin/Release/kyna_windows_process_probe.exe build-native/bin/Release/ky.exe --native-library build-native/native/Release/kyna_gui.dll run build-native/gui-diagnostic.ky
-          $probeExit = $LASTEXITCODE
-          if (Test-Path build-native/gui-phase.txt) { Get-Content build-native/gui-phase.txt }
-          exit $probeExit
-      - run: ctest --test-dir build-native -C Release --output-on-failure
-      - name: Relocate and test native application packages
-        run: python3 build_tools/packaging/stage_delivery.py --build build-native --output portable-delivery --native
-      - name: Sign stable macOS native libraries
+        run: xvfb-run -a python3 build_tools/packaging/stage_rust.py apps desktop-apps
+      - name: Sign stable macOS applications
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'macOS'
         env:
           CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-        run: python3 build_tools/packaging/sign_payload.py portable-delivery/gui portable-delivery/geometry portable-delivery/ml
-      - name: Sign stable Windows native libraries
+        run: python3 build_tools/packaging/sign_payload.py desktop-apps
+      - name: Sign stable Windows applications
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'Windows'
         env:
           CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: python3 build_tools/packaging/sign_payload.py portable-delivery/gui portable-delivery/geometry portable-delivery/ml
-      - name: Notarize stable macOS native libraries
+        run: python3 build_tools/packaging/sign_payload.py desktop-apps
+      - name: Notarize stable macOS applications
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'macOS'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        shell: bash
-        run: |
-          test -n "$APPLE_ID" -a -n "$APPLE_TEAM_ID" -a -n "$APPLE_APP_PASSWORD"
-          mkdir notarization
-          cp -R portable-delivery/gui portable-delivery/geometry portable-delivery/ml notarization/
-          python3 build_tools/packaging/notarize_payload.py notarization
-      - name: Archive corresponding Qt sources
-        shell: bash
-        run: mkdir -p release-assets && tar -czf "release-assets/kyna-qt-sources-${{ matrix.target }}.tar.gz" -C build-native qt-source-material
-      - name: Archive verified packages
-        run: python3 build_tools/packaging/archive_delivery.py --delivery portable-delivery --target ${{ matrix.target }} --output release-assets --native-only
+        run: python3 build_tools/packaging/notarize_payload.py desktop-apps
+      - name: Archive desktop applications
+        run: tar -czf kyna-native-apps-${{ matrix.target }}.tar.gz -C desktop-apps .
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: release-assets/kyna-*
+          subject-path: kyna-native-apps-${{ matrix.target }}.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.target }}
-          path: release-assets/**
-      - name: Preserve built dependency cache after packaging failures
-        if: always() && steps.native-configure.outcome == 'success' && steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .vcpkg-binary-cache
-          key: ${{ steps.native-cache.outputs.cache-primary-key }}
+          path: kyna-native-apps-${{ matrix.target }}.tar.gz
   android-arm64:
     if: ${{ !inputs.desktop-target || inputs.desktop-target == 'all' || inputs.desktop-target == 'android-arm64' }}
     runs-on: ubuntu-24.04

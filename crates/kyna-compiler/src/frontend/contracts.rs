@@ -43,10 +43,26 @@ impl<'s> Contracts<'s> {
     pub fn signature(&mut self, params: Vec<Type>, result: Type) -> usize {
         intern(&mut self.signatures, (params, result))
     }
+    pub fn merge(&mut self, mut types: Vec<Type>) -> Type {
+        let Some(first) = types.first().copied() else {
+            return Type::Void;
+        };
+        if types.iter().all(|&ty| ty == first) {
+            return first;
+        }
+        if types.iter().all(|ty| ty.numeric()) {
+            return Type::Num;
+        }
+        if types.contains(&Type::Any) {
+            return Type::Any;
+        }
+        types.dedup();
+        Type::Union(intern(&mut self.unions, types))
+    }
     pub fn list(&mut self, ty: Type) -> Type {
         Type::List(intern(&mut self.elements, ty))
     }
-    fn fits(&self, actual: Type, expected: Type) -> bool {
+    pub(super) fn fits(&self, actual: Type, expected: Type) -> bool {
         if actual == expected || expected == Type::Any || actual == Type::Any {
             return true;
         }
@@ -89,7 +105,7 @@ impl<'s> Parser<'s> {
         Ok(())
     }
 
-    fn nested_type(&mut self, depth: usize) -> Result<Type, Diagnostic> {
+    pub(super) fn nested_type(&mut self, depth: usize) -> Result<Type, Diagnostic> {
         let token = self.peek();
         if depth >= 32 {
             return Err(token.error("type nesting exceeds 32 levels"));
@@ -138,11 +154,16 @@ impl<'s> Parser<'s> {
                     _ if self.classes.id(word).is_some() => {
                         Type::Class(self.classes.id(word).unwrap())
                     }
-                    _ if self.classes.interfaces.contains_key(word) => Type::Object,
+                    _ if self.interfaces.substitutions.contains_key(word) => {
+                        self.interfaces.substitutions[word]
+                    }
+                    _ if self.interfaces.contains(word) => {
+                        Type::Record(self.interface_ref(token, depth)?)
+                    }
                     _ if self.contracts.aliases.contains_key(word) => self.contracts.aliases[word],
                     _ if self.contracts.alias_offsets.contains_key(word) => {
                         if !self.contracts.resolving.insert(word) {
-                            return Err(token.error("cyclic type alias"));
+                            return Err(token.coded("KSEM1501", "cyclic type alias"));
                         }
                         let saved = self.cursor;
                         self.cursor = self.contracts.alias_offsets[word];

@@ -11,7 +11,7 @@ use std::{
 pub(crate) fn dispatch(args: &[OsString]) -> Option<Result<(), String>> {
     let command = args.first()?.to_str()?;
     match command {
-        "inspect" | "tokens" => Some(inspect(command, &args[1..])),
+        "inspect" | "tokens" | "ast" | "hir" | "mir" => Some(inspect(command, &args[1..])),
         "fmt" => Some(format::run(&args[1..])),
         _ => None,
     }
@@ -32,6 +32,7 @@ fn bytes(path: &Path) -> Result<Vec<u8>, String> {
 fn inspect(command: &str, args: &[OsString]) -> Result<(), String> {
     let mut file = None;
     let mut json_output = false;
+    let mut paths = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.to_str() {
@@ -41,6 +42,9 @@ fn inspect(command: &str, args: &[OsString]) -> Result<(), String> {
                 Some("text") => json_output = false,
                 _ => return Err("expected json or text after --format".into()),
             },
+            Some("--module-path") => paths.push(PathBuf::from(
+                iter.next().ok_or("--module-path requires a path")?,
+            )),
             Some("--no-color") => {}
             _ if file.is_none() => file = Some(PathBuf::from(arg)),
             _ => return Err(format!("unexpected argument {}", arg.to_string_lossy())),
@@ -52,6 +56,42 @@ fn inspect(command: &str, args: &[OsString]) -> Result<(), String> {
         return inspect_bytes(&data, json_output);
     }
     let src = std::str::from_utf8(&data).map_err(|e| e.to_string())?;
+    if matches!(command, "ast" | "hir" | "mir") {
+        let options = kyna_sdk::modules::ModuleOptions {
+            paths,
+            packages: crate::dependencies::packages(&path)?,
+            ..Default::default()
+        };
+        let program = kyna_sdk::modules::ModuleProgram::check(&path, src, &options)
+            .map_err(|e| e.to_string())?;
+        if command == "ast" {
+            let declarations = program.declarations();
+            if json_output {
+                let list: Vec<_> = declarations.iter().map(|d|json!({"kind":d.kind,"name":d.name,"exported":d.exported,"range":{"start":{"line":d.line,"column":d.column},"end":{"line":d.end_line,"column":d.end_column}}})).collect();
+                println!("{}", json!({"version":1,"module":path,"declarations":list}));
+            } else {
+                for d in declarations {
+                    print!("({}{}", if d.exported { "export " } else { "" }, d.kind);
+                    if !d.name.is_empty() {
+                        print!(" {}", d.name);
+                    }
+                    println!(" @{}:{})", d.line, d.column);
+                }
+            }
+        } else {
+            let listing = if command == "hir" {
+                program.hir()
+            } else {
+                program.mir()?
+            };
+            if json_output {
+                println!("{}", json!({"version":1,"module":path,(command):listing}));
+            } else {
+                print!("{listing}");
+            }
+        }
+        return Ok(());
+    }
     let tokens = kyna_sdk::tokenize(src);
     if json_output {
         let list: Vec<_> = tokens

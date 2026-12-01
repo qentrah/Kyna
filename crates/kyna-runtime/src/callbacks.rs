@@ -1,3 +1,30 @@
+thread_local! {
+    static CALLBACK_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub fn native_callback(g: &Globals, f: Value, depth: usize, args: Vec<Value>) -> Value {
+    struct Frame;
+    impl Drop for Frame {
+        fn drop(&mut self) {
+            CALLBACK_DEPTH.with(|d| d.set(d.get() - 1));
+        }
+    }
+    if !matches!(f, Value::Closure(_) | Value::Bound(_) | Value::Function(..)) {
+        fail("KVM2010", "value is not callable");
+    }
+    if args.len() != function_arity(&f) {
+        fail("KVM2011", "callback argument count mismatch");
+    }
+    CALLBACK_DEPTH.with(|d| {
+        if d.get() >= 64 {
+            fail("KVM2004", "maximum native callback depth exceeded");
+        }
+        d.set(d.get() + 1);
+    });
+    let _frame = Frame;
+    invoke(g, f, depth, args)
+}
+
 enum Operation {
     Map,
     Filter,
@@ -33,7 +60,7 @@ fn callback_loop(
         if callback_arity > args.len() {
             args.push((i as i64).into());
         }
-        let out = invoke(g, f.clone(), depth + 1, args);
+        let out = native_callback(g, f.clone(), depth + 1, args);
         match op {
             Operation::Map => result.as_ref().unwrap().0.borrow_mut().push(out),
             Operation::Reduce => accum = out,
@@ -80,17 +107,17 @@ pub fn array_reduce(g: &Globals, d: usize, a: Array, f: Value, z: Value) -> Valu
 }
 pub fn apply(g: &Globals, d: usize, f: Value, a: Array) -> Value {
     let args = a.0.borrow().clone();
-    invoke(g, f, d + 1, args)
+    native_callback(g, f, d + 1, args)
 }
 pub fn measure(g: &Globals, d: usize, f: Value) -> Float {
     let start = Instant::now();
-    invoke(g, f, d + 1, vec![]);
+    native_callback(g, f, d + 1, vec![]);
     Float(start.elapsed().as_secs_f64() * 1e3)
 }
 pub fn sort_with(g: &Globals, d: usize, a: Array, f: Value) -> Array {
     let mut v = a.0.borrow().clone();
     v.sort_by(|x, y| {
-        if invoke(g, f.clone(), d + 1, vec![y.clone(), x.clone()]).truthy() {
+        if native_callback(g, f.clone(), d + 1, vec![y.clone(), x.clone()]).truthy() {
             Ordering::Less
         } else {
             Ordering::Equal

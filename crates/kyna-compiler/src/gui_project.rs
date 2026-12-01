@@ -70,7 +70,7 @@ fn android_main(app:kyna_gui::AndroidApp) { kyna_gui::android_entry(app,main); }
     fs::write(project.join("Cargo.lock"), lock)
 }
 
-fn cache_dir() -> Result<PathBuf, String> {
+pub(crate) fn cache_dir() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
         return std::path::absolute(dir).map_err(|e| e.to_string());
     }
@@ -91,10 +91,16 @@ pub(crate) fn build(
     services: bool,
 ) -> Result<(), String> {
     write(project, code, gui, science, services)
-        .map_err(|e| format!("cannot write GUI project: {e}"))?;
+        .map_err(|e| format!("cannot write native project: {e}"))?;
+    // rustc writes directly into this invocation's build directory. A shared
+    // Cargo target caches dependencies but never selects the executable to publish.
+    let name = project
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("invalid build directory")?;
+    let staging = format!("native{name}{}", std::env::consts::EXE_SUFFIX);
     let target = cache_dir()?;
-    // Cargo's own lock ends before promotion. Hold a separate lock until the
-    // resulting executable has been copied into this build's staging area.
+    // Older compilers and raw Cargo commands may also use this cache.
     fs::create_dir_all(&target).map_err(|e| e.to_string())?;
     let lock = fs::OpenOptions::new()
         .create(true)
@@ -108,7 +114,7 @@ pub(crate) fn build(
     let output = Command::new(cargo)
         .current_dir(project)
         .args([
-            "build",
+            "rustc",
             "--locked",
             "--release",
             "--bin",
@@ -118,20 +124,17 @@ pub(crate) fn build(
             "--target-dir",
         ])
         .arg(&target)
+        .arg("--")
+        .arg(format!("--emit=link={staging}"))
         .output()
-        .map_err(|e| format!("cannot start Cargo for GUI build: {e}"))?;
+        .map_err(|e| format!("cannot start Cargo for native build: {e}"))?;
     if !output.status.success() {
         return Err(format!(
-            "GUI build failed: {}",
+            "native Cargo build failed: {}",
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    fs::copy(
-        target
-            .join("release")
-            .join(format!("kyna_app{}", std::env::consts::EXE_SUFFIX)),
-        destination,
-    )
-    .map_err(|e| format!("cannot stage GUI executable: {e}"))?;
+    fs::rename(project.join(staging), destination)
+        .map_err(|e| format!("cannot stage native executable: {e}"))?;
     Ok(())
 }

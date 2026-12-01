@@ -6,7 +6,8 @@ enum WeakNode {
     Array(Weak<RefCell<Vec<Value>>>),
     Capture(Weak<dyn TraceCapture>),
     Closure(Weak<Closure>),
-    Object(Weak<RefCell<BTreeMap<Text, Value>>>),
+    Object(Weak<RefCell<BTreeMap<Text, Value>>>, bool),
+    Bound(Weak<BoundMethod>),
 }
 type NodeId = usize;
 impl WeakNode {
@@ -15,7 +16,8 @@ impl WeakNode {
             Self::Capture(w) => w.as_ptr() as *const () as usize,
             Self::Closure(w) => w.as_ptr() as usize,
             Self::Array(w) => w.as_ptr() as usize,
-            Self::Object(w) => w.as_ptr() as usize,
+            Self::Object(w, _) => w.as_ptr() as usize,
+            Self::Bound(w) => w.as_ptr() as usize,
         }
     }
     fn strong(&self) -> usize {
@@ -23,17 +25,27 @@ impl WeakNode {
             Self::Capture(w) => w.strong_count(),
             Self::Closure(w) => w.strong_count(),
             Self::Array(w) => w.strong_count(),
-            Self::Object(w) => w.strong_count(),
+            Self::Object(w, _) => w.strong_count(),
+            Self::Bound(w) => w.strong_count(),
         }
     }
     fn edges(&self, mut visit: impl FnMut(NodeId)) {
         let mut inspect = |v: &Value| match v {
-            Value::Object(o) | Value::Bound(o, ..) => visit(Rc::as_ptr(&o.0) as usize),
+            Value::Bound(m) => visit(Rc::as_ptr(m) as usize),
+            Value::Object(o) => visit(Rc::as_ptr(&o.0) as usize),
             Value::Closure(c) => visit(Rc::as_ptr(c) as usize),
             Value::Array(a) => visit(Rc::as_ptr(&a.0) as usize),
             _ => {}
         };
         match self {
+            Self::Bound(w) => {
+                if let Some(m) = w.upgrade() {
+                    if let Value::Closure(c) = &m.target {
+                        visit(Rc::as_ptr(c) as usize);
+                    }
+                    visit(Rc::as_ptr(&m.object.0) as usize);
+                }
+            }
             Self::Capture(w) => {
                 if let Some(c) = w.upgrade() {
                     if let Some(v) = c.value() {
@@ -52,7 +64,7 @@ impl WeakNode {
                     a.borrow().iter().for_each(&mut inspect);
                 }
             }
-            Self::Object(w) => {
+            Self::Object(w, _) => {
                 if let Some(o) = w.upgrade() {
                     o.borrow().values().for_each(inspect);
                 }
@@ -66,14 +78,14 @@ impl WeakNode {
                     c.clear();
                 }
             }
-            Self::Closure(_) => {}
+            Self::Closure(_) | Self::Bound(_) => {}
 
             Self::Array(w) => {
                 if let Some(a) = w.upgrade() {
                     a.borrow_mut().clear();
                 }
             }
-            Self::Object(w) => {
+            Self::Object(w, _) => {
                 if let Some(o) = w.upgrade() {
                     o.borrow_mut().clear();
                 }
@@ -84,10 +96,13 @@ impl WeakNode {
 struct Heap {
     nodes: Vec<WeakNode>,
     next: usize,
+    allocated: u64,
+    collections: u64,
 }
-thread_local! {static HEAP:RefCell<Heap>=const{RefCell::new(Heap{nodes:Vec::new(),next:1024})};}
+thread_local! {static HEAP:RefCell<Heap>=const{RefCell::new(Heap{nodes:Vec::new(),next:1024,allocated:0,collections:0})};}
 fn track_node(node: WeakNode) {
     let collect = HEAP.with_borrow_mut(|h| {
+        h.allocated += 1;
         h.nodes.push(node);
         h.nodes.len() >= h.next
     });
@@ -95,8 +110,23 @@ fn track_node(node: WeakNode) {
         collect_garbage();
     }
 }
+pub fn gc_stats() -> Text {
+    HEAP.with_borrow(|h| {
+        let (mut objects,mut arrays,mut captures,mut closures,mut bound,mut errors)=(0u64,0u64,0u64,0u64,0u64,0u64);
+        for n in h.nodes.iter().filter(|n| n.strong() != 0) {
+            let count = match n {
+                WeakNode::Array(_) => &mut arrays, WeakNode::Object(_,false) => &mut objects, WeakNode::Object(_,true) => &mut errors, WeakNode::Capture(_) => &mut captures, WeakNode::Closure(_) => &mut closures, WeakNode::Bound(_) => &mut bound,
+            };
+            *count += 1;
+        }
+        let live=objects+arrays+captures+closures+bound+errors;
+        let reclaimed=h.allocated-live;
+        format!("heap: live={live} allocated={} reclaimed={reclaimed} collections={} objects={objects} arrays={arrays} captures={captures} closures={closures} bound-methods={bound} errors={errors}",h.allocated,h.collections).into()
+    })
+}
 pub fn collect_garbage() -> Null {
     HEAP.with_borrow_mut(|h| {
+        h.collections += 1;
         h.nodes.retain(|n| n.strong() > 0);
         let mut inbound = HashMap::<NodeId, usize>::new();
         for n in &h.nodes {
@@ -130,6 +160,33 @@ pub fn collect_garbage() -> Null {
 #[cfg(test)]
 mod heap_tests {
     use super::*;
+    #[test]
+    fn collects_cycles_through_captured_closures_and_bound_methods() {
+        let list = array(Vec::new());
+        let slot = capture(list.clone());
+        let c = closure(0, vec![slot.id()], move |_, _, _, _| slot.get().into());
+        let witness = Rc::downgrade(&list.0);
+        push(list.clone(), c);
+        drop(list);
+        collect_garbage();
+        assert!(witness.upgrade().is_none());
+
+        let object = instance(
+            "C",
+            vec![("field".into(), Null.into())],
+            vec![("method", Value::Function(3, 1, |_, _, _| Null.into()))],
+        );
+        let bound = member(object.clone().into(), "method");
+        assert!(bound == bound.clone());
+        let w = Rc::downgrade(&object.0);
+        set_member(object.clone().into(), "field", bound);
+        drop(object);
+        collect_garbage();
+        assert!(w.upgrade().is_none());
+        let report = gc_stats();
+        assert!(report.contains("live=0 "));
+        assert!(report.contains("bound-methods=0 "));
+    }
     #[test]
     fn collects_cycles_and_preserves_external_roots() {
         let a = array(vec![]);

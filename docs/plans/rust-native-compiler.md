@@ -24,9 +24,9 @@ Starting at milestone 2, record parsing, checking, lowering, object emission, li
 
 Establish native build budgets from the first native prototype because the current project builder stages an interpreter and source. Use the pinned C++ implementation for language behavior and comparative execution measurements. Set regression thresholds from measured runner variation before using them as release gates.
 
-## Running the first prototype
+## Running the migration branch
 
-The Cargo workspace provides a host-native compiler for programs with integer function signatures. It supports recursion, scoped bindings, conditional returns, comparisons, short-circuit boolean operators, checked integer addition, subtraction and multiplication, and floating-point division. Multi-argument printing accepts text labels and computed values. The prototype intrinsic `argInt(0)` reads the first application argument as a signed 64-bit integer. The C++ reference CLI uses its existing command set and build directory.
+Build the CLI with Cargo. The compiler checks Kyna and emits Rust for the host toolchain. Core programs use rustc directly. Applications that use GUI, science, or services compile a generated Cargo project against locked dependencies. The Rust SDK exposes the same compiler, including module resolution. Desktop windows and Android activities use egui/eframe. The GUI, geometry, and regression APIs are built into the compiler and no longer require a separate native-library installer on the Rust path.
 
 ```sh
 cargo build --release --locked -p ky
@@ -35,7 +35,7 @@ target/release/ky build examples/language/recursive_functions.kyna -o ./recursiv
 ./recursive-functions
 ```
 
-The executable prints `factorial(6) 720` and `fibonacci(10) 55`. The prototype emits Rust source from checked expressions and statements and invokes the local `rustc` and host linker. Unsupported syntax produces a compile diagnostic. Backend selection, a general typed MIR, complete language support, and SDK distribution remain open.
+The executable prints `factorial(6) 720` and `fibonacci(10) 55`. Additional examples exercise closures, classes, interfaces, exceptions, and module imports. Compatibility work continues on static diagnostics, project tooling, and editor integration. The C++ source tree remains available while its fixtures are run against the new compiler.
 
 Run `cargo test --workspace --locked` for Rust tests. With the C++ release CLI built, run `python3 tests/rust_native/verify_parity.py build-release/bin/ky target/release/ky` to compare successful programs and runtime failures against the C++ CLI. Successful runs must match stdout, stderr, and exit status. Failure cases compare exit status, stdout, and diagnostic code. Source excerpts and runtime stack traces remain a gap.
 

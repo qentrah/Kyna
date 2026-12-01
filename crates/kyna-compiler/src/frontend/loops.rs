@@ -28,10 +28,20 @@ impl<'s> Parser<'s> {
         if !while_loop {
             self.expect("loop")?;
         }
-        self.expect("(")?;
         let id = self.next_loop;
         self.next_loop += 1;
         self.loops.push((label, id, true));
+        if !while_loop && self.peek().text == "{" {
+            let body = self.block(scope, in_function, depth + 1)?;
+            self.loops.pop();
+            return Ok(Stmt::Loop {
+                id,
+                condition: None,
+                step: None,
+                body,
+            });
+        }
+        self.expect("(")?;
         scope.enter();
         let mut init = Vec::new();
         if !while_loop && !self.take(";") {
@@ -50,7 +60,8 @@ impl<'s> Parser<'s> {
             let token = self.peek();
             Some(
                 self.statement_expression(scope)?
-                    .require(Type::Bool, token)?,
+                    .require(Type::Bool, token)
+                    .map_err(|e| e.with_code("KSEM1304"))?,
             )
         };
         let step = if while_loop {

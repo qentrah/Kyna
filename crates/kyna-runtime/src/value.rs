@@ -17,8 +17,8 @@ pub struct Array(Rc<RefCell<Vec<Value>>>);
 #[derive(Clone, Default)]
 pub struct Object(Rc<RefCell<BTreeMap<Text, Value>>>, Option<Rc<Class>>);
 struct Class {
-    name: &'static str,
-    methods: BTreeMap<&'static str, Value>,
+    name: Text,
+    methods: BTreeMap<Text, Value>,
 }
 pub struct Closure {
     arity: usize,
@@ -39,6 +39,16 @@ pub fn closure<F: Fn(&Value, &Globals, usize, Vec<Value>) -> Value + 'static>(
     Value::Closure(c)
 }
 type ClosureFn = dyn Fn(&Value, &Globals, usize, Vec<Value>) -> Value;
+pub struct BoundMethod {
+    object: Object,
+    target: Value,
+}
+fn bind_method(object: Object, target: Value) -> Value {
+    let method = Rc::new(BoundMethod { object, target });
+    track_node(WeakNode::Bound(Rc::downgrade(&method)));
+    Value::Bound(method)
+}
+
 pub type Callable = fn(&Globals, usize, Vec<Value>) -> Value;
 
 #[derive(Clone)]
@@ -53,7 +63,7 @@ pub enum Value {
     Object(Object),
     Closure(Rc<Closure>),
     Function(usize, usize, Callable),
-    Bound(Object, usize, usize, Callable),
+    Bound(Rc<BoundMethod>),
 }
 
 pub fn array(values: Vec<Value>) -> Array {
@@ -62,22 +72,23 @@ pub fn array(values: Vec<Value>) -> Array {
     Array(data)
 }
 pub fn object(values: Vec<(Text, Value)>) -> Object {
+    make_object(values, None)
+}
+fn make_object(values: Vec<(Text, Value)>, class: Option<Rc<Class>>) -> Object {
     let data = Rc::new(RefCell::new(values.into_iter().collect()));
-    track_node(WeakNode::Object(Rc::downgrade(&data)));
-    Object(data, None)
+    let error = class.as_ref().is_some_and(|c| c.name.as_ref() == "Error");
+    track_node(WeakNode::Object(Rc::downgrade(&data), error));
+    Object(data, class)
 }
 
-pub fn instance(
-    name: &'static str,
-    fields: Vec<(Text, Value)>,
-    methods: Vec<(&'static str, Value)>,
-) -> Object {
-    let mut o = object(fields);
-    o.1 = Some(Rc::new(Class {
-        name,
-        methods: methods.into_iter().collect(),
-    }));
-    o
+pub fn instance(name: &str, fields: Vec<(Text, Value)>, methods: Vec<(&str, Value)>) -> Object {
+    make_object(
+        fields,
+        Some(Rc::new(Class {
+            name: name.into(),
+            methods: methods.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+        })),
+    )
 }
 
 impl PartialEq for Array {
@@ -104,6 +115,7 @@ impl PartialEq for Value {
             (Self::Array(a), Self::Array(b)) => a == b,
             (Self::Object(a), Self::Object(b)) => a == b,
             (Self::Closure(a), Self::Closure(b)) => Rc::ptr_eq(a, b),
+            (Self::Bound(a), Self::Bound(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a, ..), Self::Function(b, ..)) => a == b,
             _ => false,
         }
@@ -111,7 +123,7 @@ impl PartialEq for Value {
 }
 
 impl Value {
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Null(_) => "null",
             Self::Int(_) => "int",
@@ -120,7 +132,7 @@ impl Value {
             Self::Bool(_) => "bool",
             Self::Text(_) => "str",
             Self::Array(_) => "array",
-            Self::Object(o) => o.1.as_ref().map_or("object", |c| c.name),
+            Self::Object(o) => o.1.as_ref().map_or("object", |c| c.name.as_ref()),
             Self::Closure(..) | Self::Function(..) | Self::Bound(..) => "func",
         }
     }
@@ -140,7 +152,13 @@ impl Value {
             Self::Array(v) => v.display_with(f, seen),
             Self::Object(v) => Display::fmt(v, f),
             Self::Closure(..) => f.write_str("<closure>"),
-            Self::Bound(_, id, ..) => write!(f, "<bound method @{id}>"),
+            Self::Bound(m) => {
+                if let Value::Function(id, ..) = m.target {
+                    write!(f, "<bound method @{id}>")
+                } else {
+                    f.write_str("<bound method>")
+                }
+            }
             Self::Function(id, ..) => write!(f, "<func @{id}>"),
         }
     }
@@ -179,7 +197,11 @@ impl Display for Array {
 }
 impl Display for Object {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "<{}>", self.1.as_ref().map_or("object", |c| c.name))
+        write!(
+            f,
+            "<{}>",
+            self.1.as_ref().map_or("object", |c| c.name.as_ref())
+        )
     }
 }
 
@@ -228,10 +250,10 @@ pub fn invoke(globals: &Globals, f: Value, depth: usize, args: Vec<Value>) -> Va
     match f {
         Value::Closure(ref c) => (c.call)(&f, globals, depth, args),
         Value::Function(_, _, call) => call(globals, depth, args),
-        Value::Bound(o, _, _, call) => {
+        Value::Bound(m) => {
             let mut args = args;
-            args.insert(0, Value::Object(o));
-            call(globals, depth, args)
+            args.insert(0, Value::Object(m.object.clone()));
+            invoke(globals, m.target.clone(), depth, args)
         }
         _ => fail(
             "KVM2007",
@@ -243,7 +265,7 @@ pub fn function_arity(f: &Value) -> usize {
     match f {
         Value::Closure(c) => c.arity,
         Value::Function(_, arity, _) => *arity,
-        Value::Bound(_, _, arity, _) => arity.saturating_sub(1),
+        Value::Bound(m) => function_arity(&m.target).saturating_sub(1),
         _ => fail("KCOL1001", "expected a function"),
     }
 }
@@ -266,7 +288,7 @@ pub fn user_error(v: Value) -> Null {
     fail_with("KRT2300", &v.to_string(), v)
 }
 
-fn as_float(x: &Value) -> Float {
+pub fn as_float(x: &Value) -> Float {
     match x {
         Value::Int(x) => Float(*x as f64),
         Value::Float(x) => *x,

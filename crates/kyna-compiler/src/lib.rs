@@ -1,10 +1,12 @@
 //! Checks a Kyna source unit and builds standalone executables for the local host.
 mod backend;
+mod evaluator;
 mod frontend;
+pub use evaluator::Session;
 mod gui_project;
 pub mod source;
 
-pub use frontend::Diagnostic;
+pub use frontend::{Declaration, Diagnostic, SourceLocation};
 use std::path::Path;
 
 pub fn check(source: &str) -> Result<(), String> {
@@ -23,6 +25,44 @@ pub fn compile(source: &str) -> Result<CheckedProgram, Diagnostic> {
 }
 
 impl CheckedProgram {
+    pub fn map_source_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
+        for site in &mut self.0.sites {
+            map(site);
+        }
+    }
+
+    /// Keep executable top-level statements from the modules loaded at runtime.
+    pub fn retain_initializers(&mut self, include: impl Fn(usize) -> bool) {
+        let mut offsets = self.0.body_offsets.iter();
+        self.0.body.retain(|_| include(*offsets.next().unwrap()));
+        self.0.body_offsets.retain(|&at| include(at));
+    }
+
+    pub fn declarations(&self) -> &[Declaration] {
+        &self.0.declarations
+    }
+
+    /// Render resolved functions and the typed operations that drive native emission.
+    pub fn hir(&self) -> String {
+        let mut listing = String::new();
+        use std::fmt::Write;
+        for (id, f) in self.0.functions.iter().enumerate() {
+            writeln!(
+                listing,
+                "function @{id} {:?} -> {:?} {:#?}",
+                f.params, f.result, f.body
+            )
+            .unwrap();
+        }
+        writeln!(listing, "module {:#?}", self.0.body).unwrap();
+        listing
+    }
+
+    /// Ask the installed Rust compiler for the middle representation of this program.
+    pub fn mir(&self) -> Result<String, String> {
+        backend::mir(&self.0)
+    }
+
     pub fn export_gui_project(&self, directory: &Path) -> Result<(), String> {
         backend::export_gui(&self.0, directory)
     }

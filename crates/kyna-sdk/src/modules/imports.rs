@@ -9,6 +9,7 @@ pub(super) enum Imported<'a> {
 pub(super) struct Import<'a> {
     pub start: usize,
     pub end: usize,
+    pub types_only: bool,
     pub path: &'a str,
     pub names: Imported<'a>,
 }
@@ -56,6 +57,7 @@ pub(super) fn parse<'s>(tokens: &[SourceToken<'s>], start: usize) -> Result<Impo
         tokens,
         i: start + 1,
     };
+    let types_only = c.take("type");
     let (names, path) = if c.peek().kind == "string" {
         let path = c.path()?;
         c.expect("as")?;
@@ -64,20 +66,32 @@ pub(super) fn parse<'s>(tokens: &[SourceToken<'s>], start: usize) -> Result<Impo
         let names = if c.take("*") {
             c.expect("as")?;
             Imported::Namespace(c.name()?)
-        } else if c.take("{") {
+        } else {
             let mut pairs = vec![];
-            while !c.take("}") {
-                let original = c.name()?;
-                let local = if c.take("as") { c.name()? } else { original };
-                pairs.push((original, local));
-                if !c.take(",") {
-                    c.expect("}")?;
-                    break;
+            let named = if c.peek().kind == "identifier" {
+                pairs.push(("default", c.name()?));
+                if c.take(",") {
+                    c.expect("{")?;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                c.expect("{")?;
+                true
+            };
+            if named {
+                while !c.take("}") {
+                    let original = c.name()?;
+                    let local = if c.take("as") { c.name()? } else { original };
+                    pairs.push((original, local));
+                    if !c.take(",") {
+                        c.expect("}")?;
+                        break;
+                    }
                 }
             }
             Imported::Named(pairs)
-        } else {
-            return Err("expected a named or namespace import".into());
         };
         c.expect("from")?;
         (names, c.path()?)
@@ -85,6 +99,7 @@ pub(super) fn parse<'s>(tokens: &[SourceToken<'s>], start: usize) -> Result<Impo
     c.expect(";")?;
     Ok(Import {
         start,
+        types_only,
         end: c.i,
         names,
         path,
