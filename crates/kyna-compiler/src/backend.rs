@@ -1,6 +1,7 @@
 //! Emits Rust from checked Kyna operations.
 use crate::frontend::{BinaryOp, Comparison, Expr, Function, PrivateBinding, Program, Stmt, Type};
 use std::fmt::Write;
+mod local_arrays;
 mod native;
 pub(crate) use native::{build, export_gui, mir};
 
@@ -10,6 +11,7 @@ struct Source {
     gui: bool,
     science: bool,
     services: bool,
+    observes_heap: bool,
     private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,
     frame: Frame,
 }
@@ -17,6 +19,7 @@ struct Source {
 struct Frame {
     cells: std::collections::BTreeSet<usize>,
     loops: Vec<usize>,
+    local_arrays: std::collections::BTreeSet<usize>,
     guarded: bool,
     result: Option<Type>,
 }
@@ -99,6 +102,14 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
                 }
             }
             if let Expr::Index(array, key, true) = e.as_ref() {
+                if *ty == Type::Int {
+                    if let Some(slot) = local_array_slot(out, array) {
+                        out.push_str("{let key=");
+                        emit_expr(out, key);
+                        write!(out, ";rt::local_int_read(&v{slot},key)}}").unwrap();
+                        return;
+                    }
+                }
                 let scalar_reader = match ty {
                     Type::Int => Some("array_index_int"),
                     Type::Float => Some("array_index_float"),
@@ -182,6 +193,14 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str(" })");
         }
         Expr::Builtin(builtin, args) => {
+            if let ("push", [array, Expr::BoxValue(value)]) = (builtin.runtime, args.as_slice()) {
+                if let Some(slot) = local_array_slot(out, array) {
+                    out.push_str("{let item=");
+                    emit_expr(out, value);
+                    write!(out, ";v{slot}.push(item);rt::Null}}").unwrap();
+                    return;
+                }
+            }
             out.gui |= builtin.gui();
             out.services |= builtin.runtime.starts_with("service_");
             out.science |=
@@ -253,6 +272,13 @@ fn scalar_without_mutation(expr: &Expr) -> bool {
             scalar_without_mutation(a) && scalar_without_mutation(b)
         }
         _ => false,
+    }
+}
+
+fn local_array_slot(out: &Source, expr: &Expr) -> Option<usize> {
+    match expr {
+        Expr::Local(slot) if out.frame.local_arrays.contains(slot) => Some(*slot),
+        _ => None,
     }
 }
 
@@ -343,6 +369,11 @@ fn emit_function_body(out: &mut Source, f: &Function) {
     writeln!(out, "let _frame=TRACE.then(|| rt::frame({:?}));", f.name).unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
+        local_arrays: if out.observes_heap {
+            Default::default()
+        } else {
+            local_arrays::analyze(&f.body, &f.cells)
+        },
         result: Some(f.result),
         ..Frame::default()
     };
@@ -426,6 +457,14 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 emit_try(out, body, catch, finally);
                 continue;
             }
+            Stmt::LetEmptyIntArray(slot) if out.frame.local_arrays.contains(slot) => {
+                writeln!(out, "let mut v{slot}: Vec<i64> = Vec::new();").unwrap();
+                continue;
+            }
+            Stmt::LetEmptyIntArray(slot) => {
+                emit_statements(out, &[Stmt::Let(*slot, Expr::Array(Vec::new()))]);
+                continue;
+            }
             Stmt::Let(i, e) if out.frame.cells.contains(i) => {
                 write!(out, "let v{i}=rt::capture(").unwrap();
                 emit_expr(out, e);
@@ -473,6 +512,14 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 continue;
             }
             Stmt::SetIndex(x, k, Expr::BoxValue(v), true, Some(Type::Int)) => {
+                if let Some(slot) = local_array_slot(out, x) {
+                    out.push_str("{let key=");
+                    emit_expr(out, k);
+                    out.push_str(";let item=");
+                    emit_expr(out, v);
+                    writeln!(out, ";rt::local_int_write(&mut v{slot},key,item);}}").unwrap();
+                    continue;
+                }
                 emit_array_index(
                     out,
                     "array_index_write_int",
@@ -619,7 +666,10 @@ fn rust_type(ty: &Type) -> &'static str {
 }
 
 fn emit(program: &Program) -> Source {
-    let mut out = Source::default();
+    let mut out = Source {
+        observes_heap: local_arrays::observes_heap(program),
+        ..Source::default()
+    };
     // Separate constants let the linker drop the locations of unused functions.
     for (id, site) in program.sites.iter().enumerate() {
         writeln!(
@@ -672,6 +722,11 @@ fn emit(program: &Program) -> Source {
     out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
     out.frame = Frame {
         cells: program.cells.clone(),
+        local_arrays: if out.observes_heap {
+            Default::default()
+        } else {
+            local_arrays::analyze(&program.body, &program.cells)
+        },
         ..Frame::default()
     };
     for stmt in &program.body {

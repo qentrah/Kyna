@@ -18,6 +18,29 @@ fn checked_array_slot(i: i64, len: usize) -> usize {
 fn array_index_out_of_bounds(i: i64, len: usize) -> ! {
     fail("KRT2104", &format!("array index {i} is out of bounds for length {len}"))
 }
+// Negative and out-of-range indexes map beyond any valid slice on every target.
+#[inline]
+fn local_array_offset(key: i64) -> usize {
+    usize::try_from(key as u64).unwrap_or(usize::MAX)
+}
+
+#[inline]
+pub fn local_int_read(array: &[i64], key: i64) -> i64 {
+    match array.get(local_array_offset(key)) {
+        Some(&value) => value,
+        None => array_index_out_of_bounds(key, array.len()),
+    }
+}
+
+#[inline]
+pub fn local_int_write(array: &mut [i64], key: i64, new: i64) {
+    let len = array.len();
+    match array.get_mut(local_array_offset(key)) {
+        Some(value) => *value = new,
+        None => array_index_out_of_bounds(key, len),
+    }
+}
+
 #[inline]
 pub fn array_index_value(array: &Array, key: i64) -> Value {
     let values = array.0.borrow();

@@ -1,0 +1,250 @@
+//! Select integer arrays whose handles are never observed outside supported operations.
+use crate::frontend::{Expr, Program, Stmt, Type};
+use std::collections::BTreeSet;
+
+pub(super) fn analyze(body: &[Stmt], captures: &BTreeSet<usize>) -> BTreeSet<usize> {
+    let mut usage = Usage::default();
+    usage.statements(body);
+    usage
+        .candidates
+        .retain(|slot| !captures.contains(slot) && !usage.escapes.contains(slot));
+    usage.candidates
+}
+
+// Heap counters expose even otherwise-private array allocations. Disable this
+// optimization throughout a program if any function can expose the counters.
+pub(super) fn observes_heap(program: &Program) -> bool {
+    let mut usage = Usage::default();
+    usage.statements(&program.body);
+    for function in &program.functions {
+        usage.statements(&function.body);
+    }
+    usage.observes_heap
+}
+
+#[derive(Default)]
+struct Usage {
+    candidates: BTreeSet<usize>,
+    escapes: BTreeSet<usize>,
+    observes_heap: bool,
+}
+
+impl Usage {
+    fn statements(&mut self, statements: &[Stmt]) {
+        for statement in statements {
+            self.statement(statement);
+        }
+    }
+
+    fn statement(&mut self, statement: &Stmt) {
+        match statement {
+            Stmt::LetEmptyIntArray(slot) => {
+                self.candidates.insert(*slot);
+            }
+            Stmt::Assign(slot, value) => {
+                self.escapes.insert(*slot);
+                self.expression(value);
+            }
+            Stmt::SetIndex(Expr::Local(_), index, Expr::BoxValue(value), true, Some(Type::Int)) => {
+                self.expression(index);
+                self.expression(value);
+            }
+            Stmt::SetIndex(container, index, value, _, _) => {
+                self.expression(container);
+                self.expression(index);
+                self.expression(value);
+            }
+            Stmt::SetMember(container, _, value) => {
+                self.expression(container);
+                self.expression(value);
+            }
+            Stmt::Loop {
+                condition,
+                step,
+                body,
+                ..
+            } => {
+                if let Some(condition) = condition {
+                    self.expression(condition);
+                }
+                if let Some(step) = step {
+                    self.statement(step);
+                }
+                self.statements(body);
+            }
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+            } => {
+                self.statements(body);
+                if let Some((_, catch)) = catch {
+                    self.statements(catch);
+                }
+                self.statements(finally);
+            }
+            Stmt::If(condition, yes, no) => {
+                self.expression(condition);
+                self.statements(yes);
+                self.statements(no);
+            }
+            Stmt::Block(body) => self.statements(body),
+            Stmt::Let(_, value)
+            | Stmt::DefineGlobal(_, value)
+            | Stmt::AssignGlobal(_, value)
+            | Stmt::Eval(value)
+            | Stmt::Return(value)
+            | Stmt::Throw(value) => self.expression(value),
+            Stmt::Print(args) => self.expressions(args),
+            Stmt::Site(_) | Stmt::ReturnVoid | Stmt::Break(_) | Stmt::Continue(_) => {}
+        }
+    }
+
+    fn expressions(&mut self, args: &[Expr]) {
+        for arg in args {
+            self.expression(arg);
+        }
+    }
+
+    fn expression(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Local(slot) => {
+                self.escapes.insert(*slot);
+            }
+            Expr::UnboxValue(Type::Int, inner) => {
+                if let Expr::Index(array, index, true) = inner.as_ref() {
+                    if matches!(array.as_ref(), Expr::Local(_)) {
+                        self.expression(index);
+                        return;
+                    }
+                }
+                self.expression(inner);
+            }
+            Expr::Builtin(builtin, args) => {
+                self.observes_heap |= builtin.runtime == "gc_stats";
+                if let ("push", [Expr::Local(_), Expr::BoxValue(value)]) =
+                    (builtin.runtime, args.as_slice())
+                {
+                    // A candidate is a checked array<int> and push checks its
+                    // argument against that element type before boxing it.
+                    self.expression(value);
+                } else {
+                    self.expressions(args);
+                }
+            }
+            Expr::Closure(function, captures) => {
+                self.escapes
+                    .extend(captures.iter().map(|&(outer, _)| outer));
+                if !self.observes_heap {
+                    let mut nested = Usage::default();
+                    nested.statements(&function.body);
+                    self.observes_heap = nested.observes_heap;
+                }
+            }
+            Expr::Invoke(function, args) => {
+                self.expression(function);
+                self.expressions(args);
+            }
+            Expr::Call(_, args) | Expr::Array(args) => self.expressions(args),
+            Expr::Object(fields) | Expr::Instance(_, fields, _) => {
+                for (_, value) in fields {
+                    self.expression(value);
+                }
+            }
+            Expr::Block(statements, value) => {
+                self.statements(statements);
+                self.expression(value);
+            }
+            Expr::If(condition, yes, no) => {
+                self.expression(condition);
+                self.expression(yes);
+                self.expression(no);
+            }
+            Expr::Index(a, b, _)
+            | Expr::DynamicBinary(_, a, b)
+            | Expr::Compare(_, a, b)
+            | Expr::FloatAdd(a, b)
+            | Expr::FloatSub(a, b)
+            | Expr::FloatMul(a, b)
+            | Expr::Rem(a, b)
+            | Expr::Concat(a, b)
+            | Expr::And(a, b)
+            | Expr::Or(a, b)
+            | Expr::Div(a, b)
+            | Expr::Add(a, b)
+            | Expr::Sub(a, b)
+            | Expr::Mul(a, b) => {
+                self.expression(a);
+                self.expression(b);
+            }
+            Expr::At(_, inner)
+            | Expr::Member(inner, _)
+            | Expr::BoxValue(inner)
+            | Expr::UnboxValue(_, inner)
+            | Expr::Not(inner)
+            | Expr::ToFloat(inner)
+            | Expr::ArgInt(inner) => self.expression(inner),
+            Expr::Function(_)
+            | Expr::SelfClosure
+            | Expr::Global(_)
+            | Expr::Null
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Bool(_)
+            | Expr::Char(_)
+            | Expr::Text(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn specializes_only_arrays_with_supported_local_uses() {
+        let program = crate::frontend::parse(
+            r#"fn run(): int {
+                var isolated: array<int> = [];
+                push(isolated, 2);
+                isolated[0] = 3;
+                var aliased: array<int> = [];
+                var alias = aliased;
+                var captured: array<int> = [];
+                fn get(): int { return captured[0]; }
+                var reassigned: array<int> = [];
+                reassigned = [4];
+                return isolated[0];
+            }"#,
+        )
+        .unwrap();
+        let function = &program.functions[0];
+        let isolated = function
+            .body
+            .iter()
+            .find_map(|statement| match statement {
+                Stmt::LetEmptyIntArray(slot) => Some(*slot),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(analyze(&function.body, &function.cells), [isolated].into());
+    }
+
+    #[test]
+    fn heap_statistics_in_nested_functions_preserve_array_allocations() {
+        let program = crate::frontend::parse(
+            r#"fn run(): void {
+                var values: array<int> = [];
+                push(values, 1);
+                fn stats(): void { print(gcStats()); }
+                stats();
+            }
+            run();"#,
+        )
+        .unwrap();
+        assert!(observes_heap(&program));
+        assert!(!super::super::emit(&program)
+            .code
+            .contains("Vec<i64> = Vec::new()"));
+    }
+}

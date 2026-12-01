@@ -583,7 +583,14 @@ impl<'s> Parser<'s> {
             }
             Ok(Stmt::DefineGlobal(id, Value::new(expr, ty).boxed()))
         } else {
-            Ok(Stmt::Let(scope.bind(name, ty, mutable)?, expr))
+            let slot = scope.bind(name, ty, mutable)?;
+            if matches!(ty, Type::List(id) if self.contracts.elements[id] == Type::Int)
+                && matches!(&expr, super::Expr::Array(entries) if entries.is_empty())
+            {
+                Ok(Stmt::LetEmptyIntArray(slot))
+            } else {
+                Ok(Stmt::Let(slot, expr))
+            }
         }
     }
 

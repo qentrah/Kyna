@@ -236,3 +236,60 @@ fn concurrent_builds_share_a_precompiled_runtime() {
     assert_eq!(keys.len(), 1);
     assert!(keys[0].join("libkyna_precompiled_runtime.rlib").is_file());
 }
+
+#[test]
+fn local_int_arrays_keep_write_order_and_bounds_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("local-arrays.ky");
+    let exe = dir
+        .path()
+        .join(format!("local-arrays{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        r#"fn show(value: int): int { print(value); return value; }
+fn exercise(index: int): int {
+    var values: array<int> = [];
+    push(values, 7);
+    values[show(index)] = show(23);
+    return values[index];
+}
+print(exercise(argInt(0)));"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let success = Command::new(&exe).arg("0").output().unwrap();
+    assert!(success.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&success.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["0", "23", "23"]
+    );
+
+    let failure = Command::new(&exe)
+        .env("KYNA_DIAGNOSTIC_FORMAT", "json")
+        .arg("-1")
+        .output()
+        .unwrap();
+    assert_eq!(failure.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&failure.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["-1", "23"]
+    );
+    let report: serde_json::Value = serde_json::from_slice(&failure.stderr).unwrap();
+    assert_eq!(report["diagnostics"][0]["code"], "KRT2104");
+    assert_eq!(report["diagnostics"][0]["range"]["start"]["line"], 5);
+}

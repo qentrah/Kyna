@@ -157,6 +157,9 @@ impl<'g> Frame<'g> {
     }
     fn statement(&mut self, s: &Stmt) -> Eval<()> {
         match s {
+            Stmt::LetEmptyIntArray(i) => {
+                self.statement(&Stmt::Let(*i, Expr::Array(Vec::new())))?;
+            }
             Stmt::Let(i, e) => {
                 let v = self.expr(e)?;
                 self.locals.insert(*i, rt::capture(v));
