@@ -172,14 +172,20 @@ print("after-error", changing);
                                 "--path", "/", cwd=backend)
         require(duplicate_home.returncode == 2 and "already registered" in duplicate_home.stderr,
                 "route generator accepted a duplicate method/path registration")
+        index_file = backend / "src/routes/index.kyna"
+        # Exercise both checkout conventions on every host.
+        index_file.write_bytes(initial_routes.replace("\n", "\r\n").encode("utf-8"))
         generated = invoke(cli, "generate", "route", "users", "--method", "post",
                            "--path", "/api/users", cwd=backend)
         require(generated.returncode == 0, generated.stderr)
         require((backend / "src/routes/users.kyna").is_file(), "route generator omitted route module")
-        route_index = (backend / "src/routes/index.kyna").read_text(encoding="utf-8")
+        require(b"\n" not in index_file.read_bytes().replace(b"\r\n", b""),
+                "route generator introduced mixed line endings into a CRLF registry")
+        route_index = index_file.read_text(encoding="utf-8")
         require('import "./users.kyna" as usersRoute;' in route_index and
                 'app.post("/api/users", usersRoute.index);' in route_index,
                 "route generator did not wire the route registry")
+        index_file.write_bytes(route_index.encode("utf-8"))
         generated_detail = invoke(cli, "generate", "route", "user-detail", "--method", "get",
                                   "--path", "/teams/:team/users/:user", cwd=backend)
         require(generated_detail.returncode == 0, generated_detail.stderr)

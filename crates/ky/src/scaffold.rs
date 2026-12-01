@@ -373,22 +373,28 @@ fn route(mut args: Vec<String>, quiet: bool) -> Result<()> {
     if text.contains(&format!(" as {alias};")) {
         return Err(format!("alias {alias} is already registered"));
     }
-    let imports = "# ky:imports\n";
-    let marker = "    # ky:routes\n";
-    if !text.contains(imports) || !text.contains(marker) {
+    let mut import = Some(format!("import \"./{name}.kyna\" as {alias};"));
+    let mut route = Some(format!("    app.{method}(\"{url}\", {alias}.index);"));
+    let mut updated = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        updated.push_str(line);
+        let insertion = match line.trim_end_matches(['\r', '\n']) {
+            "# ky:imports" => import.take(),
+            "    # ky:routes" => route.take(),
+            _ => None,
+        };
+        if let Some(insertion) = insertion {
+            let newline = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+            if !line.ends_with('\n') {
+                updated.push_str(newline);
+            }
+            updated.push_str(&insertion);
+            updated.push_str(newline);
+        }
+    }
+    if import.is_some() || route.is_some() {
         return Err("routes/index.kyna is missing its generation markers".into());
     }
-    let updated = text
-        .replacen(
-            imports,
-            &format!("{imports}import \"./{name}.kyna\" as {alias};\n"),
-            1,
-        )
-        .replacen(
-            marker,
-            &format!("{marker}    app.{method}(\"{url}\", {alias}.index);\n"),
-            1,
-        );
     let path = routes.join(format!("{name}.kyna"));
     let mut file = fs::File::create_new(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let source=format!("# ky:route method={method} path=\"{url}\" handler=index\nexport func index(request: any): any {{\n    return http.json({{\n        route: \"{name}\",\n        method: request.method,\n        path: request.path,\n        params: request.params,\n        query: request.query\n    }});\n}}\n");
