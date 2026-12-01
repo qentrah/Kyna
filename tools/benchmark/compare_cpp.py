@@ -25,6 +25,14 @@ GAME_CASES = [
 ]
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(1024 * 1024):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def paired_ratio(timings, reference):
     ratios = [elapsed / baseline for elapsed, baseline in zip(timings, reference, strict=True)]
     rng = random.Random(0)
@@ -150,7 +158,7 @@ def main():
         precompiled = {f"precompiled_{label}": executable for label, executable in compilers.items()}
         compilers.update(precompiled)
     report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": options.warmups, "build_rounds": options.build_rounds,
-              "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
+              "compiler_sha256": {k: sha256_file(v) for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
               "cpp_version": (subprocess.check_output([options.cxx, "--version"], text=True).splitlines()[0]
                               if build_cpp else None),
@@ -159,7 +167,7 @@ def main():
     if options.cpp_executable:
         cpp_binary = options.cpp_executable.resolve()
         report["reference"] = {"kind": "prebuilt", "path": str(cpp_binary),
-                               "sha256": hashlib.sha256(cpp_binary.read_bytes()).hexdigest()}
+                               "sha256": sha256_file(cpp_binary)}
     if not build_cpp:
         report["cpp_flags"] = None
         if not options.cpp_executable:
@@ -217,6 +225,10 @@ def main():
                     cpp = build / f"{source}.cpp"
                     cpp.write_bytes(subprocess.check_output(["git", "show", f"{REFERENCE}:{path}"], cwd=ROOT))
             if source not in built:
+                source_inputs = {"kyna": kyna}
+                if build_cpp:
+                    source_inputs["cpp"] = cpp
+                source_digests = {label: sha256_file(path) for label, path in source_inputs.items()}
                 suffix = ".exe" if os.name == "nt" else ""
                 binaries = {lang: build / (source + "-" + lang + suffix) for lang in compilers}
                 commands = {
@@ -255,10 +267,18 @@ def main():
                         subprocess.run(commands[label], check=True, env=build_env)
                         elapsed = time.perf_counter_ns() - started
                         build_samples[label].append(elapsed / 1_000_000)
-                built[source] = (binaries, build_samples)
-            binaries, build_samples = built[source]
+                if any(sha256_file(path) != source_digests[label]
+                       for label, path in source_inputs.items()):
+                    raise RuntimeError(f"benchmark source changed while building {source}")
+                provenance = {
+                    "source_sha256": source_digests,
+                    "executable_sha256": {label: sha256_file(path) for label, path in binaries.items()},
+                }
+                built[source] = (binaries, build_samples, provenance)
+            binaries, build_samples, provenance = built[source]
             run = measure(binaries, args, expected, options.rounds, env,
                           timeout=120 if published else 30, warmups=options.warmups)
+            run.update(provenance)
             run["build_samples_ms"] = build_samples
             run["build_ms"] = {label: statistics.median(samples)
                                for label, samples in build_samples.items()}
