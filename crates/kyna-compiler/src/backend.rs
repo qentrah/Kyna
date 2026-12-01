@@ -8,6 +8,7 @@ pub(crate) use native::{build, export_gui, mir};
 #[derive(Default)]
 struct Source {
     code: String,
+    referenced_sites: Vec<bool>,
     gui: bool,
     science: bool,
     services: bool,
@@ -133,6 +134,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
     }
     match expr {
         Expr::At(site, expr) => {
+            out.referenced_sites[*site] = true;
             write!(
                 out,
                 "{{let _operation=TRACE.then(|| rt::operation(SITE{site}));"
@@ -553,6 +555,7 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
     for statement in statements {
         let expr = match statement {
             Stmt::Site(index) => {
+                out.referenced_sites[*index] = true;
                 writeln!(out, "if TRACE {{ rt::at(SITE{index}); }}").unwrap();
                 continue;
             }
@@ -829,18 +832,10 @@ fn rust_type(ty: &Type) -> &'static str {
 
 fn emit(program: &Program) -> Source {
     let mut out = Source {
+        referenced_sites: vec![false; program.sites.len()],
         observes_heap: local_arrays::observes_heap(program),
         ..Source::default()
     };
-    // Separate constants let the linker drop the locations of unused functions.
-    for (id, site) in program.sites.iter().enumerate() {
-        writeln!(
-            out,
-            "const SITE{id}:rt::Site = rt::Site{{file:{:?},start:{},end:{},line:{},column:{}}};",
-            site.file, site.start, site.end, site.line, site.column
-        )
-        .unwrap();
-    }
     for (id, function) in program.functions.iter().enumerate() {
         let n = function.params.len();
         writeln!(
@@ -901,6 +896,24 @@ fn emit(program: &Program) -> Source {
         emit_statements(&mut out, std::slice::from_ref(stmt));
     }
     out.push_str("}\n");
+    // Separate constants let the linker drop the locations of unused functions.
+    let mut files = std::collections::BTreeMap::new();
+    for (id, site) in program.sites.iter().enumerate() {
+        if !out.referenced_sites[id] {
+            continue;
+        }
+        let next_file = files.len();
+        let file = *files.entry(site.file.as_str()).or_insert_with(|| {
+            writeln!(out, "const SITE_FILE{next_file}:&str = {:?};", site.file).unwrap();
+            next_file
+        });
+        writeln!(
+            out,
+            "const SITE{id}:rt::Site = rt::Site{{file:SITE_FILE{file},start:{},end:{},line:{},column:{}}};",
+            site.start, site.end, site.line, site.column
+        )
+        .unwrap();
+    }
     out
 }
 
