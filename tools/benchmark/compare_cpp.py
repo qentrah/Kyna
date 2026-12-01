@@ -50,11 +50,15 @@ def main():
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--cpp-dir", type=Path, help="directory containing the five reference C++ sources")
     parser.add_argument("--game-only", action="store_true", help="run only the game simulation sizes")
+    parser.add_argument("--build-rounds", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
     options = parser.parse_args()
     if options.rounds < 2:
         parser.error("at least two measured rounds are required")
+
+    if options.build_rounds < 1:
+        parser.error("at least one measured build is required")
 
     env = os.environ.copy()
     env.pop("KYNA_DIAGNOSTIC_FORMAT", None)
@@ -67,7 +71,7 @@ def main():
     compilers = {"kyna": options.ky.resolve()}
     if options.baseline_ky:
         compilers["baseline_kyna"] = options.baseline_ky.resolve()
-    report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6,
+    report = {"platform": platform.platform(), "rounds": options.rounds, "warmups": 6, "build_rounds": options.build_rounds,
               "compiler_sha256": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in compilers.items()},
               "deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"), "cpp_flags": ["-std=c++17", "-O2"],
               "cpp_version": subprocess.check_output([options.cxx, "--version"], text=True).splitlines()[0],
@@ -102,15 +106,21 @@ def main():
                     for label, compiler in compilers.items()
                 }
                 commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
-                build_ms = {}
-                for label, command in commands.items():
-                    started = time.perf_counter_ns()
-                    subprocess.run(command, check=True, env=env)
-                    build_ms[label] = (time.perf_counter_ns() - started) / 1_000_000
-                built[source] = (binaries, build_ms)
-            binaries, build_ms = built[source]
+                build_samples = {label: [] for label in commands}
+                orders = list(itertools.permutations(commands))
+                for round_index in range(options.build_rounds):
+                    for label in orders[round_index % len(orders)]:
+                        binaries[label].unlink(missing_ok=True)
+                        started = time.perf_counter_ns()
+                        subprocess.run(commands[label], check=True, env=env)
+                        elapsed = time.perf_counter_ns() - started
+                        build_samples[label].append(elapsed / 1_000_000)
+                built[source] = (binaries, build_samples)
+            binaries, build_samples = built[source]
             run = measure(binaries, args, expected, options.rounds, env)
-            run["build_ms"] = build_ms
+            run["build_samples_ms"] = build_samples
+            run["build_ms"] = {label: statistics.median(samples)
+                               for label, samples in build_samples.items()}
             if source == "game_sim":
                 actors, ticks = map(int, args)
                 run["scenario"] = {"actors": actors, "ticks": ticks, "cells": 4096,

@@ -101,11 +101,22 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
                     return;
                 }
             }
+            if *ty == Type::Int {
+                if let Expr::Index(array, key, true) = e.as_ref() {
+                    emit_array_index(out, "array_index_int", array, key, true);
+                    out.push(')');
+                    return;
+                }
+            }
             write!(out, "rt::coerce::<{}>(", rust_type(ty)).unwrap();
             emit_expr(out, e);
             out.push(')');
         }
-        Expr::Index(x, k) => {
+        Expr::Index(x, k, true) => {
+            emit_array_index(out, "array_index_value", x, k, true);
+            out.push(')');
+        }
+        Expr::Index(x, k, false) => {
             out.push_str("rt::index(");
             emit_boxed(out, x);
             out.push(',');
@@ -229,6 +240,36 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
         }
         Expr::Mul(a, b) => emit_binary(out, "multiply", a, b),
     }
+}
+
+// Borrow a destination local only when evaluation cannot replace its handle.
+fn scalar_without_mutation(expr: &Expr) -> bool {
+    match expr {
+        Expr::At(_, inner) => scalar_without_mutation(inner),
+        Expr::Int(_) | Expr::Local(_) => true,
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Rem(a, b) => {
+            scalar_without_mutation(a) && scalar_without_mutation(b)
+        }
+        _ => false,
+    }
+}
+
+fn emit_array_index(out: &mut Source, method: &str, array: &Expr, key: &Expr, borrow_local: bool) {
+    write!(out, "rt::{method}(&(").unwrap();
+    // Rust borrows an uncaptured local directly. Other expressions still
+    // produce an owned temporary before the key expression is evaluated.
+    match array {
+        Expr::Local(index)
+            if matches!(key, Expr::Local(_) | Expr::Int(_))
+                && borrow_local
+                && !out.frame.cells.contains(index) =>
+        {
+            write!(out, "v{index}").unwrap();
+        }
+        _ => emit_expr(out, array),
+    }
+    out.push_str("),");
+    emit_expr(out, key);
 }
 
 fn emit_fields(out: &mut Source, fields: &[(String, Expr)]) {
@@ -429,7 +470,27 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 out.push_str("return rt::Null;\n");
                 continue;
             }
-            Stmt::SetIndex(x, k, v) => {
+            Stmt::SetIndex(x, k, Expr::BoxValue(v), true, Some(Type::Int)) => {
+                emit_array_index(
+                    out,
+                    "array_index_write_int",
+                    x,
+                    k,
+                    scalar_without_mutation(v),
+                );
+                out.push(',');
+                emit_expr(out, v);
+                out.push_str(");\n");
+                continue;
+            }
+            Stmt::SetIndex(x, k, v, true, _) => {
+                emit_array_index(out, "array_index_write", x, k, false);
+                out.push(',');
+                emit_boxed(out, v);
+                out.push_str(");\n");
+                continue;
+            }
+            Stmt::SetIndex(x, k, v, false, _) => {
                 out.push_str("rt::set_index(");
                 emit_boxed(out, x);
                 out.push(',');

@@ -177,7 +177,9 @@ impl<'g> Frame<'g> {
             Stmt::Print(exprs) => {
                 rt::log(self.arguments(exprs)?);
             }
-            Stmt::SetIndex(x, i, v) => rt::set_index(self.expr(x)?, self.expr(i)?, self.expr(v)?),
+            Stmt::SetIndex(x, i, v, _, _) => {
+                rt::set_index(self.expr(x)?, self.expr(i)?, self.expr(v)?)
+            }
             Stmt::SetMember(x, k, v) => rt::set_member(self.expr(x)?, k, self.expr(v)?),
             Stmt::If(c, yes, no) => {
                 let yes_branch = rt::coerce::<bool>(self.expr(c)?);

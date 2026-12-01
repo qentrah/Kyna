@@ -135,3 +135,59 @@ print(fixed(callback(value)), shared);",
         }
     }
 }
+
+#[test]
+fn typed_array_indexing_preserves_aliases_and_runtime_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("arrays.ky");
+    let exe = dir
+        .path()
+        .join(format!("arrays{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &source,
+        r#"fn main(): void {
+    var numbers: array<int> = [1, 2];
+    var alias = numbers;
+    numbers[0] = 40 + 2;
+    print(alias[0]);
+    var index = argInt(0);
+    if (index == 2) {
+        push(numbers, "string");
+    }
+    print(numbers[index]);
+}
+main();"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let valid = Command::new(&exe).arg("0").output().unwrap();
+    assert!(valid.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&valid.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["42", "42"]
+    );
+    for (argument, code) in [("-1", "KRT2104"), ("2", "KRT2200")] {
+        let run = Command::new(&exe)
+            .env("KYNA_DIAGNOSTIC_FORMAT", "json")
+            .arg(argument)
+            .output()
+            .unwrap();
+        assert_eq!(run.status.code(), Some(1));
+        let report: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
+        assert_eq!(report["diagnostics"][0]["code"], code);
+        assert_eq!(report["diagnostics"][0]["range"]["start"]["line"], 10);
+    }
+}

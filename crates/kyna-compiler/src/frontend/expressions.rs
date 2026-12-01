@@ -629,7 +629,8 @@ impl<'s> Parser<'s> {
                     }
                 };
                 self.expect("]")?;
-                let expr = Expr::Index(Box::new(value.expr), Box::new(index));
+                let array = matches!(value.ty, Type::Array | Type::List(_));
+                let expr = Expr::Index(Box::new(value.expr), Box::new(index), array);
                 if let Type::List(id) = value.ty {
                     let ty = self.contracts.elements[id];
                     let mut item = Value::new(

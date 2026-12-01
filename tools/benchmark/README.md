@@ -27,4 +27,4 @@ Run the headless game workload with `python3 tools/benchmark/compare_cpp.py --ga
 
 For `N` actors, `G` tiles and `T` ticks, initialization takes O(N + G) time, simulation takes O(T × (N + G)) time, and state uses O(N + G) space. Counting pairs through each tile's occupancy avoids enumerating the O(N²) possible actor pairs. This benchmark covers a simulation loop and excludes rendering, asset loading, and input sampling.
 
-Each compiler builds its executable once. The report includes this single build time separately from the repeated execution timings, which include process startup. Divide the median run duration by 240 for the average wall-time cost per tick across the run. That figure includes a share of process startup and does not measure frame latency.
+By default each compiler builds its executable once. Pass `--build-rounds 6` to repeat fresh builds in rotating order. The report includes build samples and medians separately from execution timings, which include process startup. Divide the median run duration by 240 for the average wall-time cost per tick across the run. That figure includes a share of process startup and does not measure frame latency.

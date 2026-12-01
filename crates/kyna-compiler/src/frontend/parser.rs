@@ -518,7 +518,9 @@ impl<'s> Parser<'s> {
                     super::Expr::Global(slot) if lhs.field_type.is_some() => {
                         Stmt::AssignGlobal(slot, rhs)
                     }
-                    super::Expr::Index(container, key) => Stmt::SetIndex(*container, *key, rhs),
+                    super::Expr::Index(container, key, array) => {
+                        Stmt::SetIndex(*container, *key, rhs, array, lhs.field_type)
+                    }
                     super::Expr::Member(container, field) => {
                         Stmt::SetMember(*container, field, rhs)
                     }

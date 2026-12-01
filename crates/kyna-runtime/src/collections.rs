@@ -1,17 +1,61 @@
-fn array_slot(key: &Value, len: usize) -> usize {
+fn integer_array_key(key: &Value) -> i64 {
     let Value::Int(i) = key else {
         fail(
             "KRT2103",
             &format!("array index must be an integer, got '{}'", key.name()),
         )
     };
-    if *i < 0 || *i as u64 >= len as u64 {
-        fail(
-            "KRT2104",
-            &format!("array index {i} is out of bounds for length {len}"),
-        )
+    *i
+}
+#[inline]
+fn checked_array_slot(i: i64, len: usize) -> usize {
+    if i < 0 || i as u64 >= len as u64 {
+        array_index_out_of_bounds(i, len);
     }
-    *i as usize
+    i as usize
+}
+#[cold]
+fn array_index_out_of_bounds(i: i64, len: usize) -> ! {
+    fail("KRT2104", &format!("array index {i} is out of bounds for length {len}"))
+}
+#[inline]
+pub fn array_index_value(array: &Array, key: i64) -> Value {
+    let values = array.0.borrow();
+    values[checked_array_slot(key, values.len())].clone()
+}
+#[inline]
+pub fn array_index_int(array: &Array, key: i64) -> i64 {
+    let values = array.0.borrow();
+    let value = &values[checked_array_slot(key, values.len())];
+    if let Value::Int(value) = value {
+        *value
+    } else {
+        array_element_not_int(value)
+    }
+}
+#[cold]
+fn array_element_not_int(value: &Value) -> ! {
+    fail("KRT2200", &format!("expected 'int', got '{}'", value.name()))
+}
+#[inline]
+pub fn array_index_write(array: &Array, key: i64, new: Value) {
+    let mut values = array.0.borrow_mut();
+    let slot = checked_array_slot(key, values.len());
+    values[slot] = new;
+}
+#[inline]
+pub fn array_index_write_int(array: &Array, key: i64, new: i64) {
+    let mut values = array.0.borrow_mut();
+    let slot = checked_array_slot(key, values.len());
+    match &mut values[slot] {
+        Value::Int(value) => *value = new,
+        value => replace_array_element_with_int(value, new),
+    }
+}
+#[cold]
+#[inline(never)]
+fn replace_array_element_with_int(value: &mut Value, new: i64) {
+    *value = Value::Int(new);
 }
 fn object_key(key: Value) -> Text {
     if let Value::Text(k) = key {
@@ -25,10 +69,7 @@ fn object_key(key: Value) -> Text {
 }
 pub fn index(v: Value, k: Value) -> Value {
     match v {
-        Value::Array(a) => {
-            let vals = a.0.borrow();
-            vals[array_slot(&k, vals.len())].clone()
-        }
+        Value::Array(a) => array_index_value(&a, integer_array_key(&k)),
         Value::Object(o) => {
             let k = object_key(k);
             o.0.borrow()
@@ -61,11 +102,7 @@ pub fn member(v: Value, k: &str) -> Value {
 }
 pub fn set_index(v: Value, k: Value, new: Value) {
     match v {
-        Value::Array(a) => {
-            let mut vals = a.0.borrow_mut();
-            let slot = array_slot(&k, vals.len());
-            vals[slot] = new;
-        }
+        Value::Array(a) => array_index_write(&a, integer_array_key(&k), new),
         Value::Object(o) => {
             let k = object_key(k);
             let mut fields = o.0.borrow_mut();
