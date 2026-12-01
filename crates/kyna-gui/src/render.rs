@@ -120,6 +120,7 @@ impl eframe::App for App {
                 ctx.request_repaint();
             }
         }
+        #[cfg(not(target_os = "android"))]
         if with_state(|s| s.close) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

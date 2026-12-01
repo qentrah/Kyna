@@ -1,4 +1,6 @@
 //! Rust widget and event runtime used by compiled Kyna GUI applications.
+#[cfg(target_os = "android")]
+mod android_loop;
 mod render;
 use eframe::egui;
 use std::{
@@ -11,11 +13,7 @@ use std::{
 #[cfg(target_os = "android")]
 pub use android_activity::AndroidApp;
 #[cfg(target_os = "android")]
-thread_local! {static ANDROID:RefCell<Option<AndroidApp>>=const{RefCell::new(None)};}
-#[cfg(target_os = "android")]
-pub fn set_android_app(app: AndroidApp) {
-    ANDROID.with(|slot| slot.replace(Some(app)));
-}
+pub use android_loop::set_android_app;
 
 #[cfg(target_os = "android")]
 fn android_log(text: &std::ffi::CStr) {
@@ -279,16 +277,18 @@ pub fn run() -> GuiResult<()> {
     });
     let options = eframe::NativeOptions {
         viewport,
-        #[cfg(target_os = "android")]
-        android_app: ANDROID.with_borrow(Clone::clone),
         ..Default::default()
     };
-    let result = eframe::run_native(
+    #[cfg(target_os = "android")]
+    return android_loop::run(&title, options, root);
+
+    #[cfg(not(target_os = "android"))]
+    eframe::run_native(
         &title,
         options,
         Box::new(move |_| Ok(Box::new(render::App::new(root)))),
-    );
-    result.map_err(|e| e.to_string())
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

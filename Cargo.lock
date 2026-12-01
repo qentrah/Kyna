@@ -1390,6 +1390,7 @@ dependencies = [
  "android-activity",
  "eframe",
  "image",
+ "winit",
 ]
 
 [[package]]
