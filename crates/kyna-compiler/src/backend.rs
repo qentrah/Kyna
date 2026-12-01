@@ -120,9 +120,7 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
                     return;
                 }
             }
-            write!(out, "rt::coerce::<{}>(", rust_type(ty)).unwrap();
-            emit_expr(out, e);
-            out.push(')');
+            emit_coercion(out, *ty, |out| emit_expr(out, e));
         }
         Expr::Index(x, k, true) => {
             emit_array_index(out, "array_index_value", x, k, true);
@@ -386,12 +384,9 @@ fn emit_closure(out: &mut Source, f: &Function, captures: &[(usize, usize)]) {
         write!(out, "let v{inner}=cap{inner}.clone();").unwrap();
     }
     for (i, t) in f.params.iter().enumerate() {
-        write!(
-            out,
-            "let mut v{i}=rt::coerce::<{}>(args.next().unwrap());",
-            rust_type(t)
-        )
-        .unwrap();
+        write!(out, "let mut v{i}=").unwrap();
+        emit_coercion(out, *t, |out| out.push_str("args.next().unwrap()"));
+        out.push(';');
     }
     write!(out, "rt::Value::from((||->{}{{", rust_type(&f.result)).unwrap();
     let outer = std::mem::take(&mut out.frame);
@@ -720,6 +715,18 @@ fn emit_scalar_initializer(out: &mut Source, value: &Expr) {
     }
 }
 
+fn emit_coercion(out: &mut Source, ty: Type, emit_value: impl FnOnce(&mut Source)) {
+    if matches!(ty, Type::Optional(_)) {
+        out.push_str("rt::coerce_optional(");
+        emit_value(out);
+        write!(out, ",{:?})", ty.to_string()).unwrap();
+    } else {
+        write!(out, "rt::coerce::<{}>(", rust_type(&ty)).unwrap();
+        emit_value(out);
+        out.push(')');
+    }
+}
+
 fn rust_type(ty: &Type) -> &'static str {
     match ty {
         Type::Any | Type::Optional(_) | Type::Num | Type::Func(_) | Type::Union(_) => "rt::Value",
@@ -763,12 +770,8 @@ fn emit(program: &Program) -> Source {
         .unwrap();
         write!(out, "rt::Value::from(f{id}::<TRACE>(globals,depth,").unwrap();
         for ty in &function.params {
-            write!(
-                out,
-                "rt::coerce::<{}>(args.next().unwrap()),",
-                rust_type(ty)
-            )
-            .unwrap();
+            emit_coercion(&mut out, *ty, |out| out.push_str("args.next().unwrap()"));
+            out.push(',');
         }
         out.push_str(")) }\n");
         write!(

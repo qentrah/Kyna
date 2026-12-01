@@ -616,3 +616,54 @@ append(2);"#,
         );
     }
 }
+
+#[test]
+fn nullable_types_check_dynamic_values_and_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("nullable.ky");
+    let exe = dir
+        .path()
+        .join("nullable")
+        .with_extension(env::consts::EXE_EXTENSION);
+    fs::write(
+        &source,
+        r#"
+        fn echo(value: int?): int? { return value; }
+        var target: any = echo;
+        var dynamic: any = "wrong";
+        if (argInt(0) == 1) {
+            var checked: int? = dynamic;
+        } else if (argInt(0) == 2) {
+            target(dynamic);
+        } else {
+            var n: num? = 3.5;
+            print(n, target(7), target(null));
+        }
+    "#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let success = Command::new(&exe).arg("0").output().unwrap();
+    assert!(success.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&success.stdout).trim(),
+        "3.5 7 null"
+    );
+    for mode in ["1", "2"] {
+        let failure = Command::new(&exe).arg(mode).output().unwrap();
+        assert!(!failure.status.success());
+        assert!(String::from_utf8_lossy(&failure.stderr)
+            .contains("KRT2200: expected 'int?', got 'str'"));
+    }
+}

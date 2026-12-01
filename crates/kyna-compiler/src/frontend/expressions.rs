@@ -37,7 +37,9 @@ impl Value {
         if self.ty == expected {
             Ok(self.expr)
         } else if let Type::Optional(inner) = expected {
-            if self.ty == Type::Null || self.ty.scalar() == Some(inner) || self.ty == Type::Any {
+            if self.ty == Type::Any {
+                Ok(Expr::UnboxValue(expected, Box::new(self.expr)))
+            } else if inner.accepts(self.ty) {
                 Ok(self.boxed())
             } else {
                 Err(at.coded(

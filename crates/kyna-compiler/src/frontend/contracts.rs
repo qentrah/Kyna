@@ -72,7 +72,7 @@ impl<'s> Contracts<'s> {
             (_, Type::Num) => actual.numeric(),
             (Type::List(_), Type::Array) => true,
             (Type::Func(_), Type::Func(usize::MAX)) => true,
-            (_, Type::Optional(inner)) => actual == Type::Null || actual.scalar() == Some(inner),
+            (_, Type::Optional(inner)) => inner.accepts(actual),
             _ => false,
         }
     }

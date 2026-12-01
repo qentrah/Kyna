@@ -242,6 +242,7 @@ impl<'g> Frame<'g> {
 }
 pub(crate) fn checked(ty: Type, v: Value) -> Value {
     let valid = match ty {
+        Type::Optional(_) => return rt::coerce_optional(v, &ty.to_string()),
         Type::Int => matches!(v, Value::Int(_)),
         Type::Char => matches!(v, Value::Char(_)),
         Type::Float => matches!(v, Value::Float(_)),
@@ -261,6 +262,18 @@ pub(crate) fn checked(ty: Type, v: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nullable_bindings_reject_invalid_dynamic_values() {
+        let mut session = Session::default();
+        session
+            .submit("var dynamic: any = 7; var valid: num? = dynamic;")
+            .unwrap();
+        assert!(session
+            .submit("dynamic = false; var invalid: num? = dynamic;")
+            .is_err());
+        session.submit("var empty: int? = null;").unwrap();
+    }
+
     #[cfg(feature = "interactive-gui")]
     #[test]
     fn gui_callbacks_belong_to_the_registering_session() {

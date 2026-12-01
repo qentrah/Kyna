@@ -35,6 +35,14 @@ pub enum Scalar {
     Num,
 }
 
+impl Scalar {
+    pub(super) fn accepts(self, actual: Type) -> bool {
+        actual == Type::Null
+            || actual.scalar() == Some(self)
+            || self == Self::Num && actual.numeric()
+    }
+}
+
 impl Type {
     pub fn scalar(self) -> Option<Scalar> {
         match self {

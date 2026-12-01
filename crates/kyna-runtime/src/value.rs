@@ -260,6 +260,20 @@ pub fn coerce<T: FromValue>(v: Value) -> T {
     T::from_value(v)
 }
 
+pub fn coerce_optional(value: Value, expected: &str) -> Value {
+    let actual = match &value {
+        Value::Object(_) => "object",
+        _ => value.name(),
+    };
+    if !matches!(value, Value::Null(_))
+        && expected.strip_suffix('?') != Some(actual)
+        && !(expected == "num?" && matches!(value, Value::Int(_) | Value::Float(_)))
+    {
+        fail("KRT2200", &format!("expected '{expected}', got '{}'", value.name()));
+    }
+    value
+}
+
 pub fn invoke(globals: &Globals, f: Value, depth: usize, args: Vec<Value>) -> Value {
     match f {
         Value::Closure(ref c) => (c.call)(&f, globals, depth, args),
