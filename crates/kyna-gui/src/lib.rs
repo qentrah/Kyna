@@ -17,24 +17,26 @@ pub fn set_android_app(app: AndroidApp) {
     ANDROID.with(|slot| slot.replace(Some(app)));
 }
 
-/// Run the compiled program on Android's NativeActivity thread.
 #[cfg(target_os = "android")]
-pub fn android_entry(app: AndroidApp, program: impl FnOnce()) {
-    use std::ffi::{c_char, c_int, CStr};
+fn android_log(text: &std::ffi::CStr) {
+    use std::ffi::{c_char, c_int};
     #[link(name = "log")]
     extern "C" {
         fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
     }
-    fn marker(text: &CStr) {
-        // liblog only borrows these NUL-terminated strings during this call.
-        unsafe {
-            __android_log_write(4, c"Kyna".as_ptr(), text.as_ptr());
-        }
+    // liblog borrows both NUL-terminated strings for the duration of this call.
+    unsafe {
+        __android_log_write(4, c"Kyna".as_ptr(), text.as_ptr());
     }
+}
+
+/// Run the compiled program on Android's NativeActivity thread.
+#[cfg(target_os = "android")]
+pub fn android_entry(app: AndroidApp, program: impl FnOnce()) {
     set_android_app(app);
-    marker(c"KYNA_ANDROID_STARTED");
+    android_log(c"KYNA_ANDROID_STARTED");
     program();
-    marker(c"KYNA_ANDROID_SMOKE_OK");
+    android_log(c"KYNA_ANDROID_SMOKE_OK");
 }
 
 enum Widget {
@@ -173,7 +175,9 @@ pub fn on_lifecycle(callback: impl Fn(&str) + 'static) -> GuiResult<i64> {
     subscribe(Subscription::Lifecycle(Rc::new(callback)))
 }
 pub fn icon(path: &str) -> GuiResult<()> {
-    let img = image::open(path).map_err(|e| e.to_string())?.into_rgba8();
+    let img = image::open(path)
+        .map_err(|e| format!("expected a readable local image: {e}"))?
+        .into_rgba8();
     let (width, height) = img.dimensions();
     STATE.with_borrow_mut(|s| {
         s.icon = Some(egui::IconData {
@@ -188,14 +192,49 @@ pub fn quit() {
     STATE.with_borrow_mut(|s| s.close = true);
 }
 pub fn run() -> GuiResult<()> {
-    let (root, title, viewport) = STATE.with_borrow_mut(|s| -> GuiResult<_> {
-        if s.running {
-            return Err("GUI event loop is already running".into());
+    struct Running;
+    impl Drop for Running {
+        fn drop(&mut self) {
+            STATE.with_borrow_mut(|s| s.running = false);
         }
-        let root = *s
-            .windows
-            .first()
-            .ok_or("create a GUI window before calling guiRun")?;
+    }
+    STATE.with_borrow_mut(|s| {
+        if s.running {
+            return Err("GUI event loop is already running".to_owned());
+        }
+        s.running = true;
+        s.close = false;
+        Ok(())
+    })?;
+    let _running = Running;
+    // Timers can be registered before a window exists. A callback can open
+    // the first window, at which point the platform event loop takes over.
+    let root = loop {
+        if STATE.with_borrow(|s| s.close) {
+            return Ok(());
+        }
+        if let Some(id) = STATE.with_borrow(|s| s.windows.first().copied()) {
+            break id;
+        }
+        let next = STATE.with_borrow(|s| {
+            s.subscriptions
+                .iter()
+                .filter_map(|(&id, sub)| match sub {
+                    Subscription::Timer(at, _) => Some((*at, id)),
+                    _ => None,
+                })
+                .min()
+        });
+        let Some((at, id)) = next else {
+            return Ok(());
+        };
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        let timer = STATE.with_borrow_mut(|s| s.subscriptions.remove(&id));
+        if let Some(Subscription::Timer(_, callback)) = timer {
+            callback();
+        }
+    };
+    let (title, viewport) = STATE.with_borrow(|s| {
         let Widget::Window(title, size) = &s.nodes[&root].widget else {
             unreachable!()
         };
@@ -205,10 +244,8 @@ pub fn run() -> GuiResult<()> {
         if let Some(icon) = &s.icon {
             viewport = viewport.with_icon(icon.clone());
         }
-        s.running = true;
-        s.close = false;
-        Ok((root, title.clone(), viewport))
-    })?;
+        (title.clone(), viewport)
+    });
     let options = eframe::NativeOptions {
         viewport,
         #[cfg(target_os = "android")]
@@ -220,7 +257,6 @@ pub fn run() -> GuiResult<()> {
         options,
         Box::new(move |_| Ok(Box::new(render::App::new(root)))),
     );
-    STATE.with_borrow_mut(|s| s.running = false);
     result.map_err(|e| e.to_string())
 }
 

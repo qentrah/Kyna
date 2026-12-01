@@ -18,4 +18,4 @@ The Optional native packages workflow exports the program, builds an APK, and si
 
 ## Verification status
 
-The Rust GUI crate and an exported Kyna GUI application have passed Cargo checks for `aarch64-linux-android`. APK linking, installation and lifecycle behavior require verification with the Android SDK/NDK and a device or emulator. Historical Qt shell test results apply to the previous backend.
+The Rust backend has produced signed ARM64 and x86_64 APKs. The x86_64 build installed on the hosted emulator. The lifecycle test also requires a foreground transition, backgrounding, a return to the activity, and completion of the Kyna program.

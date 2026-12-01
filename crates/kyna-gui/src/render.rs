@@ -83,6 +83,12 @@ impl eframe::App for App {
                 continue;
             }
             self.focused = Some(focus);
+            #[cfg(target_os = "android")]
+            android_log(if focus {
+                c"KYNA_ANDROID_ACTIVE"
+            } else {
+                c"KYNA_ANDROID_INACTIVE"
+            });
             let events = STATE.with_borrow(|s| s.subscriptions.keys().copied().collect::<Vec<_>>());
             for id in events {
                 let cb = STATE.with_borrow(|s| match s.subscriptions.get(&id) {

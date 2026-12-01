@@ -21,7 +21,7 @@ def main():
                 fields=line.split()
                 if len(fields)>2 and fields[2].isdigit():pids.add(fields[2])
         application=application_lines(log,pids)
-        if not transitioned and 'KYNA_ANDROID_STARTED' in application:
+        if not transitioned and 'KYNA_ANDROID_ACTIVE' in application:
             time.sleep(2)
             subprocess.run(['adb','shell','input','keyevent','KEYCODE_HOME'],check=True)
             time.sleep(1)
@@ -32,5 +32,5 @@ def main():
         if transitioned and 'KYNA_ANDROID_SMOKE_OK' in application:
             print('Android application callback/shutdown smoke passed');return
         time.sleep(1)
-    raise SystemExit('Android application did not produce its completion marker')
+    raise SystemExit('Android application did not produce its completion marker:\n'+application[-12000:])
 if __name__=='__main__':main()

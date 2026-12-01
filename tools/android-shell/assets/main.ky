@@ -13,7 +13,7 @@ fn lifecycle(state: string): void {
 }
 var subscription = guiOnLifecycle(lifecycle);
 fn shutdown(): void { completed = true; guiQuit(); }
-var timer = guiAfter(12000, shutdown);
+var timer = guiAfter(25000, shutdown);
 collectGarbage();
 guiRun();
 if (!completed || !sawInactive || !sawResume) { throw "Android callback/lifecycle smoke did not complete"; }
