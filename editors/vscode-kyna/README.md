@@ -37,7 +37,7 @@ Kyna Language Support is the official editor companion for `.kyna` files. It com
   </tr>
   <tr>
     <td width="50%"><strong>▶ Native workflow</strong><br>Run and Check actions in CodeLens, the editor toolbar, status bar, and Command Palette.</td>
-    <td width="50%"><strong>⌘ Deep inspection</strong><br>Tokens, syntax tree, HIR, MIR, and bytecode in a dedicated output channel.</td>
+    <td width="50%"><strong>⌘ Deep inspection</strong><br>Tokens, syntax tree, HIR, MIR, and source bytes in a dedicated output channel.</td>
   </tr>
 </table>
 
@@ -54,7 +54,7 @@ Kyna Language Support is the official editor companion for `.kyna` files. It com
 - Visual Studio Code 1.85 or newer
 - A Kyna CLI executable, either installed on `PATH` or built inside the current workspace
 
-The extension searches common CMake output directories—including `build-debug`, `build-release`, and `build-sanitizers`—for `ky` first and the `kyna` 1.x compatibility alias second. It then falls back to `ky` on `PATH`. You can always select a specific binary with the compatibility setting `kyna.executable`.
+The extension searches the Cargo output directories `target/debug` and `target/release` for `ky` first and the `kyna` 1.x compatibility alias second. It then falls back to `ky` on `PATH`. You can always select a specific binary with the compatibility setting `kyna.executable`.
 
 ### Install
 
@@ -210,7 +210,7 @@ The Command Palette exposes the same inspection stages as the CLI:
 | `Kyna: Show Syntax Tree` | Parsed syntax tree |
 | `Kyna: Show HIR` | Resolved high-level intermediate representation |
 | `Kyna: Show MIR` | Verified mid-level intermediate representation |
-| `Kyna: Show Bytecode` | Validated register-bytecode disassembly |
+| `Kyna: Inspect Source Bytes` | Inspect source encoding and suspicious characters |
 
 Inspection results appear in the **Kyna Compiler** output channel.
 

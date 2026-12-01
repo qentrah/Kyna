@@ -35,6 +35,7 @@ pub fn terminal_interactive() -> bool {
     io::stdout().is_terminal()
 }
 pub fn terminal_color() -> bool {
+    match std::env::var("KYNA_COLOR").as_deref() { Ok("always") => return true, Ok("never") => return false, _ => () }
     terminal_interactive()
         && std::env::var_os("NO_COLOR").is_none()
         && std::env::var_os("TERM").as_deref() != Some(std::ffi::OsStr::new("dumb"))

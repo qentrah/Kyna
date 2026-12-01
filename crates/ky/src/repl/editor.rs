@@ -57,7 +57,7 @@ pub(super) fn read(prompt: &str, history: &[String]) -> io::Result<Option<String
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => match (key.code, key.modifiers)
             {
-                (KeyCode::Enter, _) => {
+                (KeyCode::Enter, _) | (KeyCode::Char('j'), KeyModifiers::CONTROL) => {
                     write!(out, "\r\n")?;
                     out.flush()?;
                     return Ok(Some(chars.iter().collect()));
@@ -80,6 +80,16 @@ pub(super) fn read(prompt: &str, history: &[String]) -> io::Result<Option<String
                 }
                 (KeyCode::Left, _) => cursor = cursor.saturating_sub(1),
                 (KeyCode::Right, _) => cursor = (cursor + 1).min(chars.len()),
+                (KeyCode::Tab, _) if chars.first() == Some(&':') => {
+                    let prefix: String = chars.iter().collect();
+                    let mut matches = super::COMMANDS
+                        .iter()
+                        .filter(|cmd| cmd.starts_with(&prefix));
+                    if let (Some(cmd), None) = (matches.next(), matches.next()) {
+                        chars = cmd.chars().collect();
+                        cursor = chars.len();
+                    }
+                }
                 (KeyCode::Home, _) => cursor = 0,
                 (KeyCode::End, _) => cursor = chars.len(),
                 (KeyCode::Backspace, _) if cursor > 0 => {

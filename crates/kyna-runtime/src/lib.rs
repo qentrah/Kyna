@@ -1,7 +1,18 @@
 //! Shared runtime implementations used in the SDK and generated native programs.
+#[cfg(feature = "interactive-gui")]
+pub use kyna_gui::GuiSession;
+
 macro_rules! runtime_modules {
     ($($path:literal),+) => {
-        mod primitives { $(include!($path);)+ }
+        mod primitives {
+            $(include!($path);)+
+            #[cfg(feature="interactive")]
+            include!("../../kyna-compiler/src/services_adapter.rs.in");
+            #[cfg(feature="interactive")]
+            include!("../../kyna-compiler/src/science_adapter.rs.in");
+            #[cfg(feature="interactive-gui")]
+            include!("../../kyna-compiler/src/gui_adapter.rs.in");
+        }
         pub use primitives::*;
         pub const RUNTIME_SOURCE: &str = concat!($(include_str!($path),"\n"),+);
     };

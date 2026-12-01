@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""ky-vs-C++ benchmark harness.
+"""ky-vs-Rust benchmark harness.
 
-Compiles identical workloads written once in this language and once in C++,
+Compiles identical workloads written once in this language and once in Rust,
 runs each several times, and reports per-program median wall-clock times plus a
-`ky / cpp` ratio so a performance regression is easy to spot.
+`ky / rust` ratio so a performance regression is easy to spot.
 
 A "benchmark" is a same-stem pair under `--programs`:
     primes.kyna        (workload in this language)
-    primes.cpp         (identical workload in C++)
+    primes.rs         (identical workload in Rust)
 
 Both must print identical stdout so the harness can cross-check correctness;
 mismatched output is reported as a failure, not silently trusted.
@@ -15,7 +15,7 @@ mismatched output is reported as a failure, not silently trusted.
 Usage:
     python3 tools/benchmark/run_benchmark.py [--ky PATH] [--programs DIR]
                                              [--reps N] [--threshold RATIO]
-                                             [--compiler clang++|g++]
+                                             [--compiler rustc]
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import pathlib
 import platform
 import re
@@ -102,10 +103,10 @@ def run_once(binary: str, source: pathlib.Path, root: pathlib.Path, check: bool 
     return result.stdout.strip()
 
 
-def compile_cpp(source: pathlib.Path, compiler: str, workdir: pathlib.Path) -> pathlib.Path:
-    binary = workdir / source.stem
+def compile_rust(source: pathlib.Path, compiler: str, workdir: pathlib.Path) -> pathlib.Path:
+    binary = workdir / (source.stem + (".exe" if os.name == "nt" else ""))
     result = subprocess.run(
-        [compiler, "-O2", "-std=c++17", str(source), "-o", str(binary)],
+        [compiler, "-O", "--edition=2021", str(source), "-o", str(binary)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -115,8 +116,8 @@ def compile_cpp(source: pathlib.Path, compiler: str, workdir: pathlib.Path) -> p
     return binary
 
 
-def workload_fingerprint(source: pathlib.Path, cpp: pathlib.Path | None) -> str:
-    """Hash the workload, its relative source imports, and the C++ oracle."""
+def workload_fingerprint(source: pathlib.Path, rust: pathlib.Path | None) -> str:
+    """Hash the workload, its relative source imports, and the Rust oracle."""
     digest = hashlib.sha256()
     pending = [source]
     visited = set()
@@ -132,13 +133,13 @@ def workload_fingerprint(source: pathlib.Path, cpp: pathlib.Path | None) -> str:
         for imported in re.findall(r'(?:\bimport(?:\s+type)?\s+|\bfrom\s+)"([^"\n]+)"', data.decode()):
             if imported.startswith('.'):
                 pending.append(path.parent / imported)
-    if cpp:
-        digest.update(cpp.name.encode() + b"\0" + cpp.read_bytes())
+    if rust:
+        digest.update(rust.name.encode() + b"\0" + rust.read_bytes())
     return digest.hexdigest()
 
 
 def compare_baseline(report: dict, baseline: dict, limit_percent: float) -> list[dict]:
-    """Compare matching inputs/configurations, independently of the C++ ratio."""
+    """Compare matching inputs/configurations, independently of the Rust ratio."""
     if not math.isfinite(limit_percent) or limit_percent < 0:
         raise ValueError('regression limit must be finite and nonnegative')
     for key in ('schema', 'platform', 'architecture', 'build_configuration', 'mode'):
@@ -166,7 +167,7 @@ def compare_baseline(report: dict, baseline: dict, limit_percent: float) -> list
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ky", help="path to the ky binary (default: repo build-release/bin/ky)")
+    parser.add_argument("--ky", help="path to the ky binary (default: repo target/release/ky)")
     parser.add_argument("--programs", default=str(pathlib.Path(__file__).resolve().parent / "programs"))
     parser.add_argument("--reps", type=int, default=10)
     parser.add_argument("--warmups", type=int, default=2)
@@ -176,8 +177,8 @@ def main() -> int:
     parser.add_argument("--max-regression-percent", type=float, default=20.0)
     parser.add_argument("--check", action="store_true", help="measure repeated checking without execution")
     parser.add_argument("--threshold", type=float, default=50.0,
-                        help="warn when ky/cpp ratio exceeds this value")
-    parser.add_argument("--compiler", default="clang++")
+                        help="warn when ky/rust ratio exceeds this value")
+    parser.add_argument("--compiler", default="rustc")
     parser.add_argument("--fail-on-regression", action="store_true",
                         help="return a non-zero exit code when a ratio exceeds --threshold")
     args = parser.parse_args()
@@ -185,7 +186,7 @@ def main() -> int:
         parser.error("--reps must be positive; --warmups and finite --max-regression-percent must be nonnegative")
 
     repo_root = pathlib.Path(__file__).resolve().parents[2]
-    ky = (pathlib.Path(args.ky) if args.ky else repo_root / "build-release/bin/ky").resolve()
+    ky = (pathlib.Path(args.ky) if args.ky else repo_root / "target/release" / ("ky.exe" if os.name == "nt" else "ky")).resolve()
     if not ky.is_file():
         print(f"error: ky binary not found at {ky}", file=sys.stderr)
         return 2
@@ -193,8 +194,8 @@ def main() -> int:
     programs_dir = pathlib.Path(args.programs)
     pairs: list[tuple[pathlib.Path, pathlib.Path | None]] = []
     for kyna in sorted(programs_dir.glob("*.kyna")):
-        cpp = programs_dir / (kyna.stem + ".cpp")
-        pairs.append((kyna.resolve(), cpp.resolve() if cpp.is_file() else None))
+        rust = programs_dir / (kyna.stem + ".rs")
+        pairs.append((kyna.resolve(), rust.resolve() if rust.is_file() else None))
     if not pairs:
         print(f"error: no .kyna workloads found under {programs_dir}", file=sys.stderr)
         return 2
@@ -203,15 +204,12 @@ def main() -> int:
         result = subprocess.run(command, cwd=repo_root, capture_output=True, text=True)
         return result.stdout.strip() if result.returncode == 0 else None
 
-    cache = ky.parent.parent / "CMakeCache.txt"
-    cache_text = cache.read_text() if cache.is_file() else ""
-    configuration = re.search(r"^CMAKE_BUILD_TYPE:STRING=(.*)$", cache_text, re.MULTILINE)
     report = {"schema": "kyna.benchmark/v1", "mode": "check" if args.check else "run", "commit": command_text(["git", "rev-parse", "HEAD"]),
               "dirty": bool(command_text(["git", "status", "--porcelain"])),
               "platform": platform.platform(), "architecture": platform.machine(),
               "python": platform.python_version(),
-              "cpp_compiler": command_text([args.compiler, "--version"]),
-              "build_configuration": configuration.group(1) if configuration else None,
+              "rust_compiler": command_text([args.compiler, "--version"]),
+              "build_configuration": ky.parent.name,
               "binary_sha256": hashlib.sha256(ky.read_bytes()).hexdigest(),
               "binary_bytes": ky.stat().st_size, "repetitions": args.reps,
               "warmups": args.warmups, "phase_metrics": args.phase_metrics,
@@ -221,44 +219,44 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="kyna-bench-") as tmp:
         workdir = pathlib.Path(tmp)
-        print(f"{'program':<18}{'ky (ms)':>12}{'cpp (ms)':>10}{'ratio':>10}  verdict")
+        print(f"{'program':<18}{'ky (ms)':>12}{'rust (ms)':>10}{'ratio':>10}  verdict")
         print("-" * 62)
         errored = False
         regressed = False
-        for kyna, cpp in pairs:
+        for kyna, rust in pairs:
             try:
                 compile_start = time.perf_counter()
-                cpp_binary = compile_cpp(cpp, args.compiler, workdir) if cpp else None
-                cpp_compile_seconds = time.perf_counter() - compile_start if cpp_binary else None
+                rust_binary = compile_rust(rust, args.compiler, workdir) if rust else None
+                rust_compile_seconds = time.perf_counter() - compile_start if rust_binary else None
                 kyma_out = run_once(str(ky), kyna, repo_root, False)
-                cpp_out = run_once(str(cpp_binary), cpp, workdir) if cpp else kyma_out
-                if kyma_out != cpp_out:
-                    print(f"{kyna.stem:<18}OUTPUT MISMATCH (ky={kyma_out!r}, cpp={cpp_out!r})")
-                    report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, cpp), "error": "output mismatch"})
+                rust_out = run_once(str(rust_binary), rust, workdir) if rust else kyma_out
+                if kyma_out != rust_out:
+                    print(f"{kyna.stem:<18}OUTPUT MISMATCH (ky={kyma_out!r}, rust={rust_out!r})")
+                    report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, rust), "error": "output mismatch"})
                     errored = True
                     continue
 
                 kyma_times = measure(str(ky), kyna, args.reps, repo_root, args.warmups, args.phase_metrics, args.check)
-                cpp_times = measure(str(cpp_binary), cpp, args.reps, workdir, args.warmups) if cpp and not args.check else None
+                rust_times = measure(str(rust_binary), rust, args.reps, workdir, args.warmups) if rust and not args.check else None
                 report["workloads"].append({"name": kyna.stem,
-                    "source_sha256": workload_fingerprint(kyna, cpp),
+                    "source_sha256": workload_fingerprint(kyna, rust),
                     "output_sha256": hashlib.sha256(kyma_out.encode()).hexdigest(),
-                    "kyna": kyma_times, "cpp": cpp_times,
-                    "cpp_compile_seconds": cpp_compile_seconds,
-                    "cpp_binary_bytes": cpp_binary.stat().st_size if cpp_binary else None})
+                    "kyna": kyma_times, "rust": rust_times,
+                    "rust_compile_seconds": rust_compile_seconds,
+                    "rust_binary_bytes": rust_binary.stat().st_size if rust_binary else None})
                 kyma_ms = kyma_times["median_seconds"] * 1e3
-                cpp_ms = cpp_times["median_seconds"] * 1e3 if cpp_times else 0
-                ratio = kyma_ms / cpp_ms if cpp_ms > 0 else 0
+                rust_ms = rust_times["median_seconds"] * 1e3 if rust_times else 0
+                ratio = kyma_ms / rust_ms if rust_ms > 0 else 0
                 if ratio > args.threshold:
                     regressed = True
                 verdict = "RATIO ABOVE THRESHOLD" if ratio > args.threshold else "ok"
-                if cpp_times:
-                    print(f"{kyna.stem:<18}{kyma_ms:>12.2f}{cpp_ms:>10.2f}{ratio:>10.2f}  {verdict}")
+                if rust_times:
+                    print(f"{kyna.stem:<18}{kyma_ms:>12.2f}{rust_ms:>10.2f}{ratio:>10.2f}  {verdict}")
                 else:
                     print(f"{kyna.stem:<18}{kyma_ms:>12.2f}{'—':>10}{'—':>10}  {verdict}")
             except RuntimeError as exc:
                 print(f"{kyna.stem:<18}ERROR: {exc}")
-                report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, cpp), "error": str(exc)})
+                report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, rust), "error": str(exc)})
                 errored = True
         print("-" * 62)
         if args.baseline_report:

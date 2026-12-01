@@ -7,3 +7,7 @@ publish.workspace = true
 
 [dependencies]
 kyna-runtime = { path = "../kyna-runtime" }
+
+[features]
+interactive = ["kyna-runtime/interactive"]
+interactive-gui = ["kyna-runtime/interactive-gui"]

@@ -71,12 +71,20 @@ def stage_cli(stage, cli):
     inventory(stage, copies)
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
+        repl = subprocess.run(
+            [copies[0], "repl", "--no-interactive"], cwd=work, text=True, capture_output=True,
+            input='fn done(): void { print("timer delivered"); guiQuit(); }\n'
+                  'var timer = guiAfter(0, done);\nguiRun();\n:quit\n',
+            timeout=30, check=True,
+        )
+        if "timer delivered" not in repl.stdout or repl.stderr:
+            raise RuntimeError(f"installed compiler GUI callback failed: {repl.stderr or repl.stdout}")
         subprocess.run([copies[0], "new", "sample", "--template", "minimal", "--no-git"], cwd=work, check=True)
         exe = work / ("hello" + SUFFIX)
         subprocess.run([copies[1], "build", "-o", exe], cwd=work / "sample", check=True)
         if subprocess.check_output([exe], cwd=work, text=True) != "Hello, Kyna\n":
             raise RuntimeError("installed compiler produced an incorrect executable")
-        subprocess.run(["cargo", "check", "--locked", "-p", "kyna-sdk"], cwd=sdk, check=True,
+        subprocess.run(["cargo", "test", "--locked", "-p", "kyna-sdk", "--test", "host_session"], cwd=sdk, check=True,
                        env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target")})
 
 

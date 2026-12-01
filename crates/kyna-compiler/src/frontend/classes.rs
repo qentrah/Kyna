@@ -133,10 +133,10 @@ impl<'s> Parser<'s> {
             return Err(self.peek().error("class cannot be both abstract and final"));
         }
         self.expect("class")?;
-        let name = self.name()?;
+        let name = self.identifier()?;
         let id = self.classes.id(name.text).expect("class was indexed");
         let mut class = if self.take("extends") {
-            let parent = self.name()?;
+            let parent = self.identifier()?;
             let base = self
                 .classes
                 .id(parent.text)
@@ -158,7 +158,7 @@ impl<'s> Parser<'s> {
         let mut contracts = Vec::new();
         if self.take("implements") {
             loop {
-                let contract = self.name()?;
+                let contract = self.identifier()?;
                 contracts.push((contract, self.interface_ref(contract, 0)?));
                 if !self.take(",") {
                     break;
@@ -188,7 +188,7 @@ impl<'s> Parser<'s> {
             let is_method = self.take("fn") || self.take("func");
             if is_method || self.peek().text == "init" {
                 let method_name = if is_method {
-                    self.name()?
+                    self.identifier()?
                 } else {
                     let token = self.peek();
                     self.cursor += 1;
@@ -270,7 +270,7 @@ impl<'s> Parser<'s> {
                     },
                 );
             } else {
-                let field = self.name()?;
+                let field = self.identifier()?;
                 self.expect(":")?;
                 let ty = self.type_name()?;
                 let initial = if self.take("=") {
@@ -395,7 +395,7 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn construct(&mut self, scope: &mut Scope<'s>) -> Result<Value, Diagnostic> {
-        let name = self.name()?;
+        let name = self.identifier()?;
         let id = self
             .classes
             .id(name.text)

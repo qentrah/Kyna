@@ -34,7 +34,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
         match arg.to_str() {
             Some("--check") => check = true,
             Some("--quiet" | "-q") => quiet = true,
-            Some("--no-color") => {}
+            Some("--no-color" | "--no-interactive") => {}
             _ => {
                 explicit = true;
                 collect(Path::new(arg), &mut files)?;

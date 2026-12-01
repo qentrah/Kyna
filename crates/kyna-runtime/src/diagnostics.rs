@@ -23,6 +23,22 @@ pub fn at(site: Site) {
     });
 }
 
+pub struct OperationSite(Option<Site>);
+
+pub fn operation(site: Site) -> OperationSite {
+    OperationSite(CALLS.with_borrow_mut(|calls| calls.last_mut().and_then(|call| call.1.replace(site))))
+}
+
+impl Drop for OperationSite {
+    fn drop(&mut self) {
+        CALLS.with_borrow_mut(|calls| {
+            if let Some(call) = calls.last_mut() {
+                call.1 = self.0;
+            }
+        });
+    }
+}
+
 fn quote_diagnostic(s: &str) -> String {
     use std::fmt::Write;
     let mut out=String::from("\"");

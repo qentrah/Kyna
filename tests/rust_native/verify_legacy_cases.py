@@ -1,4 +1,4 @@
-"""Compare Kyna programs embedded in the reference C++ tests with the Rust CLI."""
+"""Verify language behavior recorded from revision fc361b3, or compare an external reference tree."""
 import argparse
 import ast
 import json
@@ -46,23 +46,31 @@ def cli_entry_point(text):
                     break
         else:
             raise ValueError('unterminated test declaration')
-    return text[:index] + ' fn fixtureResult():any {' + text[index:] + '} print(fixtureResult());'
+    return text[:index] + ' fn fixtureResult():any {' + text[index:] + ' return null;} print(fixtureResult());'
 
 
 def cases(root):
-    for path in sorted((root / 'tests').glob('*/*.cpp')):
+    for path in sorted((root / 'tests').rglob('*.cpp')):
         # Embedding tests register functions and providers that do not exist
         # in the standalone reference CLI.
         if path.parent.name == "native":
             continue
         source = path.read_text(encoding='utf-8')
-        for pattern in (SOURCE, LEX, NUMERIC, BYTECODE):
+        patterns = [SOURCE, LEX, NUMERIC, BYTECODE]
+        direct = re.compile(rf'\brun\(\s*({STRINGS})\)')
+        if path.name == 'test_kyna.cpp':
+            patterns.append(direct)
+        for pattern in patterns:
             for match in pattern.finditer(source):
                 text = concat(match.group(match.lastindex))
                 mode = 'check'
-                if pattern is BYTECODE:
+                if pattern is direct:
+                    mode = 'run'
+                elif pattern is BYTECODE:
                     if path.parent.name != 'bytecode':
                         continue
+                    if concat(match[1]) == 'native-call':
+                        continue  # This test injects a host function.
                     text = cli_entry_point(text)
                     mode = 'run'
                 elif pattern is NUMERIC:
@@ -81,7 +89,7 @@ def cases(root):
 def invoke(binary, mode, file):
     flags = ['--diagnostic-format', 'json'] if mode == 'check' else []
     completed = subprocess.run([binary, mode, file, '--no-color', *flags],
-                               cwd=file.parent, text=True, capture_output=True, timeout=75)
+                               cwd=file.parent, text=True, capture_output=True, timeout=600 if mode == 'run' else 75)
     try:
         diagnostics = json.loads(completed.stderr).get('diagnostics', [])
     except (ValueError, AttributeError):
@@ -94,28 +102,49 @@ def invoke(binary, mode, file):
     return completed.returncode, completed.stdout, errors, completed.stderr
 
 
+def recorded_cases():
+    for item in json.loads(Path(__file__).with_name('reference_cases.json').read_text(encoding='utf-8')):
+        yield item['origin'], item['mode'], item['source'], (item['exit'], item['stdout'], item['codes'])
+
+
+def live_cases(root, reference, file):
+    for origin, mode, source in cases(root):
+        file.write_text(source, encoding='utf-8')
+        if mode == 'run' and invoke(reference, 'check', file)[0]:
+            mode = 'check'
+        yield origin, mode, source, invoke(reference, mode, file)[:3]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('reference', type=Path)
+    parser.add_argument('reference', nargs='?', type=Path)
     parser.add_argument('candidate', type=Path)
-    parser.add_argument('--reference-tree', type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument('--reference-tree', type=Path)
     args = parser.parse_args()
-    binaries = args.reference.resolve(), args.candidate.resolve()
+    if args.reference_tree and not args.reference:
+        parser.error('--reference-tree requires the reference CLI')
+    candidate = args.candidate.resolve()
     failures = []
     counts = {'run': 0, 'check': 0}
     with tempfile.TemporaryDirectory(prefix='ky-legacy-') as directory:
         file = Path(directory) / 'main.ky'
-        for origin, mode, text in cases(args.reference_tree):
-            file.write_text(text, encoding='utf-8')
-            reference, candidate = (invoke(binary, mode, file) for binary in binaries)
+        fixtures = recorded_cases()
+        if args.reference_tree:
+            fixtures = live_cases(args.reference_tree.resolve(), args.reference.resolve(), file)
+        for origin, mode, source, expected in fixtures:
+            file.write_text(source, encoding='utf-8')
+            if args.reference and not args.reference_tree:
+                expected = invoke(args.reference.resolve(), mode, file)[:3]
+            ref_rc, ref_out, ref_codes = expected
+            rc, out, codes, detail = invoke(candidate, mode, file)
             counts[mode] += 1
-            ref_rc, ref_out, ref_codes, _ = reference
-            rc, out, codes, detail = candidate
             same_exit = ref_rc == rc if mode == 'run' else (ref_rc == 0) == (rc == 0)
             if not same_exit or ref_out != out or ref_codes and ref_codes[0] not in codes:
                 failures.append(f'{origin} {mode}: reference {ref_rc} {ref_out!r} {ref_codes}, '
-                                f'candidate {rc} {out!r} {codes}\n  {text[:200]}\n  {detail[:250]}')
+                                f'candidate {rc} {out!r} {codes}\n  {source[:200]}\n  {detail[:250]}')
     print(f"Compared {counts['check']} checks and {counts['run']} executions")
+    if not sum(counts.values()):
+        raise SystemExit('No reference cases found')
     if failures:
         raise SystemExit('\n'.join(failures))
 

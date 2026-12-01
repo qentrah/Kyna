@@ -9,13 +9,9 @@ Install Rust, cargo-apk 0.10.0, JDK 17, Android SDK platform 35, build tools 35.
 ```sh
 rustup target add aarch64-linux-android
 cargo install cargo-apk --locked --version 0.10.0
-cargo run --release --locked -p ky -- build tools/android-shell/assets/main.ky --gui-project build-android
+cargo run --release --locked -p ky -- build examples/native/apps/android_lifecycle.ky --gui-project build-android
 cd build-android
 ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/26.1.10909125" cargo apk build --lib
 ```
 
-The Optional native packages workflow exports the program, builds an APK, and signs the smoke artifact with an ephemeral certificate. Its hosted Linux runner builds the same application for an x86_64 Android emulator, installs that APK, launches it, backgrounds and resumes the activity, and waits for the timer, callback, and clean shutdown. Production distribution requires the application's own signing key.
-
-## Verification status
-
-The Rust backend has produced signed ARM64 and x86_64 APKs. The x86_64 build installed on the hosted emulator. The lifecycle test also requires a foreground transition, backgrounding, a return to the activity, and completion of the Kyna program.
+The Optional native packages workflow signs the ARM64 and emulator APKs with ephemeral test keys and verifies their signatures. Pull requests that affect the native packages run the lifecycle smoke on a hosted x86_64 emulator. A manual workflow run can select the same emulator check. The smoke backgrounds the application after its first active event, resumes it, and checks that the Kyna lifecycle handler schedules the timer that closes the application. Production distribution requires the application's own signing key.

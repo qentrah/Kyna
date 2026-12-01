@@ -119,7 +119,11 @@ pub fn same_file(source: &Path, output: &Path) -> bool {
 
 pub fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    let mut temp = tempfile::NamedTempFile::new_in(
+        path.parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new(".")),
+    )?;
     if let Ok(meta) = fs::metadata(path) {
         temp.as_file().set_permissions(meta.permissions())?;
     }

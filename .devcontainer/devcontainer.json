@@ -1,11 +1,7 @@
 {
     "name": "Kyna",
-    "build": {
-        "dockerfile": "Dockerfile",
-        "args": {
-            "KYNA_VERSION": "1.0.0"
-        }
-    },
+    "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
+    "postCreateCommand": "cargo install --locked --path crates/ky",
     "customizations": {
         "vscode": {
             "extensions": ["kyna-lang.kyna-language-support"],

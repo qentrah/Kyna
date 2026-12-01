@@ -17,4 +17,4 @@ tokio-postgres-rustls = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 webpki-roots = "1"
 sha2 = "0.11"
-tiny_http = "0.12"
+ureq-proto = { version = "0.7", features = ["server"] }

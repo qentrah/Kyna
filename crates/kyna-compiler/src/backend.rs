@@ -47,6 +47,11 @@ fn emit_boxed(out: &mut Source, value: &Expr) {
 }
 fn emit_expr(out: &mut Source, expr: &Expr) {
     match expr {
+        Expr::At(site, expr) => {
+            write!(out, "{{let _operation=rt::operation(SITES[{site}]);").unwrap();
+            emit_expr(out, expr);
+            out.push('}');
+        }
         Expr::SelfClosure => out.push_str("this.clone()"),
         Expr::Closure(f, captures) => emit_closure(out, f, captures),
         Expr::Null => out.push_str("rt::Null"),

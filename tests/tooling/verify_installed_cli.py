@@ -57,28 +57,12 @@ def stage_package(cli: pathlib.Path, repository: pathlib.Path, package: pathlib.
     require(alias.is_file(), f"compatibility executable is missing: {alias}")
     shutil.copy2(cli, binary_directory / cli.name)
     shutil.copy2(alias, binary_directory / alias.name)
-    if os.name == "nt":
-        for dependency in cli.parent.glob("*.dll"):
-            shutil.copy2(dependency, binary_directory / dependency.name)
-    for directory in ("lib/runtime", "licenses", "include"):
-        source = cli.parent.parent / directory
-        if source.is_dir():
-            shutil.copytree(source, package / directory)
-    if not (package / "include").is_dir():
-        for source, relative in (
-            (repository / "sdk/kyna_embedding/include/kyna/language/native_abi.h", "kyna/language/native_abi.h"),
-            (repository / "sdk/kyna_embedding/include/kyna/language/native_abi_v2.h", "kyna/language/native_abi_v2.h"),
-            (repository / "library/native/include/kyna/native/adapter.hpp", "kyna/native/adapter.hpp"),
-        ):
-            target = package / "include" / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-    share = package / "share" / "kyna"
-    share.mkdir(parents=True)
-    for filename in ("README.md", "LICENSE"):
-        shutil.copy2(repository / filename, share / filename)
-    for directory in ("templates", "docs", "examples"):
-        shutil.copytree(repository / directory, share / directory)
+    sdk = package / "share/kyna/sdk"
+    sdk.mkdir(parents=True)
+    for name in ("Cargo.toml", "Cargo.lock", "LICENSE", "install.sh", "install.ps1"):
+        shutil.copy2(repository / name, sdk / name)
+    for directory in ("crates", "templates", "examples", "tests/rust_native"):
+        shutil.copytree(repository / directory, sdk / directory, ignore=shutil.ignore_patterns("target", "__pycache__"))
 
 
 def create_release(cli: pathlib.Path, repository: pathlib.Path, release: pathlib.Path) -> pathlib.Path:
@@ -142,22 +126,16 @@ def main() -> int:
             installed_alias = prefix / "bin" / f"kyna{suffix}"
             require(installed_cli.is_file(), "installer did not create the ky executable")
             require(installed_alias.is_file(), "installer did not create the kyna compatibility alias")
-            require((prefix / "share" / "kyna" / "README.md").is_file(), "installer omitted packaged documentation")
-            require((prefix / "share" / "kyna" / "templates" / "minimal" / "kyna.toml").is_file(),
-                    "installer omitted the project templates")
+            sdk = prefix / "share/kyna/sdk"
+            require((sdk / "Cargo.toml").is_file(), "installer omitted the Rust SDK workspace")
+            require((sdk / "templates/minimal/kyna.toml").is_file(), "installer omitted the project templates")
             require((prefix / "share" / "kyna" / "install-manifest.txt").is_file(),
                     "installer did not record its managed files")
             require(run(installed_cli, "--version").returncode == 0, "installed ky --version failed")
             require(run(installed_alias, "--version").returncode == 0, "installed kyna --version failed")
-            runtime_files = [p.relative_to(cli.parent.parent) for p in (cli.parent.parent / "lib/runtime").rglob("*") if p.is_file()]
-            for relative in runtime_files:
-                require((prefix / relative).is_file(), f"installer omitted runtime dependency: {relative}")
-            for name in ("native_abi.h", "native_abi_v2.h"):
-                header = prefix / "include/kyna/language" / name
-                require(header.is_file(), f"installer omitted native SDK header: {name}")
-                require(header.read_bytes() == (repository / "sdk/kyna_embedding/include/kyna/language" / name).read_bytes(),
-                        f"installer changed SDK header: {name}")
-
+            sdk_source = sdk / "crates/kyna-sdk/src/lib.rs"
+            require(sdk_source.read_bytes() == (repository / "crates/kyna-sdk/src/lib.rs").read_bytes(),
+                    "installed SDK source differs from the release")
             project = root / "hello"
             created = run(installed_cli, "--no-color", "--no-interactive", "new", project,
                           "--template", "minimal", "--no-git")
@@ -189,10 +167,7 @@ def main() -> int:
                         break
                     time.sleep(0.05)
             require(not installed_cli.exists() and not installed_alias.exists(), "self uninstall left executables behind")
-            for relative in runtime_files:
-                require(not (prefix / relative).exists(), f"self uninstall left managed runtime dependency: {relative}")
-            require(not (prefix / "include/kyna/language/native_abi_v2.h").exists(),
-                    "self uninstall left the managed native SDK header")
+            require(not sdk_source.exists(), "self uninstall left the managed Rust SDK behind")
         finally:
             server.shutdown()
             thread.join(timeout=5)

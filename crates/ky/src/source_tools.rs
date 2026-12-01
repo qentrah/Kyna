@@ -45,7 +45,7 @@ fn inspect(command: &str, args: &[OsString]) -> Result<(), String> {
             Some("--module-path") => paths.push(PathBuf::from(
                 iter.next().ok_or("--module-path requires a path")?,
             )),
-            Some("--no-color") => {}
+            Some("--no-color" | "--no-interactive") => {}
             _ if file.is_none() => file = Some(PathBuf::from(arg)),
             _ => return Err(format!("unexpected argument {}", arg.to_string_lossy())),
         }

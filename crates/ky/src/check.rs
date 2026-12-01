@@ -14,14 +14,14 @@ pub fn project_error(
             code,
             end_line: 1,
             end_column: 1,
-            diagnostic: kyna_sdk::Diagnostic {
+            diagnostic: Box::new(kyna_sdk::Diagnostic {
                 code,
                 message: message.to_owned(),
                 start: 0,
                 end: 0,
                 line: 1,
                 column: 1,
-            },
+            }),
         },
         json_output,
     )

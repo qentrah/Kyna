@@ -4,6 +4,7 @@ impl Frame<'_> {
     pub(super) fn expr(&mut self, expr: &Expr) -> Eval<Value> {
         use Expr::*;
         Ok(match expr {
+            At(_, inner) => self.expr(inner)?,
             Int(v) => (*v).into(),
             Float(v) => rt::Float(*v).into(),
             Bool(v) => (*v).into(),
@@ -26,12 +27,13 @@ impl Frame<'_> {
                 let roots = locals.values().map(Capture::id).collect();
                 let p = self.program.clone();
                 let f = f.clone();
-                rt::closure(f.params.len(), roots, move |this, g, d, args| {
-                    let mut nested = Frame::new(p.clone(), g, d);
-                    nested.this = this.clone();
-                    nested.locals = locals.clone();
-                    nested.call(&f, args)
-                })
+                self.globals
+                    .session_closure(f.params.len(), roots, move |this, g, d, args| {
+                        let mut nested = Frame::new(p.clone(), g, d);
+                        nested.this = this.clone();
+                        nested.locals = locals.clone();
+                        nested.call(&f, args)
+                    })
             }
             BoxValue(e) => self.expr(e)?,
             UnboxValue(t, e) => checked(*t, self.expr(e)?),
@@ -65,7 +67,7 @@ impl Frame<'_> {
             Call(i, operands) => {
                 let args = self.arguments(operands)?;
                 let mut nested = Frame::new(self.program.clone(), self.globals, self.depth + 1);
-                nested.call(&self.program.functions[*i], args)
+                nested.call_index(*i, args)
             }
             Invoke(f, operands) => {
                 let f = self.expr(f)?;

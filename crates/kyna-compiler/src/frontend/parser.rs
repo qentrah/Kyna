@@ -5,9 +5,9 @@ use super::scope::{Binding, Scope, Type};
 use super::{Diagnostic, Function, Program, Stmt};
 use std::collections::HashMap;
 
-struct Signature<'s> {
+struct Signature {
     id: usize,
-    params: Vec<(Token<'s>, Type)>,
+    params: Vec<Type>,
     result: Type,
     signature_id: usize,
     checked_result: Type,
@@ -19,7 +19,7 @@ pub(super) struct Parser<'s> {
     pub(super) expression_start: usize,
     pub(super) operand_depth: usize,
     pub(super) globals: Scope<'s>,
-    signatures: HashMap<&'s str, Signature<'s>>,
+    signatures: HashMap<&'s str, Signature>,
     pub(super) builtin_values: HashMap<&'s str, (usize, usize)>,
     pub(super) result: Option<Type>,
     pub(super) interfaces: super::interfaces::Interfaces<'s>,
@@ -37,7 +37,10 @@ pub(super) struct Parser<'s> {
     pub(super) current_closure: Option<&'s str>,
 }
 
-pub(super) fn program(tokens: Vec<Token<'_>>) -> Result<Program, Diagnostic> {
+pub(super) fn program<'s>(
+    tokens: Vec<Token<'s>>,
+    hosts: &'s [crate::host::HostFunction],
+) -> Result<Program, Diagnostic> {
     let interfaces = super::interfaces::Interfaces::index(&tokens)?;
     let classes = Classes::collect(&tokens)?;
     let contracts = super::contracts::Contracts::index(&tokens)?;
@@ -64,6 +67,19 @@ pub(super) fn program(tokens: Vec<Token<'_>>) -> Result<Program, Diagnostic> {
         current_closure: None,
         inferring: None,
     };
+    for (id, host) in hosts.iter().enumerate() {
+        let signature_id = p.contracts.signature(host.params.clone(), host.result);
+        p.signatures.insert(
+            &host.name,
+            Signature {
+                id,
+                params: host.params.clone(),
+                result: host.result,
+                signature_id,
+                checked_result: host.result,
+            },
+        );
+    }
     // Read top-level signatures before resolving bodies, including mutual recursion.
     let mut braces = 0usize;
     while !p.peek().text.is_empty() {
@@ -80,7 +96,7 @@ pub(super) fn program(tokens: Vec<Token<'_>>) -> Result<Program, Diagnostic> {
                     name.text,
                     Signature {
                         id,
-                        params,
+                        params: params.into_iter().map(|(_, ty)| ty).collect(),
                         result,
                         signature_id,
                         checked_result: result,
@@ -106,14 +122,23 @@ pub(super) fn program(tokens: Vec<Token<'_>>) -> Result<Program, Diagnostic> {
         body_offsets: Vec::new(),
         declarations: Vec::new(),
         cells: Default::default(),
-        functions: Vec::new(),
+        functions: hosts
+            .iter()
+            .map(|host| Function {
+                name: host.name.clone(),
+                params: host.params.clone(),
+                result: host.result,
+                cells: Default::default(),
+                body: Vec::new(),
+            })
+            .collect(),
         body: Vec::new(),
     };
     let mut globals = Scope::default();
     while !p.peek().text.is_empty() {
         let start = p.cursor;
         if p.take("type") {
-            let name = p.name()?;
+            let name = p.identifier()?;
             p.expect("=")?;
             let _ = p.type_name()?;
             p.expect(";")?;
@@ -219,16 +244,8 @@ impl<'s> Parser<'s> {
         Ok(token)
     }
 
-    pub(super) fn name(&mut self) -> Result<Token<'s>, Diagnostic> {
-        let token = self.identifier()?;
-        if matches!(token.text, "print" | "argInt") {
-            return Err(token.error("shadowing a native builtin is unsupported"));
-        }
-        Ok(token)
-    }
-
     pub(super) fn signature(&mut self) -> Result<ParsedSignature<'s>, Diagnostic> {
-        let name = self.name()?;
+        let name = self.identifier()?;
         let params = self.parameters()?;
         let inferred = !self.take(":");
         let ty = if !inferred {
@@ -272,7 +289,7 @@ impl<'s> Parser<'s> {
         self.expect("(")?;
         if !self.take(")") {
             loop {
-                let parameter = self.name()?;
+                let parameter = self.identifier()?;
                 self.expect(":")?;
                 if params
                     .iter()
@@ -291,7 +308,14 @@ impl<'s> Parser<'s> {
     }
 
     fn site(&mut self) -> Stmt {
-        let t = self.peek();
+        Stmt::Site(self.site_id(self.peek()))
+    }
+
+    pub(super) fn previous(&self) -> Token<'s> {
+        self.tokens[self.cursor - 1]
+    }
+
+    pub(super) fn site_id(&mut self, t: Token<'s>) -> usize {
         let site = super::SourceLocation {
             file: "<source>".into(),
             start: t.start,
@@ -301,7 +325,7 @@ impl<'s> Parser<'s> {
         };
         let id = self.sites.len();
         self.sites.push(site);
-        Stmt::Site(id)
+        id
     }
 
     pub(super) fn block(
@@ -312,16 +336,35 @@ impl<'s> Parser<'s> {
     ) -> Result<Vec<Stmt>, Diagnostic> {
         self.expect("{")?;
         scope.enter();
+        let mut prefix = self.predeclare_functions(scope)?;
+        let initially_visible = (!prefix.is_empty()).then(|| {
+            scope
+                .visible()
+                .into_values()
+                .map(|b| b.slot)
+                .collect::<std::collections::HashSet<_>>()
+        });
         let mut body = Vec::new();
         while !self.take("}") {
             if self.peek().text.is_empty() {
                 return Err(self.peek().error("expected '}'"));
             }
-            body.push(self.site());
-            body.push(self.statement(scope, in_function, depth)?);
+            let site = self.site();
+            let statement = self.statement(scope, in_function, depth)?;
+            if matches!((&statement,&initially_visible),(Stmt::Assign(_,super::Expr::Closure(_,captures)),Some(slots)) if captures.iter().all(|(slot,_)|slots.contains(slot)))
+            {
+                prefix.push(statement);
+            } else {
+                body.push(site);
+                body.push(statement);
+            }
         }
         scope.leave();
-        Ok(body)
+        if prefix.is_empty() {
+            return Ok(body);
+        }
+        prefix.extend(body);
+        Ok(prefix)
     }
 
     pub(super) fn statement(
@@ -350,7 +393,7 @@ impl<'s> Parser<'s> {
             let body = self.block(scope, in_function, depth + 1)?;
             let catch = if self.take("catch") {
                 self.expect("(")?;
-                let name = self.name()?;
+                let name = self.identifier()?;
                 self.expect(")")?;
                 scope.enter();
                 let slot = scope.bind(name, Type::Any, false)?;
@@ -428,7 +471,12 @@ impl<'s> Parser<'s> {
                     )
                 }
             }
-        } else if self.take("print") {
+        } else if self.peek().text == "print"
+            && self.find_binding(scope, "print").is_none()
+            && !self.signatures.contains_key("print")
+            && self.current_closure != Some("print")
+        {
+            self.cursor += 1;
             self.expect("(")?;
             let mut values = Vec::new();
             if !self.take(")") {
@@ -454,11 +502,15 @@ impl<'s> Parser<'s> {
                 } else {
                     rhs.boxed()
                 };
-                let target = match lhs.expr {
+                let (target_site, target) = match lhs.expr {
+                    super::Expr::At(id, inner) => (Some(id), *inner),
+                    expr => (None, expr),
+                };
+                let target = match target {
                     super::Expr::UnboxValue(_, inner) if lhs.field_type.is_some() => *inner,
                     expr => expr,
                 };
-                match target {
+                let assignment = match target {
                     super::Expr::Global(slot) if lhs.field_type.is_some() => {
                         Stmt::AssignGlobal(slot, rhs)
                     }
@@ -467,6 +519,10 @@ impl<'s> Parser<'s> {
                         Stmt::SetMember(*container, field, rhs)
                     }
                     _ => return Err(at.error("invalid assignment target")),
+                };
+                match target_site {
+                    Some(id) => Stmt::Block(vec![Stmt::Site(id), assignment]),
+                    None => assignment,
                 }
             } else {
                 Stmt::Eval(lhs.expr)
@@ -488,7 +544,7 @@ impl<'s> Parser<'s> {
     ) -> Result<Stmt, Diagnostic> {
         let mutable = matches!(self.peek().text, "var" | "let");
         self.cursor += 1;
-        let name = self.name()?;
+        let name = self.identifier()?;
         if !in_function && depth == 0 && self.signatures.contains_key(name.text) {
             return Err(name.error("name already declared"));
         }
@@ -497,8 +553,13 @@ impl<'s> Parser<'s> {
         } else {
             None
         };
-        self.expect("=")?;
-        let value = self.statement_expression(scope)?;
+        let value = if self.take("=") {
+            self.statement_expression(scope)?
+        } else if annotation == Some(Type::Any) {
+            Value::new(super::Expr::Null, Type::Null)
+        } else {
+            return Err(name.error("a non-any binding requires an initializer"));
+        };
         let ty = annotation.unwrap_or(value.ty);
         let expr = self.coerce(value, ty, name)?;
         if !in_function && depth == 0 {
@@ -614,7 +675,7 @@ impl<'s> Parser<'s> {
             let args = args
                 .into_iter()
                 .zip(&sig.params)
-                .map(|(v, (_, ty))| {
+                .map(|(v, ty)| {
                     self.coerce(v, *ty, name)
                         .map_err(|e| e.with_code("KSEM1202"))
                 })
@@ -661,7 +722,7 @@ pub(super) fn always_returns(body: &[Stmt]) -> bool {
     })
 }
 
-fn is_keyword(word: &str) -> bool {
+pub(super) fn is_keyword(word: &str) -> bool {
     matches!(
         word,
         "var"

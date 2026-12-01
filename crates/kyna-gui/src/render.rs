@@ -16,10 +16,8 @@ impl App {
 fn children(ui: &mut egui::Ui, items: &[i64], actions: &mut Vec<Rc<dyn Fn()>>) {
     for &id in items {
         ui.push_id(id, |ui| {
-            let group = STATE.with_borrow_mut(|s| {
-                let Some(node) = s.nodes.get_mut(&id) else {
-                    return None;
-                };
+            let group = with_state_mut(|s| {
+                let node = s.nodes.get_mut(&id)?;
                 match &mut node.widget {
                     Widget::Window(..) | Widget::Column => {
                         return Some((false, node.children.clone()))
@@ -89,9 +87,9 @@ impl eframe::App for App {
             } else {
                 c"KYNA_ANDROID_INACTIVE"
             });
-            let events = STATE.with_borrow(|s| s.subscriptions.keys().copied().collect::<Vec<_>>());
+            let events = with_state(|s| s.subscriptions.keys().copied().collect::<Vec<_>>());
             for id in events {
-                let cb = STATE.with_borrow(|s| match s.subscriptions.get(&id) {
+                let cb = with_state(|s| match s.subscriptions.get(&id) {
                     Some(Subscription::Lifecycle(cb)) => Some(cb.clone()),
                     _ => None,
                 });
@@ -101,7 +99,7 @@ impl eframe::App for App {
             }
         }
         let now = Instant::now();
-        let due = STATE.with_borrow(|s| {
+        let due = with_state(|s| {
             s.subscriptions
                 .iter()
                 .filter_map(|(id, ev)| {
@@ -116,20 +114,20 @@ impl eframe::App for App {
                 .collect::<Vec<_>>()
         });
         for id in due {
-            let event = STATE.with_borrow_mut(|s| s.subscriptions.remove(&id));
+            let event = with_state_mut(|s| s.subscriptions.remove(&id));
             if let Some(Subscription::Timer(_, cb)) = event {
                 cb();
                 ctx.request_repaint();
             }
         }
-        if STATE.with_borrow(|s| s.close) {
+        if with_state(|s| s.close) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let mut actions = Vec::new();
         children(ui, &[self.root], &mut actions);
-        let extra = STATE.with_borrow(|s| {
+        let extra = with_state(|s| {
             s.windows
                 .iter()
                 .filter(|&&id| id != self.root)
@@ -147,7 +145,7 @@ impl eframe::App for App {
                     .with_inner_size(size),
                 |ui, _| {
                     if ui.ctx().input(|i| i.viewport().close_requested()) {
-                        STATE.with_borrow_mut(|s| s.windows.retain(|w| *w != id));
+                        with_state_mut(|s| s.windows.retain(|w| *w != id));
                     }
                     children(ui, &[id], &mut actions);
                 },

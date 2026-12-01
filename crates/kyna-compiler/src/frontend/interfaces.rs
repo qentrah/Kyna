@@ -46,7 +46,7 @@ impl<'s> Parser<'s> {
         let mut params = vec![];
         if self.take("<") {
             loop {
-                let p = self.name()?;
+                let p = self.identifier()?;
                 if params.contains(&p.text) {
                     return Err(p.error("duplicate generic parameter"));
                 }
@@ -60,7 +60,7 @@ impl<'s> Parser<'s> {
         Ok(params)
     }
     pub(super) fn interface_declaration(&mut self) -> Result<(), Diagnostic> {
-        let name = self.name()?;
+        let name = self.identifier()?;
         if self.classes.id(name.text).is_some() {
             return Err(name.error("duplicate type declaration"));
         }
@@ -114,7 +114,7 @@ impl<'s> Parser<'s> {
         let mut record = Record::default();
         if self.take("extends") {
             loop {
-                let parent = self.name()?;
+                let parent = self.identifier()?;
                 if self.interfaces.contains(parent.text) {
                     let id = self.interface_ref(parent, 0)?;
                     let base = &self.interfaces.records[id];
@@ -147,7 +147,7 @@ impl<'s> Parser<'s> {
                 continue;
             }
             if self.take("[") {
-                self.name()?;
+                self.identifier()?;
                 self.expect(":")?;
                 let key = self.type_name()?;
                 self.expect("]")?;
@@ -158,7 +158,7 @@ impl<'s> Parser<'s> {
                 continue;
             }
             let method = self.take("fn") || self.take("func");
-            let member = self.name()?;
+            let member = self.identifier()?;
             let optional = self.take("?");
             if method || self.peek().text == "(" {
                 let params = self.parameters()?.into_iter().map(|(_, ty)| ty).collect();

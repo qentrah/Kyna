@@ -103,6 +103,7 @@ pub enum Stmt {
 
 #[derive(Debug, Clone)]
 pub enum Expr {
+    At(usize, Box<Expr>),
     Int(i64),
     Char(char),
     Global(usize),
@@ -165,7 +166,25 @@ pub enum Comparison {
 }
 
 pub fn parse(source: &str) -> Result<Program, Diagnostic> {
-    parser::program(lexer::scan(source)?)
+    parse_with_hosts(source, &[])
+}
+
+pub(crate) fn parse_with_hosts(
+    source: &str,
+    hosts: &[crate::host::HostFunction],
+) -> Result<Program, Diagnostic> {
+    parser::program(lexer::scan(source)?, hosts)
+}
+
+pub(crate) fn host_name_allowed(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !parser::is_keyword(name)
+        && !matches!(name, "print" | "log" | "argInt")
+        && builtins::signature(name, 0).is_none()
 }
 
 #[cfg(test)]
@@ -176,13 +195,20 @@ mod tests {
     fn resolves_calls_and_parameters_and_binding_slots() {
         let p = parse("print(f(3, 4)); fn f(x: int, y: int): int { var z = x + y * 2; return z; }")
             .unwrap();
+        let [Stmt::Site(_), Stmt::Print(values)] = p.body.as_slice() else {
+            panic!("unexpected module body: {:?}", p.body);
+        };
+        assert!(matches!(values.as_slice(), [Expr::At(_, call)]
+            if matches!(&**call, Expr::Call(0, args) if args.len() == 2)));
+        let [Stmt::Site(_), Stmt::Let(2, Expr::At(_, sum)), Stmt::Site(_), Stmt::Return(Expr::Local(2))] =
+            p.functions[0].body.as_slice()
+        else {
+            panic!("unexpected function body: {:?}", p.functions[0].body);
+        };
         assert!(
-            matches!(p.body.as_slice(), [Stmt::Print(values)] if matches!(values.as_slice(), [Expr::Call(0, args)] if args.len() == 2))
+            matches!(&**sum, Expr::Add(x, product) if matches!(**x, Expr::Local(0))
+            && matches!(&**product, Expr::At(_, op) if matches!(&**op, Expr::Mul(_, _))))
         );
-        assert!(matches!(p.functions[0].body.as_slice(),
-            [Stmt::Let(2, Expr::Add(x, product)), Stmt::Return(Expr::Local(2))]
-            if matches!(**x, Expr::Local(0)) && matches!(**product, Expr::Mul(_, _))
-        ));
     }
 
     #[test]
@@ -248,7 +274,16 @@ mod tests {
             "fn factory(n:int):any { var x=n; fn next():int { x=x+1; return x; } return next; }",
         )
         .unwrap();
-        assert!(program.functions[0].cells.contains(&1));
+        let factory = &program.functions[0];
+        let local = factory
+            .body
+            .iter()
+            .find_map(|stmt| match stmt {
+                Stmt::Let(slot, Expr::Local(0)) => Some(slot),
+                _ => None,
+            })
+            .expect("factory initializes x from its parameter");
+        assert!(factory.cells.contains(local));
         parse("outer: loop(var i=0; i<3; i=i+1) { while(true) { continue outer; } }").unwrap();
         assert!(parse("fn f():void {loop(;;){fn nested():void {break;} }}").is_err());
     }
@@ -291,7 +326,7 @@ mod tests {
         let p = parse("/* π */\r\n# comment\nset min = -9223372036854775808; // min\n").unwrap();
         assert!(matches!(
             p.body.as_slice(),
-            [Stmt::DefineGlobal(0, Expr::BoxValue(v))] if matches!(**v, Expr::Int(i64::MIN))
+            [Stmt::Site(_), Stmt::DefineGlobal(0, Expr::BoxValue(v))] if matches!(**v, Expr::Int(i64::MIN))
         ));
         assert!(parse("print(9223372036854775808);").is_err());
     }

@@ -48,14 +48,14 @@ impl Sources {
             code: d.code,
             end_line: at.line,
             end_column: at.column + at.end - at.start,
-            diagnostic: Diagnostic {
+            diagnostic: Box::new(Diagnostic {
                 code: d.code,
                 message: d.message,
                 start: at.start,
                 end: at.end,
                 line: at.line,
                 column: at.column,
-            },
+            }),
         }
     }
 }

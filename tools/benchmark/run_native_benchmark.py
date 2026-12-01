@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare verified geometry and GUI workloads with equivalent direct C++ calls."""
+"""Measure compiled geometry and GUI workloads."""
 import argparse
 import hashlib
 import json
@@ -55,34 +55,24 @@ def main():
         parser.error("use at least three measured repetitions")
     root = pathlib.Path(__file__).resolve().parents[2]
     build, ky = args.build.resolve(), args.ky.resolve()
-    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
-    report = {"schema": "kyna.native-workloads/v1", "informational": True,
+    build.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    report = {"schema": "kyna.native-workloads/v2", "informational": True,
               "platform": platform.platform(), "warmups": 2,
               "repetitions": args.repetitions, "workloads": {}}
     for name, expected in [("geometry", "4000"), ("gui", "1000")]:
         source = root / "tools/benchmark/programs/native" / (name + ".ky")
-        cpp_source = source.with_suffix(".cpp")
-        candidates = list((build / "native").glob(f"*kyna_{name}.*"))
-        candidates += list((build / "native/Release").glob(f"*kyna_{name}.*"))
-        library = next((p for p in candidates if p.suffix in {".so", ".dll", ".dylib"}), None)
-        if library is None:
-            raise RuntimeError(f"Build the {name} adapter first")
-        suffix = ".exe" if os.name == "nt" else ""
-        cpp = build / (f"kyna_{name}_benchmark" + suffix)
-        if not cpp.exists():
-            cpp = build / "Release" / cpp.name
-        cpp_measurement = sample([str(cpp)], expected, args.repetitions, environment)
-        native_measurement = sample([str(ky), "--native-library", str(library),
-                                     "run", str(source)], expected, args.repetitions, environment)
-        fingerprint = hashlib.sha256(source.read_bytes() + cpp_source.read_bytes()).hexdigest()
+        binary = build / (name + (".exe" if os.name == "nt" else ""))
+        started = time.perf_counter()
+        subprocess.run([ky, "build", source, "-o", binary], check=True)
+        compile_seconds = time.perf_counter() - started
         report["workloads"][name] = {
             "correct": True, "expected_output": expected, "iterations": 1000,
-            "source_sha256": fingerprint, "library_sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
-            "cpp": cpp_measurement, "kyna": native_measurement,
-            "cpp_binary_bytes": cpp.stat().st_size, "native_artifact_bytes": library.stat().st_size,
-            "cli_bytes": ky.stat().st_size,
-            "ratio": native_measurement["median_seconds"] / cpp_measurement["median_seconds"]}
-    report["measurement_scope"] = "Process startup, source checking and execution; not isolated binding overhead."
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "kyna": sample([str(binary)], expected, args.repetitions, environment),
+            "compile_seconds": compile_seconds, "native_artifact_bytes": binary.stat().st_size,
+            "cli_bytes": ky.stat().st_size}
+    report["measurement_scope"] = "Compiled executable startup and execution"
     if args.baseline:
         baseline = json.loads(args.baseline.read_text())
         if baseline.get("schema") != report["schema"] or baseline.get("platform") != report["platform"]:
@@ -93,7 +83,7 @@ def main():
                 raise RuntimeError(f"Baseline workload changed: {name}")
             workload["baseline_change_percent"] = {
                 engine: (workload[engine]["median_seconds"] / before[engine]["median_seconds"] - 1) * 100
-                for engine in ["cpp", "kyna"]}
+                for engine in ["kyna"]}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(args.output)

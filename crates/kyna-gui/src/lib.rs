@@ -67,10 +67,41 @@ struct State {
     close: bool,
     icon: Option<egui::IconData>,
 }
-thread_local! {static STATE:RefCell<State>=RefCell::default();}
+// Compiled applications use the thread's default state. Embedders activate the
+// state of their own session while evaluating GUI operations and callbacks.
+#[derive(Default, Clone)]
+pub struct GuiSession(Rc<RefCell<State>>);
+
+thread_local! { static ACTIVE: RefCell<GuiSession> = RefCell::default(); }
+
+impl GuiSession {
+    pub fn activate(&self) -> ActiveSession {
+        ActiveSession(ACTIVE.replace(self.clone()))
+    }
+}
+
+#[must_use]
+pub struct ActiveSession(GuiSession);
+impl Drop for ActiveSession {
+    fn drop(&mut self) {
+        ACTIVE.replace(self.0.clone());
+    }
+}
+
+fn current() -> Rc<RefCell<State>> {
+    ACTIVE.with_borrow(|session| session.0.clone())
+}
+
+fn with_state<T>(f: impl FnOnce(&State) -> T) -> T {
+    f(&current().borrow())
+}
+fn with_state_mut<T>(f: impl FnOnce(&mut State) -> T) -> T {
+    f(&mut current().borrow_mut())
+}
+
 type GuiResult<T> = Result<T, String>;
 fn insert(parent: Option<i64>, widget: Widget) -> GuiResult<i64> {
-    STATE.with_borrow_mut(|s| {
+    with_state_mut(|s| {
         let id = s.next.checked_add(1).ok_or("GUI handle space exhausted")?;
         if let Some(parent) = parent {
             let node = s.nodes.get_mut(&parent).ok_or("unknown GUI parent")?;
@@ -127,7 +158,7 @@ pub fn button(parent: i64, label: &str, callback: impl Fn() + 'static) -> GuiRes
     )
 }
 pub fn read(handle: i64) -> GuiResult<String> {
-    STATE.with_borrow(
+    with_state(
         |s| match &s.nodes.get(&handle).ok_or("unknown GUI item")?.widget {
             Widget::Input(s) | Widget::Label(s) | Widget::Button(s, _) => Ok(s.clone()),
             _ => Ok(String::new()),
@@ -148,7 +179,7 @@ pub fn draw(parent: i64, points: &[[f64; 2]], color: &str) -> GuiResult<i64> {
     insert(Some(parent), Widget::Drawing(vertices, color))
 }
 fn subscribe(event: Subscription) -> GuiResult<i64> {
-    STATE.with_borrow_mut(|s| {
+    with_state_mut(|s| {
         s.next = s.next.checked_add(1).ok_or("GUI handle space exhausted")?;
         s.subscriptions.insert(s.next, event);
         Ok(s.next)
@@ -164,7 +195,7 @@ pub fn after(ms: i64, callback: impl Fn() + 'static) -> GuiResult<i64> {
     ))
 }
 pub fn unsubscribe(id: i64) -> GuiResult<()> {
-    STATE.with_borrow_mut(|s| {
+    with_state_mut(|s| {
         s.subscriptions
             .remove(&id)
             .map(drop)
@@ -179,7 +210,7 @@ pub fn icon(path: &str) -> GuiResult<()> {
         .map_err(|e| format!("expected a readable local image: {e}"))?
         .into_rgba8();
     let (width, height) = img.dimensions();
-    STATE.with_borrow_mut(|s| {
+    with_state_mut(|s| {
         s.icon = Some(egui::IconData {
             rgba: img.into_raw(),
             width,
@@ -189,16 +220,16 @@ pub fn icon(path: &str) -> GuiResult<()> {
     Ok(())
 }
 pub fn quit() {
-    STATE.with_borrow_mut(|s| s.close = true);
+    with_state_mut(|s| s.close = true);
 }
 pub fn run() -> GuiResult<()> {
     struct Running;
     impl Drop for Running {
         fn drop(&mut self) {
-            STATE.with_borrow_mut(|s| s.running = false);
+            with_state_mut(|s| s.running = false);
         }
     }
-    STATE.with_borrow_mut(|s| {
+    with_state_mut(|s| {
         if s.running {
             return Err("GUI event loop is already running".to_owned());
         }
@@ -210,13 +241,13 @@ pub fn run() -> GuiResult<()> {
     // Timers can be registered before a window exists. A callback can open
     // the first window, at which point the platform event loop takes over.
     let root = loop {
-        if STATE.with_borrow(|s| s.close) {
+        if with_state(|s| s.close) {
             return Ok(());
         }
-        if let Some(id) = STATE.with_borrow(|s| s.windows.first().copied()) {
+        if let Some(id) = with_state(|s| s.windows.first().copied()) {
             break id;
         }
-        let next = STATE.with_borrow(|s| {
+        let next = with_state(|s| {
             s.subscriptions
                 .iter()
                 .filter_map(|(&id, sub)| match sub {
@@ -229,12 +260,12 @@ pub fn run() -> GuiResult<()> {
             return Ok(());
         };
         std::thread::sleep(at.saturating_duration_since(Instant::now()));
-        let timer = STATE.with_borrow_mut(|s| s.subscriptions.remove(&id));
+        let timer = with_state_mut(|s| s.subscriptions.remove(&id));
         if let Some(Subscription::Timer(_, callback)) = timer {
             callback();
         }
     };
-    let (title, viewport) = STATE.with_borrow(|s| {
+    let (title, viewport) = with_state(|s| {
         let Widget::Window(title, size) = &s.nodes[&root].widget else {
             unreachable!()
         };

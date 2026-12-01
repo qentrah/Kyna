@@ -26,13 +26,13 @@ Install the same preview directly on macOS or Linux without a JavaScript
 package manager:
 
 ```sh
-curl -fsSL https://github.com/Up-to-code/Kyna/releases/download/v1.0.0-preview.3/install.sh | sh -s -- --channel preview --version 1.0.0-preview.3
+curl -fsSL https://github.com/qentrah/Kyna/releases/download/v1.0.0-preview.3/install.sh | sh -s -- --channel preview --version 1.0.0-preview.3
 ```
 
 Windows PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm 'https://github.com/Up-to-code/Kyna/releases/download/v1.0.0-preview.3/install.ps1'))) -Channel preview -Version 1.0.0-preview.3
+& ([scriptblock]::Create((irm 'https://github.com/qentrah/Kyna/releases/download/v1.0.0-preview.3/install.ps1'))) -Channel preview -Version 1.0.0-preview.3
 ```
 
 Preview scripts require an explicit version so they never resolve an unsigned
@@ -49,9 +49,9 @@ npm outdated --global @kyna-language/cli                # inspect available upda
 After the first signed stable release, omit the tag or use
 `@kyna-language/cli@latest`.
 
-The release action derives the npm version from the Git tag, downloads and executes the newly published GitHub binary as a smoke test, and then publishes that immutable npm version. A stable tag advances npm's `latest` distribution tag; a prerelease tag advances `preview`. Re-running a completed version repairs its distribution tag instead of attempting to overwrite the published package.
+The release action derives the npm version from the Git tag, runs the published GitHub binary as a smoke test, and stages the npm archive for publication by its owner.
 
-The Git tag is the release trigger and version source. Push a tag matching the version declared by the root CMake project, or manually run the release workflow while selecting that existing tag:
+The Git tag is the release trigger and version source. Push a tag matching the version declared by the root Cargo workspace, or manually run the release workflow while selecting that existing tag:
 
 ```sh
 git tag v1.0.0
@@ -77,11 +77,11 @@ This is the current zero-clone installation path. Homebrew, Scoop, WinGet, and L
 - `install.sh`, `install.ps1`, `SHA256SUMS`, and the canonical `@kyna-language/cli` npm package
 - GitHub build-provenance attestations
 
-Each CLI archive contains `bin/ky`, the `bin/kyna` alias, templates, the license, documentation, and runnable examples. Stable macOS binaries are Developer ID signed and notarized; stable Windows binaries are Authenticode signed. Missing signing credentials block a stable release. Unsigned tagged builds must be marked prerelease and installed with an explicit version.
+Each CLI archive contains `bin/ky`, the `bin/kyna` alias, the Rust SDK workspace under `share/kyna/sdk`, dependency licenses, templates and runnable examples. Stable macOS binaries are Developer ID signed and notarized; stable Windows binaries are Authenticode signed. Missing signing credentials block a stable release. Unsigned tagged builds must be marked prerelease and installed with an explicit version.
 
 ## Container and Dev Container
 
-Tagged releases publish `ghcr.io/up-to-code/kyna:<version>` for Linux amd64 and arm64. The image runs as a non-root user and exposes port 3000; the application must explicitly choose `0.0.0.0` when container ingress is intended. Native binaries remain the primary experience.
+Tagged releases publish `ghcr.io/qentrah/kyna:<version>` for Linux amd64 and arm64. The image runs as a non-root user and exposes port 3000; the application must explicitly choose `0.0.0.0` when container ingress is intended. Native binaries remain the primary experience.
 
 The repository’s `.devcontainer` definition installs `ky`, recommends the Kyna VS Code extension, enables format-on-save, and forwards port 3000.
 

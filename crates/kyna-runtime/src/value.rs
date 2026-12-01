@@ -164,7 +164,19 @@ impl Value {
     }
 }
 
+impl Object {
+    /// Copy the current fields so host code can re-enter Kyna without borrowing the object.
+    pub fn fields(&self) -> BTreeMap<Text,Value> {
+        self.0.borrow().clone()
+    }
+}
+
 impl Array {
+    /// Copy the current elements, preserving the identity of nested Kyna values.
+    pub fn elements(&self) -> Vec<Value> {
+        self.0.borrow().clone()
+    }
+
     fn display_with(
         &self,
         f: &mut fmt::Formatter<'_>,
@@ -197,11 +209,13 @@ impl Display for Array {
 }
 impl Display for Object {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "<{}>",
-            self.1.as_ref().map_or("object", |c| c.name.as_ref())
-        )
+        let class = self.1.as_ref().map_or("object", |c| c.name.as_ref());
+        if class == "Error" {
+            if let Some(Value::Text(message)) = self.0.borrow().get("message") {
+                return f.write_str(message);
+            }
+        }
+        write!(f, "<{class}>")
     }
 }
 
@@ -343,6 +357,17 @@ impl PartialOrd for Value {
 #[derive(Clone, Default)]
 pub struct Globals(Rc<RefCell<Vec<Option<Value>>>>);
 impl Globals {
+    /// Create an embedded closure which can only run against these global bindings.
+    pub fn session_closure<F>(&self, arity:usize, captured: Vec<usize>, call:F) -> Value
+    where F: Fn(&Value,&Globals,usize,Vec<Value>)->Value + 'static {
+        let owner = Rc::downgrade(&self.0);
+        closure(arity,captured,move |this,globals,depth,args| {
+            if !std::ptr::eq(owner.as_ptr(), Rc::as_ptr(&globals.0)) {
+                fail("KNATIVE1005", "callback belongs to a different Kyna session");
+            }
+            call(this,globals,depth,args)
+        })
+    }
     pub fn get(&self, id: usize) -> Value {
         self.0
             .borrow()

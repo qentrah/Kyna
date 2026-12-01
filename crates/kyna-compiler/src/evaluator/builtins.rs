@@ -13,6 +13,47 @@ macro_rules! functions {
     };
 }
 pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Value {
+    #[cfg(feature = "interactive")]
+    if name.starts_with("service_") || name.starts_with("geometry_") || name.starts_with("ml_") {
+        return functions!(name,args;
+            service_json_parse(s),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
+            service_toml_parse(s),service_toml_stringify(o),service_xml_parse(s),service_xml_stringify(o),
+            service_fetch_url(s),service_fetch(s,o),service_try_url(s),service_try_fetch(s,o),service_response_text(o),
+            service_response_json(o),service_http_get(s),service_parse_ip(s),service_db(s,q),service_db_params(s,q,p),
+            service_sha256(s),service_info(s),service_warn(s),service_error(s),service_info_fields(s,f),
+            service_warn_fields(s,f),service_error_fields(s,f),service_reply_options(b,o),service_reply(b),
+            service_reply_json_status(v,s),service_reply_json(v),service_redirect_status(u,s),service_redirect(u),
+            service_server(),service_server_options(o),geometry_orientation(a,b,c),geometry_distance(a,b),
+            geometry_intersection(a,b,c,e),geometry_hull(a),geometry_load_mesh(p),geometry_inspect_mesh(h),
+            geometry_volume(h),ml_train(x,y),ml_predict(h,x),ml_dispose(h)
+        );
+    }
+    #[cfg(feature = "interactive-gui")]
+    if name.starts_with("gui_") {
+        match name {
+            "gui_after" => {
+                let [ms, f] = args
+                    .try_into()
+                    .unwrap_or_else(|_: Vec<Value>| unreachable!());
+                return rt::gui_after(g, d, rt::coerce(ms), f).into();
+            }
+            "gui_button" => {
+                let [p, t, f] = args
+                    .try_into()
+                    .unwrap_or_else(|_: Vec<Value>| unreachable!());
+                return rt::gui_button(g, d, rt::coerce(p), rt::coerce(t), f).into();
+            }
+            "gui_on_lifecycle" => {
+                let [f] = args
+                    .try_into()
+                    .unwrap_or_else(|_: Vec<Value>| unreachable!());
+                return rt::gui_on_lifecycle(g, d, f).into();
+            }
+            _ => (),
+        }
+        return functions!(name,args;gui_window(t,w,h),gui_row(p),gui_column(p),gui_input(p,t),gui_text(p,t),
+            gui_read(h),gui_icon(p),gui_unsubscribe(h),gui_draw(p,pts,c),gui_run(),gui_quit());
+    }
     match name {
         "log" => return rt::log(args).into(),
         "array_concat" => return rt::array_concat(args).into(),

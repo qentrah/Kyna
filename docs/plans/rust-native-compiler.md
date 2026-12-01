@@ -35,9 +35,9 @@ target/release/ky build examples/language/recursive_functions.kyna -o ./recursiv
 ./recursive-functions
 ```
 
-The executable prints `factorial(6) 720` and `fibonacci(10) 55`. Additional examples exercise closures, classes, interfaces, exceptions, and module imports. Compatibility work continues on static diagnostics, project tooling, and editor integration. The C++ source tree remains available while its fixtures are run against the new compiler.
+The executable prints `factorial(6) 720` and `fibonacci(10) 55`. Additional examples exercise closures, classes, interfaces, exceptions, and module imports. Compatibility work continues on static diagnostics, project tooling, and editor integration. The pinned C++ baseline is available in revision `fc361b3`. Its recorded language cases run against the Rust CLI in CI.
 
-Run `cargo test --workspace --locked` for Rust tests. With the C++ release CLI built, run `python3 tests/rust_native/verify_parity.py build-release/bin/ky target/release/ky` to compare successful programs and runtime failures against the C++ CLI. Successful runs must match stdout, stderr, and exit status. Failure cases compare exit status, stdout, and diagnostic code. Source excerpts and runtime stack traces remain a gap.
+Run `cargo test --workspace --locked` for Rust tests. Run `python3 tests/rust_native/verify_legacy_cases.py target/release/ky` for the recorded expectations. With a separately built C++ reference executable, run `python3 tests/rust_native/verify_parity.py build-release/bin/ky target/release/ky` to compare successful programs and runtime failures against the C++ CLI. Successful runs must match stdout, stderr, and exit status. Failure cases compare exit status, stdout, and diagnostic code. Source excerpts and runtime stack traces remain a gap.
 
 ### First macOS arm64 measurement
 

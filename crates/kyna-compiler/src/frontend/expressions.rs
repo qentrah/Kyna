@@ -20,6 +20,11 @@ impl Value {
         }
     }
 
+    fn at(mut self, site: usize) -> Self {
+        self.expr = Expr::At(site, Box::new(self.expr));
+        self
+    }
+
     pub fn boxed(self) -> Expr {
         if self.ty.dynamic() {
             self.expr
@@ -212,7 +217,9 @@ impl<'s> Parser<'s> {
                 break;
             }
             self.cursor += 1;
-            value = value.binary(op, self.expression(scope, precedence + 1)?)?;
+            value = value
+                .binary(op, self.expression(scope, precedence + 1)?)?
+                .at(self.site_id(op));
         }
         Ok(value)
     }
@@ -277,10 +284,12 @@ impl<'s> Parser<'s> {
             return Ok(value);
         }
         if self.take("new") {
-            return self.construct(scope);
+            let object = self.construct(scope)?;
+            return Ok(object.at(self.site_id(self.previous())));
         }
         if self.take("super") {
-            return self.super_call(scope, token);
+            let call = self.super_call(scope, token)?;
+            return Ok(call.at(self.site_id(self.previous())));
         }
         if self.take("self") {
             let id = self
@@ -427,14 +436,16 @@ impl<'s> Parser<'s> {
             self.cursor += 1;
             let member = self.identifier()?;
             if let Some(id) = self.classes.id(name.text) {
-                return self.static_member(id, member, scope);
+                let value = self.static_member(id, member, scope)?;
+                return Ok(value.at(self.site_id(self.previous())));
             }
             name.text = super::builtins::namespace_builtin(name.text, member.text)
                 .ok_or_else(|| member.coded("KSEM2404", "unknown builtin namespace member"))?;
         }
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
-            return self.call(name, args);
+            let call = self.call(name, args)?;
+            return Ok(call.at(self.site_id(self.previous())));
         }
         if let Some((id, signature)) = self.function_id(name.text) {
             return Ok(Value::new(Expr::Function(id), Type::Func(signature)));
@@ -558,11 +569,15 @@ impl<'s> Parser<'s> {
                 if matches!(value.ty, Type::Array | Type::List(_)) {
                     self.expect("(")?;
                     let args = self.arguments(scope, ")")?;
-                    value = self.array_method(value, member, args)?;
+                    value = self
+                        .array_method(value, member, args)?
+                        .at(self.site_id(self.previous()));
                     continue;
                 }
                 if let Type::Class(id) = value.ty {
-                    value = self.member(value, id, member, scope)?;
+                    value = self
+                        .member(value, id, member, scope)?
+                        .at(self.site_id(self.previous()));
                     continue;
                 }
                 if let Type::Record(id) = value.ty {
@@ -584,7 +599,7 @@ impl<'s> Parser<'s> {
                     );
                     result.method = record.methods.contains_key(member.text);
                     result.field_type = Some(ty);
-                    value = result;
+                    value = result.at(self.site_id(member));
                     continue;
                 }
                 if value.ty == Type::Null {
@@ -596,7 +611,8 @@ impl<'s> Parser<'s> {
                 value = Value::new(
                     Expr::Member(Box::new(value.expr), member.text.to_owned()),
                     Type::Any,
-                );
+                )
+                .at(self.site_id(member));
             } else if self.take("[") {
                 let token = self.peek();
                 let key = self.expression(scope, 0)?;
@@ -629,6 +645,7 @@ impl<'s> Parser<'s> {
                 } else {
                     value = Value::new(expr, Type::Any);
                 }
+                value = value.at(self.site_id(self.previous()));
             } else if self.take("(") {
                 let at = self.peek();
                 let args = self.arguments(scope, ")")?;
@@ -665,7 +682,8 @@ impl<'s> Parser<'s> {
                         Expr::UnboxValue(result, Box::new(expr))
                     },
                     result,
-                );
+                )
+                .at(self.site_id(self.previous()));
             } else {
                 return Ok(value);
             }

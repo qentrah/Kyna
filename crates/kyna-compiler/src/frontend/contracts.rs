@@ -97,7 +97,7 @@ impl<'s> Parser<'s> {
         self.nested_type(0)
     }
     pub(super) fn type_alias(&mut self) -> Result<(), Diagnostic> {
-        let name = self.name()?;
+        let name = self.identifier()?;
         self.expect("=")?;
         let ty = self.nested_type(0)?;
         self.expect(";")?;

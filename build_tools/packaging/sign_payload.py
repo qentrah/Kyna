@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sign release payloads, validate signatures, and refresh their byte inventories."""
-import argparse, base64, hashlib, json, os, pathlib, plistlib, shutil, subprocess, sys, tempfile
+import argparse, base64, hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile
 from portable_runtime import digest
 
 
@@ -45,14 +45,10 @@ def main():
                 run('security', 'unlock-keychain', '-p', key_password, keychain)
                 run('security', 'import', certificate, '-k', keychain, '-P', password, '-T', '/usr/bin/codesign')
                 run('security', 'set-key-partition-list', '-S', 'apple-tool:,apple:', '-s', '-k', key_password, keychain)
-                entitlements = directory / 'runtime.plist'
-                # Native packages are explicitly trusted plug-ins. Qt's QML engine uses JIT.
-                entitlements.write_bytes(plistlib.dumps({'com.apple.security.cs.disable-library-validation': True,
-                                                         'com.apple.security.cs.allow-jit': True}))
                 for root, file, inventory, binaries in inventories:
                     for path in binaries:
                         run('codesign', '--force', '--options', 'runtime', '--timestamp', '--keychain', keychain,
-                            '--entitlements', entitlements, '--sign', identity, path)
+                            '--sign', identity, path)
                         run('codesign', '--verify', '--strict', path)
             finally:
                 run('security', 'delete-keychain', keychain)
@@ -62,8 +58,6 @@ def main():
                 raise RuntimeError('Windows SDK signing tool is missing')
             for root, file, inventory, binaries in inventories:
                 for path in binaries:
-                    if path.name.lower() not in ('ky.exe', 'kyna.exe') and not path.name.lower().startswith('kyna_'):
-                        continue  # Keep third-party publisher signatures intact.
                     run(tools[-1], 'sign', '/fd', 'SHA256', '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256',
                         '/f', certificate, '/p', password, path)
                     run(tools[-1], 'verify', '/pa', path)

@@ -23,7 +23,7 @@ export { sub, someValue };
 - one source file defines a module identity;
 - `export` adds a declaration to the module's public table; `export default` marks the default export; `export { a, b }` re-exports named declarations;
 - `import "path" as name` loads and caches a module, analyzes it once, then exposes only exports;
-- after a successful check, a dependency writes a contract cache in the user-local cache directory; the next compile skips re-checking that dependency's body when the compiler contract version and exact source bytes of the module and its transitive dependencies still match. Checked function and binding contracts are serialized with the stamp. The entry module is always analyzed. Set `KYNA_DISABLE_EXPORT_CACHE` to turn this off. Dependency-provided `.kyc` sidecars are ignored. `KYNA_EXPORT_CACHE_DIR` explicitly overrides the user-local cache directory for a trusted caller or test harness. Class shapes still come from the parsed AST;
+- successful checks can reuse resolution edits for dependency modules. Set `KYNA_DISABLE_EXPORT_CACHE` to disable the local cache or set `KYNA_EXPORT_CACHE_DIR` to an absolute cache directory;
 - JavaScript-style imports bind each imported name (or the whole namespace for `import * as`) to the module's exported symbols;
 - resolution uses the importing file's directory first, followed by configured library roots;
 - cycles are diagnosed with an import stack;
@@ -60,10 +60,4 @@ results, and generic interface contracts remain checked across module boundaries
 Type re-export lists name existing bindings; direct `export ... from` syntax is
 not supported.
 
-For explicit C++ module loading, see [Native bindings](native-bindings.md).
-
-Checked export cache records include the Kyna release version and a SHA-256 build
-fingerprint of explicit compiler/checker source lists and their checked type/syntax
-contracts. CMake watches those inputs and rebuilds the cache version when they
-change. Foreign cache versions are misses. Source stamps still compare exact
-transitive source bytes, including same-size edits with restored timestamps.
+For Rust module loading, use `kyna_sdk::modules::ModuleProgram`. The SDK stores successful name-resolution edits under a versioned cache header. It fingerprints module paths, source bytes and dependency stamps with SHA-256. Editor overlays bypass disk cache entries.

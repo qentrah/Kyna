@@ -10,6 +10,7 @@
 //! ```
 
 pub mod modules;
+pub use kyna_compiler::host;
 use std::path::Path;
 
 /// Check the source for errors in the supported native language subset.

@@ -4,6 +4,7 @@ mod evaluator;
 mod frontend;
 pub use evaluator::Session;
 mod gui_project;
+pub mod host;
 pub mod source;
 
 pub use frontend::{Declaration, Diagnostic, SourceLocation};

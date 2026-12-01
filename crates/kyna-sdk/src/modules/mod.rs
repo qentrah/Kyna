@@ -3,6 +3,7 @@ mod cache;
 mod imports;
 mod loader;
 mod package;
+mod scopes;
 mod source_map;
 use crate::{Diagnostic, SourceToken};
 use loader::Loader;
@@ -18,7 +19,7 @@ use std::{
 pub struct ModuleError {
     pub file: PathBuf,
     pub code: &'static str,
-    pub diagnostic: Diagnostic,
+    pub diagnostic: Box<Diagnostic>,
     pub end_line: usize,
     pub end_column: usize,
 }
@@ -50,14 +51,14 @@ fn issue(
         code,
         end_line,
         end_column,
-        diagnostic: Diagnostic {
+        diagnostic: Box::new(Diagnostic {
             code,
             message: message.into(),
             start: t.offset,
             end: t.offset + t.text.len(),
             line: t.line,
             column: t.column,
-        },
+        }),
     }
 }
 
@@ -93,7 +94,7 @@ impl ModuleProgram {
                 ModuleError {
                     file: file.to_owned(),
                     code: diagnostic.code,
-                    diagnostic,
+                    diagnostic: Box::new(diagnostic),
                     end_line,
                     end_column,
                 }

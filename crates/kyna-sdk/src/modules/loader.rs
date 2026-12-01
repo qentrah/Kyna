@@ -426,6 +426,7 @@ impl<'a> Loader<'a> {
             self.loaded.insert(path.to_owned(), exports.clone());
             return Ok(exports);
         }
+        let locals = super::scopes::LocalNames::collect(&tokens, |name| names.contains_key(name));
         let mut edits = Vec::new();
         let mut delimiters = Vec::new();
         i = 0;
@@ -454,7 +455,8 @@ impl<'a> Loader<'a> {
                     && tokens
                         .get(i + 2)
                         .is_some_and(|t| matches!(t.text, "loop" | "while")));
-            let identifier = t.kind == "identifier" && !property && !label;
+            let identifier =
+                t.kind == "identifier" && !property && !label && !locals.contains(t.text, i);
             let bound = identifier && aliases.contains(t.text);
             match t.text {
                 "(" | "[" | "{" => delimiters.push(t.text),
@@ -462,21 +464,6 @@ impl<'a> Loader<'a> {
                     delimiters.pop();
                 }
                 _ => (),
-            }
-            if bound
-                && (i > 0
-                    && matches!(
-                        tokens[i - 1].kind,
-                        "fn" | "var" | "const" | "class" | "intf" | "type"
-                    )
-                    || tokens.get(i + 1).is_some_and(|t| t.text == ":"))
-            {
-                return Err(issue(
-                    path,
-                    t,
-                    "K4003",
-                    "shadowing an imported name is unsupported",
-                ));
             }
             if identifier {
                 if let Some(name) = names.get(t.text) {

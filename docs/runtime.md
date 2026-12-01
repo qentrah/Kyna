@@ -1,7 +1,5 @@
-# Runtime model
+# Runtime
 
-`Value` stores null, bool, int64, double, string, char, object, function, or class. Numeric representation is preserved (`num` does not erase int versus float). `Object` owns a closed field map and points to its `Class`. `Function` stores a declaration, lexical closure, and optional receiver. `Class` stores methods, static fields, and a parent class.
+The native backend embeds Kyna runtime operations in generated code. Mutable arrays, objects, closures and bound methods can share references. The cycle collector tracks weak references to heap nodes, counts internal edges, identifies externally held roots, and breaks unreachable cycles. Exception handling and diagnostic reporting use source locations recorded by the frontend.
 
-Calls allocate a child `Environment` containing parameters and (for methods) `self`. The environment chain implements lexical lookup and closures. Assignment searches the chain but refuses immutable cells. `new` allocates an instance, initializes declared fields, and invokes `init`. Objects are owned by the tracing `Heap`; automatic mark-and-sweep runs at safe statement boundaries, and `collectGarbage()` provides an explicit diagnostic hook.
-
-The compatibility interpreter remains tree-walking for constructs not yet migrated. The primary compiler path lowers source through HIR and verified MIR into validated register bytecode. No source-to-source translation, host-language eval, or hidden dynamic fallback is used.
+Kyna applications import optional services through compiler-owned builtins. The backend includes the matching Rust adapter and dependencies when required. GUI callbacks execute on the application event loop. The interactive evaluator uses the same Kyna runtime values.

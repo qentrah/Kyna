@@ -4,3 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+kyna-services = { path = "../kyna-services", optional = true }
+kyna-science = { path = "../kyna-science", optional = true }
+kyna-gui = { path = "../kyna-gui", optional = true }
+
+[features]
+interactive = ["dep:kyna-services", "dep:kyna-science"]
+interactive-gui = ["dep:kyna-gui"]

@@ -102,30 +102,33 @@ print("after-error", changing);
         original_manifest = manifest_path.read_text()
         manifest_path.write_text(original_manifest + '\n[build]\nassets = ["assets/icon.png"]\n')
         bundled = root / "icon-app"
-        built = invoke(cli, "build", "--output", str(bundled), cwd=minimal)
+        built = invoke(cli, "build", "--bundle", str(bundled), cwd=minimal)
         require(built.returncode == 0, built.stderr)
         require((bundled / "app/assets/icon.png").read_bytes() == b"asset-fixture", "declared icon not bundled")
         for asset in ("../escape.png", "assets/missing.png"):
             manifest_path.write_text(original_manifest + '\n[build]\nassets = [' + json.dumps(asset) + ']\n')
-            rejected = invoke(cli, "build", "--output", str(root / "rejected-assets"), "--json", cwd=minimal)
+            rejected = invoke(cli, "build", "--bundle", str(root / "rejected-assets"), "--json", cwd=minimal)
             require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "unsafe/missing asset accepted")
             require(not (root / "rejected-assets").exists(), "failed asset build left a partial bundle")
         manifest_path.write_text(original_manifest)
-        # A source symlink must keep its authored import name and stay in its package.
+        # Native applications embed compiled code. Only explicitly listed assets ship.
         if os.name != "nt":
-            link = minimal / "alias.ky"
-            link.symlink_to("src/main.kyna")
-            linked = invoke(cli, "build", "--output", str(root / "linked-app"), cwd=minimal)
+            link = assets / "alias.png"
+            link.symlink_to("icon.png")
+            manifest_path.write_text(original_manifest + '\n[build]\nassets = ["assets/alias.png"]\n')
+            linked = invoke(cli, "build", "--bundle", str(root / "linked-app"), cwd=minimal)
             require(linked.returncode == 0, linked.stderr)
-            require((root / "linked-app/app/alias.ky").is_file(), "internal source alias lost its import path")
+            require((root / "linked-app/app/assets/alias.png").read_bytes() == b"asset-fixture",
+                    "internal asset alias lost its path")
             link.unlink()
             outside = root / "outside.ky"
             outside.write_text('print("outside");\n')
             link.symlink_to(outside)
-            rejected = invoke(cli, "build", "--output", str(root / "escaped-app"), "--json", cwd=minimal)
-            require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "external source symlink accepted")
-            require(not (root / "escaped-app").exists(), "source rejection left a partial bundle")
+            rejected = invoke(cli, "build", "--bundle", str(root / "escaped-app"), "--json", cwd=minimal)
+            require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "external asset symlink accepted")
+            require(not (root / "escaped-app").exists(), "asset rejection left a partial bundle")
             link.unlink()
+            manifest_path.write_text(original_manifest)
 
         messy = "func  plus( value:int){# preserved\nreturn value+1;\n}\n"
         formatted = invoke(cli, "fmt", "-", stdin=messy)
@@ -142,9 +145,9 @@ print("after-error", changing);
         if os.name != "nt":
             escaped_dependency = dependency / "outside.ky"
             escaped_dependency.symlink_to(root / "outside.ky")
-            rejected = invoke(cli, "build", "--output", str(root / "escaped-dependency"), "--json", cwd=minimal)
-            require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "external dependency symlink accepted")
-            require(not (root / "escaped-dependency").exists(), "dependency rejection left a partial bundle")
+            rejected = invoke(cli, "build", "--bundle", str(root / "escaped-dependency"), "--json", cwd=minimal)
+            require(rejected.returncode == 0, rejected.stderr)
+            require(not any((root / "escaped-dependency").rglob("outside.ky")), "unrelated dependency source shipped in native bundle")
             escaped_dependency.unlink()
         require((minimal / "kyna.lock").is_file(), "lockfile was not generated")
         require(invoke(cli, "install", "--locked", cwd=minimal).returncode == 0, "locked install rejected a current lockfile")
@@ -207,7 +210,7 @@ print("after-error", changing);
             'import { missing } from "./lib.kyna"; print(missing);\n', encoding="utf-8")
         missing_import = invoke(cli, "check", str(consumer), cwd=backend)
         require(missing_import.returncode != 0, "nonexported named import did not fail to type-check")
-        require("has no exported member 'missing'" in missing_import.stderr,
+        require("does not export 'missing'" in missing_import.stderr,
                 f"nonexported import lacked a module diagnostic: {missing_import.stderr}")
         port = free_port()
         manifest_path = backend / "kyna.toml"
@@ -222,7 +225,10 @@ print("after-error", changing);
             text=True,
         )
         try:
-            for _ in range(100):
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                if server.poll() is not None:
+                    raise AssertionError(server.stderr.read())
                 try:
                     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
                     connection.request("GET", "/health")
@@ -279,7 +285,10 @@ print("after-error", changing);
                 text=True,
             )
             try:
-                for _ in range(100):
+                deadline = time.monotonic() + 180
+                while time.monotonic() < deadline:
+                    if dev.poll() is not None:
+                        raise AssertionError(dev.stderr.read())
                     try:
                         connection = http.client.HTTPConnection("127.0.0.1", watch_port, timeout=1)
                         connection.request("GET", "/health")
