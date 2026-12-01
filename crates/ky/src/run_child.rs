@@ -25,6 +25,9 @@ pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
         let terminate = flag::register_usize(SIGTERM, signal.clone(), SIGTERM as usize)?;
         let result = (|| {
             let mut child = command.spawn()?;
+            // Short commands finish during startup. Back off for servers and
+            // other long-lived children while keeping signal handling responsive.
+            let mut delay = Duration::from_micros(250);
             loop {
                 if let Some(status) = child.try_wait()? {
                     return Ok(match status.signal() {
@@ -38,7 +41,8 @@ pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
                     child.wait()?;
                     return Ok(ExitStatus::from_raw((128 + n as i32) << 8));
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_millis(20));
             }
         })();
         unregister(terminate);
