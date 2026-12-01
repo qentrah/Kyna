@@ -283,10 +283,16 @@ pub fn run() -> GuiResult<()> {
     return android_loop::run(&title, options, root);
 
     #[cfg(not(target_os = "android"))]
+    let layout_start = std::env::var_os("KYNA_GUI_MEASURE_LAYOUT").map(|_| Instant::now());
+    #[cfg(not(target_os = "android"))]
     eframe::run_native(
         &title,
         options,
-        Box::new(move |_| Ok(Box::new(render::App::new(root)))),
+        Box::new(move |_| {
+            Ok(Box::new(
+                render::App::new(root).with_layout_timing(layout_start),
+            ))
+        }),
     )
     .map_err(|e| e.to_string())
 }

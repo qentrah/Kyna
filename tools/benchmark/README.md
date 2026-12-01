@@ -11,6 +11,8 @@ python3 tools/benchmark/run_native_benchmark.py --build build-benchmark \
 
 It checks hull coordinates and the delivery of 1,000 timer callbacks, then records executable size, wall time and peak RSS. Use `--baseline native-baseline.json` on subsequent runs to compare timings.
 
+Use `--ui-only` to run the timer workload and two real-window workloads with 16 and 256 rows. Each row contains a label, text field and button. The window tests report time from entering the desktop event loop through the first completed egui layout pass. This includes opening the window and initializing the renderer. The first layout pass is also timed on its own. GPU presentation is outside that measurement. The report also includes total process wall time and peak RSS where supported. CI runs the UI suite in Xvfb and uploads the samples as `native-ui-benchmarks`.
+
 To compare native Kyna execution with optimized C++, run this in a full checkout with a C++17 compiler installed.
 
 ```sh

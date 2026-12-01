@@ -65,6 +65,18 @@ jobs:
         run: xvfb-run -a cargo run --release --locked -p kyna-gui --example window_smoke
       - name: Build CLI binaries
         run: cargo build --locked --release -p ky
+      - name: Benchmark native UI layout and timers
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          xvfb-run -a python tools/benchmark/run_native_benchmark.py --ui-only \
+            --build "$RUNNER_TEMP/kyna-ui" --ky "$CLI" --repetitions 3 \
+            --output "$RUNNER_TEMP/ui-timings.json"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: native-ui-benchmarks
+          path: ${{ runner.temp }}/ui-timings.json
       - name: Check out the C++ benchmark sources
         if: runner.os != 'Windows'
         uses: actions/checkout@v7

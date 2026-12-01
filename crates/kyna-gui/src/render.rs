@@ -3,13 +3,20 @@ use super::*;
 pub(super) struct App {
     root: i64,
     focused: Option<bool>,
+    first_layout: Option<Instant>,
 }
 impl App {
     pub fn new(root: i64) -> Self {
         Self {
             root,
             focused: None,
+            first_layout: None,
         }
+    }
+    #[cfg(not(target_os = "android"))]
+    pub fn with_layout_timing(mut self, started: Option<Instant>) -> Self {
+        self.first_layout = started;
+        self
     }
 }
 
@@ -126,6 +133,7 @@ impl eframe::App for App {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let layout_started = self.first_layout.map(|_| Instant::now());
         let mut actions = Vec::new();
         children(ui, &[self.root], &mut actions);
         let extra = with_state(|s| {
@@ -150,6 +158,14 @@ impl eframe::App for App {
                     }
                     children(ui, &[id], &mut actions);
                 },
+            );
+        }
+        if let Some((started, layout_started)) = self.first_layout.take().zip(layout_started) {
+            let completed = Instant::now();
+            eprintln!(
+                "KYNA_GUI_FIRST_LAYOUT_NS={} PASS_NS={}",
+                (completed - started).as_nanos(),
+                (completed - layout_started).as_nanos(),
             );
         }
         for cb in actions {
