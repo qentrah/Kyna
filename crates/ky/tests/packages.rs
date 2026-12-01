@@ -92,9 +92,12 @@ fn native_bundle_stages_declared_assets_and_rejects_escape() {
     assert_eq!(successful(result), "payload\n");
     #[cfg(unix)]
     std::os::unix::fs::symlink(bundle.join("SHA256SUMS"), root.join("external")).unwrap();
-    let mut invalid = vec!["../outside", "missing"];
-    #[cfg(unix)]
-    invalid.push("external");
+    let invalid = [
+        "../outside",
+        "missing",
+        #[cfg(unix)]
+        "external",
+    ];
     for asset in invalid {
         fs::write(root.join("kyna.toml"), manifest(asset)).unwrap();
         let rejected = ky(&root, &["build", "--bundle", "../bad", "--json"]);

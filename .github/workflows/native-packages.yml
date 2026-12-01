@@ -27,8 +27,7 @@ permissions:
   attestations: write
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Preserve long native dependency builds and their reusable binary caches.
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   select-desktop:
     if: inputs.desktop-target != 'android-arm64'
@@ -56,6 +55,7 @@ jobs:
             output.write('matrix='+json.dumps({'include':selected})+'\n')
           PYCODE
   desktop:
+    name: Build and test ${{ matrix.target }} apps
     needs: select-desktop
     strategy:
       fail-fast: false
@@ -63,36 +63,45 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - name: Install software OpenGL for the Windows GUI test
+        if: runner.os == 'Windows'
+        uses: ssciwr/setup-mesa-dist-win@2dfeaebfa514f74c2b8cd8d27108c31486d33e72 # v3
+      - name: Install X11 runtime for the packaged GUI
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0 xvfb xauth
       - run: cargo build --release --locked -p ky
       - name: Build and run the desktop apps
         if: runner.os != 'Linux'
-        run: python3 build_tools/packaging/stage_rust.py apps desktop-apps
+        run: python build_tools/packaging/stage_rust.py apps desktop-apps
       - name: Build and run the desktop apps on X11
         if: runner.os == 'Linux'
-        run: xvfb-run -a python3 build_tools/packaging/stage_rust.py apps desktop-apps
+        run: xvfb-run -a python build_tools/packaging/stage_rust.py apps desktop-apps
       - name: Sign stable macOS applications
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'macOS'
         env:
           CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-        run: python3 build_tools/packaging/sign_payload.py desktop-apps
+        run: python build_tools/packaging/sign_payload.py desktop-apps
       - name: Sign stable Windows applications
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'Windows'
         env:
           CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: python3 build_tools/packaging/sign_payload.py desktop-apps
+        run: python build_tools/packaging/sign_payload.py desktop-apps
       - name: Notarize stable macOS applications
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'macOS'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: python3 build_tools/packaging/notarize_payload.py desktop-apps
+        run: python build_tools/packaging/notarize_payload.py desktop-apps
       - name: Archive desktop applications
         run: tar -czf kyna-native-apps-${{ matrix.target }}.tar.gz -C desktop-apps .
       - uses: actions/attest-build-provenance@v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           subject-path: kyna-native-apps-${{ matrix.target }}.tar.gz
       - uses: actions/upload-artifact@v7
@@ -100,6 +109,7 @@ jobs:
           name: native-${{ matrix.target }}
           path: kyna-native-apps-${{ matrix.target }}.tar.gz
   android-arm64:
+    name: Build and sign Android smoke APKs
     if: ${{ !inputs.desktop-target || inputs.desktop-target == 'all' || inputs.desktop-target == 'android-arm64' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -148,6 +158,7 @@ jobs:
           path: kyna-emulator.apk
 
   android-emulator-smoke:
+    name: Test Android suspend and resume
     if: inputs.android-emulator-smoke || github.event_name == 'pull_request'
     needs: android-arm64
     runs-on: ubuntu-24.04
