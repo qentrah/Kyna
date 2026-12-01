@@ -282,19 +282,19 @@ print("after-error", changing);
                 encoding="utf-8",
             )
             watched_route = backend / "src/routes/health.kyna"
-            good_route = watched_route.read_text(encoding="utf-8")
-            dev = subprocess.Popen(
-                [str(cli), "run", "dev", "--no-color", "--no-interactive"],
-                cwd=backend,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
+            dev_log = root / "dev.log"
+            with dev_log.open("w", encoding="utf-8") as log:
+                dev = subprocess.Popen(
+                    [str(cli), "run", "dev", "--no-color", "--no-interactive"],
+                    cwd=backend,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
             try:
                 deadline = time.monotonic() + 180
                 while time.monotonic() < deadline:
                     if dev.poll() is not None:
-                        raise AssertionError(dev.stderr.read())
+                        raise AssertionError(dev_log.read_text(encoding="utf-8"))
                     try:
                         connection = http.client.HTTPConnection("127.0.0.1", watch_port, timeout=1)
                         connection.request("GET", "/health")
@@ -309,7 +309,16 @@ print("after-error", changing);
                     raise AssertionError("ky run dev did not start the watched server")
 
                 watched_route.write_text("export func broken( {\n", encoding="utf-8")
-                time.sleep(0.6)
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    output = dev_log.read_text(encoding="utf-8")
+                    if "Check failed" in output:
+                        break
+                    if dev.poll() is not None:
+                        raise AssertionError(output)
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError(f"ky dev did not report the broken route: {output}")
                 connection = http.client.HTTPConnection("127.0.0.1", watch_port, timeout=2)
                 connection.request("GET", "/health")
                 response = connection.getresponse()
@@ -318,9 +327,15 @@ print("after-error", changing);
                 require(response.status == 200,
                         "ky dev stopped the last good server after a failed check")
             finally:
-                watched_route.write_text(good_route, encoding="utf-8")
+                # This project is temporary. Restoring the route here would
+                # trigger another build while we are testing SIGINT shutdown.
                 dev.send_signal(signal.SIGINT)
-                dev.wait(timeout=10)
+                try:
+                    dev.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    dev.kill()
+                    dev.wait(timeout=10)
+                    raise
             require(dev.returncode == 130,
                     f"ky run dev Ctrl-C exit code was {dev.returncode}, expected 130")
 
