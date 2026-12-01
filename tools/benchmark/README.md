@@ -47,3 +47,13 @@ Use `--published-spectral` for the Benchmarks Game spectral-norm workload. This 
 Set `KYNA_PRECOMPILE_RUNTIME=1` to reuse a statically linked runtime library when building standalone Kyna programs. The first build prepares the library for the current Rust toolchain. Subsequent fresh executables can reuse it. Programs that use GUI, science, or service crates continue through their regular Cargo build. Keep the cache private to the build user because it contains linkable code.
 
 Pass `--compare-precompiled` to the benchmark runner to measure both Kyna build paths. The benchmark uses a new cache, reports the first build including runtime precompilation separately, and compares subsequent fresh app builds in rotating order. Either path can be timed alongside an existing C++ executable without recompiling C++.
+
+### Published n-body workload
+
+Run the five-body simulation with verified energy output at 1,000 and 5,000,000 steps.
+
+```sh
+python3 tools/benchmark/compare_cpp.py --published-nbody --compare-precompiled --rounds 8 --output build-benchmark/nbody.json
+```
+
+The 1,000-step output comes from the [Benchmarks Game reference](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/nbody-output.txt). The 5,000,000-step expectation was recorded from Kyna's boxed implementation. The report includes published C++ timings from a separate machine. For a local run at the published 50,000,000-step input, build `programs/published/nbody.ky` with `ky build` and pass `50000000` to the resulting executable.

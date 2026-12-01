@@ -20,7 +20,7 @@ struct Source {
 struct Frame {
     cells: std::collections::BTreeSet<usize>,
     loops: Vec<usize>,
-    local_arrays: std::collections::BTreeSet<usize>,
+    local_arrays: std::collections::BTreeMap<usize, local_arrays::LocalArray>,
     guarded: bool,
     result: Option<Type>,
 }
@@ -103,13 +103,11 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
                 }
             }
             if let Expr::Index(array, key, true) = e.as_ref() {
-                if *ty == Type::Int {
-                    if let Some(slot) = local_array_slot(out, array) {
-                        out.push_str("{let key=");
-                        emit_expr(out, key);
-                        write!(out, ";rt::local_int_read(&v{slot},key)}}").unwrap();
-                        return;
-                    }
+                if let Some(slot) = local_array_slot(out, array) {
+                    out.push_str("{let key=");
+                    emit_expr(out, key);
+                    write!(out, ";rt::local_scalar_read(&v{slot},key)}}").unwrap();
+                    return;
                 }
                 let scalar_reader = match ty {
                     Type::Int => Some("array_index_int"),
@@ -296,7 +294,7 @@ fn scalar_without_mutation(expr: &Expr) -> bool {
 
 fn local_array_slot(out: &Source, expr: &Expr) -> Option<usize> {
     match expr {
-        Expr::Local(slot) if out.frame.local_arrays.contains(slot) => Some(*slot),
+        Expr::Local(slot) if out.frame.local_arrays.contains_key(slot) => Some(*slot),
         _ => None,
     }
 }
@@ -477,12 +475,22 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 emit_try(out, body, catch, finally);
                 continue;
             }
-            Stmt::LetEmptyIntArray(slot) if out.frame.local_arrays.contains(slot) => {
-                writeln!(out, "let mut v{slot}: Vec<i64> = Vec::new();").unwrap();
-                continue;
-            }
-            Stmt::LetEmptyIntArray(slot) => {
-                emit_statements(out, &[Stmt::Let(*slot, Expr::Array(Vec::new()))]);
+            Stmt::LetScalarArray(slot, element, entries) => {
+                if let Some(storage) = out.frame.local_arrays.get(slot) {
+                    let ty = rust_type(element);
+                    if storage.can_grow || entries.len() > 32 {
+                        write!(out, "let mut v{slot}: Vec<{ty}> = vec![").unwrap();
+                    } else {
+                        write!(out, "let mut v{slot}: [{ty}; {}] = [", entries.len()).unwrap();
+                    }
+                    for entry in entries {
+                        emit_scalar_initializer(out, entry);
+                        out.push(',');
+                    }
+                    out.push_str("];\n");
+                } else {
+                    emit_statements(out, &[Stmt::Let(*slot, Expr::Array(entries.clone()))]);
+                }
                 continue;
             }
             Stmt::Let(i, e) if out.frame.cells.contains(i) => {
@@ -531,25 +539,30 @@ fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 out.push_str("return rt::Null;\n");
                 continue;
             }
-            Stmt::SetIndex(x, k, Expr::BoxValue(v), true, Some(Type::Int)) => {
+            Stmt::SetIndex(x, k, Expr::BoxValue(v), true, Some(ty @ (Type::Int | Type::Float))) => {
                 if let Some(slot) = local_array_slot(out, x) {
                     out.push_str("{let key=");
                     emit_expr(out, k);
                     out.push_str(";let item=");
                     emit_expr(out, v);
-                    writeln!(out, ";rt::local_int_write(&mut v{slot},key,item);}}").unwrap();
-                    continue;
+                    writeln!(out, ";rt::local_scalar_write(&mut v{slot},key,item);}}").unwrap();
+                } else if *ty == Type::Int {
+                    emit_array_index(
+                        out,
+                        "array_index_write_int",
+                        x,
+                        k,
+                        scalar_without_mutation(v),
+                    );
+                    out.push(',');
+                    emit_expr(out, v);
+                    out.push_str(");\n");
+                } else {
+                    emit_array_index(out, "array_index_write", x, k, false);
+                    out.push(',');
+                    emit_boxed(out, v);
+                    out.push_str(");\n");
                 }
-                emit_array_index(
-                    out,
-                    "array_index_write_int",
-                    x,
-                    k,
-                    scalar_without_mutation(v),
-                );
-                out.push(',');
-                emit_expr(out, v);
-                out.push_str(");\n");
                 continue;
             }
             Stmt::SetIndex(x, k, v, true, _) => {

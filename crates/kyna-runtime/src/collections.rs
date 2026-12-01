@@ -25,7 +25,7 @@ fn local_array_offset(key: i64) -> usize {
 }
 
 #[inline]
-pub fn local_int_read(array: &[i64], key: i64) -> i64 {
+pub fn local_scalar_read<T: Copy>(array: &[T], key: i64) -> T {
     match array.get(local_array_offset(key)) {
         Some(&value) => value,
         None => array_index_out_of_bounds(key, array.len()),
@@ -33,7 +33,7 @@ pub fn local_int_read(array: &[i64], key: i64) -> i64 {
 }
 
 #[inline]
-pub fn local_int_write(array: &mut [i64], key: i64, new: i64) {
+pub fn local_scalar_write<T>(array: &mut [T], key: i64, new: T) {
     let len = array.len();
     match array.get_mut(local_array_offset(key)) {
         Some(value) => *value = new,

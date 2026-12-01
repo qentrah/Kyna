@@ -89,7 +89,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
     functions!(name,args;
         array_push(a,v),array_last(a),array_get(a,i),array_set(a,i,v),array_contains(a,v),array_index(a,v),
         array_clear(a),array_reverse(a),array_join_plain(a),array_join(a,s),array_copy(a),array_tail(a,s),array_slice(a,s,e),
-        value_len(v),type_of(v),to_string(v),user_error(v),text_contains(s,n),text_find(s,n),text_tail(s,i),
+        value_len(v),type_of(v),to_string(v),float_sqrt(v),user_error(v),text_contains(s,n),text_find(s,n),text_tail(s,i),
         text_slice(s,i,j),text_replace(s,n,r),text_trim(s),text_lower(s),text_upper(s),text_split(s,n),
         read_file(p),write_file(p,s),file_exists(p),create_directory(p),remove_path(p),list_directory(p),
         os_name(),os_architecture(),working_directory(),terminal_interactive(),terminal_color(),process_env(k),

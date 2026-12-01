@@ -65,6 +65,7 @@ pub(super) fn array_method(member: &str) -> Option<&'static str> {
 
 pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'static str> {
     Some(match (namespace, member) {
+        ("math", "sqrt") => "mathSqrt",
         ("os", "name") => "osName",
         ("os", "cwd") => "osWorkingDirectory",
         ("os", "architecture") => "osArchitecture",
@@ -168,6 +169,7 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "@array.slice" => ("array_slice", &[Array, Int, Int], Array),
         "len" => ("value_len", &[Any], Int),
         "typeOf" => ("type_of", &[Any], Text),
+        "mathSqrt" => ("float_sqrt", &[Float], Float),
         "toString" => ("to_string", &[Any], Text),
         "error" => ("user_error", &[Any], Void),
         "textContains" => ("text_contains", &[Text, Text], Bool),

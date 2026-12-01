@@ -81,7 +81,7 @@ pub struct Function {
 pub enum Stmt {
     Site(usize),
     Let(usize, Expr),
-    LetEmptyIntArray(usize),
+    LetScalarArray(usize, Type, Vec<Expr>),
     DefineGlobal(usize, Expr),
     AssignGlobal(usize, Expr),
     Assign(usize, Expr),

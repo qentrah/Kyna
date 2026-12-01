@@ -89,6 +89,11 @@ pub fn float_mul(a: Float, b: Float) -> Float {
 }
 
 #[inline]
+pub fn float_sqrt(value: Float) -> Float {
+    Float(value.0.sqrt())
+}
+
+#[inline]
 pub fn divide(a: Float, b: Float) -> Float {
     if b.0 == 0.0 {
         fail("KRT2201", "division by zero");

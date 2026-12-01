@@ -1,14 +1,29 @@
-//! Select integer arrays whose handles are never observed outside supported operations.
+//! Select numeric arrays whose handles are never observed outside supported operations.
 use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn analyze(body: &[Stmt], captures: &BTreeSet<usize>) -> BTreeSet<usize> {
+pub(super) struct LocalArray {
+    pub element: Type,
+    pub can_grow: bool,
+}
+
+pub(super) fn analyze(body: &[Stmt], captures: &BTreeSet<usize>) -> BTreeMap<usize, LocalArray> {
     let mut usage = Usage::default();
     usage.statements(body);
     usage
         .candidates
-        .retain(|slot| !captures.contains(slot) && !usage.escapes.contains(slot));
-    usage.candidates
+        .into_iter()
+        .filter(|(slot, _)| !captures.contains(slot) && !usage.escapes.contains(slot))
+        .map(|(slot, element)| {
+            (
+                slot,
+                LocalArray {
+                    element,
+                    can_grow: usage.growing.contains(&slot),
+                },
+            )
+        })
+        .collect()
 }
 
 // Heap counters expose even otherwise-private array allocations. Disable this
@@ -24,7 +39,8 @@ pub(super) fn observes_heap(program: &Program) -> bool {
 
 #[derive(Default)]
 struct Usage {
-    candidates: BTreeSet<usize>,
+    candidates: BTreeMap<usize, Type>,
+    growing: BTreeSet<usize>,
     escapes: BTreeSet<usize>,
     observes_heap: bool,
 }
@@ -38,14 +54,21 @@ impl Usage {
 
     fn statement(&mut self, statement: &Stmt) {
         match statement {
-            Stmt::LetEmptyIntArray(slot) => {
-                self.candidates.insert(*slot);
+            Stmt::LetScalarArray(slot, ty, entries) => {
+                self.candidates.insert(*slot, *ty);
+                self.expressions(entries);
             }
             Stmt::Assign(slot, value) => {
                 self.escapes.insert(*slot);
                 self.expression(value);
             }
-            Stmt::SetIndex(Expr::Local(_), index, Expr::BoxValue(value), true, Some(Type::Int)) => {
+            Stmt::SetIndex(
+                Expr::Local(_),
+                index,
+                Expr::BoxValue(value),
+                true,
+                Some(Type::Int | Type::Float),
+            ) => {
                 self.expression(index);
                 self.expression(value);
             }
@@ -111,7 +134,7 @@ impl Usage {
             Expr::Local(slot) => {
                 self.escapes.insert(*slot);
             }
-            Expr::UnboxValue(Type::Int, inner) => {
+            Expr::UnboxValue(Type::Int | Type::Float, inner) => {
                 if let Expr::Index(array, index, true) = inner.as_ref() {
                     if matches!(array.as_ref(), Expr::Local(_)) {
                         self.expression(index);
@@ -122,11 +145,12 @@ impl Usage {
             }
             Expr::Builtin(builtin, args) => {
                 self.observes_heap |= builtin.runtime == "gc_stats";
-                if let ("push", [Expr::Local(_), Expr::BoxValue(value)]) =
+                if let ("push", [Expr::Local(slot), Expr::BoxValue(value)]) =
                     (builtin.runtime, args.as_slice())
                 {
-                    // A candidate is a checked array<int> and push checks its
-                    // argument against that element type before boxing it.
+                    // The frontend checks a typed array's pushed element
+                    // before boxing it.
+                    self.growing.insert(*slot);
                     self.expression(value);
                 } else {
                     self.expressions(args);
@@ -209,7 +233,10 @@ pub(super) enum ArrayOperation {
     Append,
 }
 
-pub(super) fn array_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Option<ArrayLoop<'a>> {
+pub(super) fn array_loop<'a>(
+    block: &'a [Stmt],
+    arrays: &BTreeMap<usize, LocalArray>,
+) -> Option<ArrayLoop<'a>> {
     let [Stmt::Let(counter, Expr::Int(0)), Stmt::Loop {
         condition: Some(condition),
         step: Some(step),
@@ -264,12 +291,15 @@ pub(super) fn array_loop<'a>(block: &'a [Stmt], arrays: &BTreeSet<usize>) -> Opt
     let Expr::Int(value) = value else {
         return None;
     };
-    arrays.contains(&array).then_some(ArrayLoop {
-        array,
-        limit,
-        value: *value,
-        operation,
-    })
+    arrays
+        .get(&array)
+        .is_some_and(|array| array.element == Type::Int)
+        .then_some(ArrayLoop {
+            array,
+            limit,
+            value: *value,
+            operation,
+        })
 }
 
 fn without_site(mut expr: &Expr) -> &Expr {
@@ -317,11 +347,42 @@ mod tests {
             .body
             .iter()
             .find_map(|statement| match statement {
-                Stmt::LetEmptyIntArray(slot) => Some(*slot),
+                Stmt::LetScalarArray(slot, _, _) => Some(*slot),
                 _ => None,
             })
             .unwrap();
-        assert_eq!(analyze(&function.body, &function.cells), [isolated].into());
+        assert_eq!(
+            analyze(&function.body, &function.cells)
+                .into_keys()
+                .collect::<Vec<_>>(),
+            [isolated]
+        );
+    }
+
+    #[test]
+    fn distinguishes_fixed_growing_and_shared_float_arrays() {
+        let program = crate::frontend::parse(
+            r#"fn run(): float {
+                var fixed: array<float> = [1.0, 2.0];
+                fixed[0] = 3.0;
+                var growing: array<float> = [];
+                push(growing, fixed[0]);
+                var shared: array<float> = [4.0];
+                var alias = shared;
+                alias[0] = 5.0;
+                return growing[0] + shared[0];
+            }"#,
+        )
+        .unwrap();
+        let function = &program.functions[0];
+        let arrays = analyze(&function.body, &function.cells);
+        assert_eq!(
+            arrays
+                .values()
+                .map(|array| (&array.element, array.can_grow))
+                .collect::<Vec<_>>(),
+            [(&Type::Float, false), (&Type::Float, true)]
+        );
     }
 
     #[test]
@@ -339,6 +400,6 @@ mod tests {
         assert!(observes_heap(&program));
         assert!(!super::super::emit(&program)
             .code
-            .contains("Vec<i64> = Vec::new()"));
+            .contains("Vec<i64> = vec!"));
     }
 }

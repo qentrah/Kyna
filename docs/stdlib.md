@@ -27,3 +27,7 @@ Kyna includes the following standard-library functions.
 - `collectGarbage()` and `gcStats()` for heap diagnostics
 
 Collection callbacks and comparators share the active runtime heap and preserve mutable captures. The host services crate implements HTTP with ureq and rustls, PostgreSQL with the postgres driver, and TOML, XML and JSON with Rust libraries. Format parsing and serialization return ordinary Kyna values. See the [networking guide](networking.md), [database guide](database.md) and [examples](../examples/language/) for usage.
+
+### Square root
+
+`math.sqrt(value: float): float` computes the floating-point square root. Negative inputs other than negative zero produce NaN.
