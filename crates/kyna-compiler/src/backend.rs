@@ -204,6 +204,11 @@ fn emit_expr(out: &mut Source, expr: &Expr) {
                             };
                             write!(out, "v{slot}.{method}.map(rt::Value::from).unwrap_or(rt::Value::Null(rt::Null))").unwrap();
                         }
+                        ArrayBuiltin::Get(index) => {
+                            out.push_str("{let key=");
+                            emit_expr(out, index);
+                            write!(out, ";rt::local_scalar_get(&v{slot},key)}}").unwrap();
+                        }
                         ArrayBuiltin::Push(value) => {
                             out.push_str("{let item=");
                             emit_expr(out, value);

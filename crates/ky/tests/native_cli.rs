@@ -273,9 +273,14 @@ fn local_numeric_array_queries_preserve_boxing_and_empty_results() {
             var fixed: array<int> = [2, 7];
             print(len(fixed));
             print(fixed.last());
+            print(fixed.get(0));
+            print(fixed.get(-1));
+            print(fixed.get(9223372036854775807));
             var shrinking: array<float> = [3.5];
+            print(shrinking.get(0));
             print(shrinking.pop());
             print(shrinking.length());
+            print(shrinking.get(0));
             print(shrinking.pop());
             print(shrinking.last());
             var shared: array<int> = [9];
@@ -308,7 +313,7 @@ fn local_numeric_array_queries_preserve_boxing_and_empty_results() {
         String::from_utf8_lossy(&run.stdout)
             .lines()
             .collect::<Vec<_>>(),
-        ["2", "7", "3.5", "0", "null", "null", "9", "0"]
+        ["2", "7", "2", "null", "null", "3.5", "3.5", "0", "null", "null", "null", "9", "0"]
     );
 }
 

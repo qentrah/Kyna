@@ -33,6 +33,14 @@ pub fn local_scalar_read<T: Copy>(array: &[T], key: i64) -> T {
 }
 
 #[inline]
+pub fn local_scalar_get<T: Copy + Into<Value>>(array: &[T], key: i64) -> Value {
+    array
+        .get(local_array_offset(key))
+        .map(|&value| value.into())
+        .unwrap_or(Value::Null(Null))
+}
+
+#[inline]
 pub fn local_scalar_write<T>(array: &mut [T], key: i64, new: T) {
     let len = array.len();
     match array.get_mut(local_array_offset(key)) {

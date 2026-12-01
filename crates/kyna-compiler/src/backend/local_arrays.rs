@@ -12,6 +12,7 @@ pub(super) enum ArrayBuiltin<'a> {
     Pop,
     Last,
     Push(&'a Expr),
+    Get(&'a Expr),
 }
 
 pub(super) fn array_builtin<'a>(
@@ -21,6 +22,7 @@ pub(super) fn array_builtin<'a>(
     let (array, operation) = match (runtime, args) {
         ("value_len", [Expr::BoxValue(array)]) => (array.as_ref(), ArrayBuiltin::Len),
         ("pop", [array]) => (array, ArrayBuiltin::Pop),
+        ("array_get", [array, index]) => (array, ArrayBuiltin::Get(index)),
         ("array_last", [array]) => (array, ArrayBuiltin::Last),
         ("push", [array, Expr::BoxValue(value)]) => (array, ArrayBuiltin::Push(value)),
         _ => return None,
@@ -174,6 +176,7 @@ impl Usage {
                         self.resized.insert(slot);
                         self.expression(value);
                     }
+                    Some((_, ArrayBuiltin::Get(index))) => self.expression(index),
                     Some((slot, ArrayBuiltin::Pop)) => {
                         self.resized.insert(slot);
                     }
