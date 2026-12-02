@@ -67,3 +67,15 @@ python3 tools/benchmark/compare_cpp.py --published-fannkuch --compare-precompile
 ```
 
 The harness checks the [published output for N = 7](https://benchmarksgame-team.pages.debian.net/benchmarksgame/download/fannkuchredux-output.txt) and the recorded scalar Kyna output for N = 10. The saved C++ timing uses N = 12 on the Benchmarks Game host. Pass `--fannkuch-full` to also check and time N = 12 using the earlier scalar Kyna output. Try `--rounds 2 --warmups 0` for a quick initial measurement, since each full run takes much longer than N = 10.
+
+## Rust, C++, and Lua on the game workload
+
+```sh
+python3 tools/benchmark/compare_cpp.py --game-only --compare-rust \
+  --cpp-executable build-benchmark/game/cpp --lua /path/to/lua --luac /path/to/luac \
+  --compare-precompiled --build-rounds 6 --rounds 24 --output build-benchmark/game-languages.json
+python3 tools/benchmark/compare_diagnostics.py --lua /path/to/lua \
+  --output build-benchmark/language-diagnostics.json
+```
+
+The game report separates Kyna `check` and Rust metadata compilation from optimized native builds and executable runtime. Lua uses Lua 5.3 or 5.4. With `--luac`, its build produces bytecode and the runtime measurement includes interpreter startup. The C++ executable is reused, so the report has no C++ build time. The diagnostics report records expected and observed rejection phases per case. C++ diagnostic coverage requires saved diagnostic runs.

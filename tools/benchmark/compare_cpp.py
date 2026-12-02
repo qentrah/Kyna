@@ -65,7 +65,9 @@ def measure(binaries, args, expected, rounds, env, timeout=30, warmups=6):
     for i in range(warmups + rounds):
         for name in orders[i % len(orders)]:
             start = time.perf_counter_ns()
-            result = subprocess.run([binaries[name], *args], stdout=subprocess.PIPE,
+            executable = binaries[name]
+            command = list(executable) if isinstance(executable, tuple) else [executable]
+            result = subprocess.run([*command, *args], stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, env=env, close_fds=False, timeout=timeout)
             elapsed = time.perf_counter_ns() - start
             if result.returncode or result.stdout.splitlines() != str(expected).encode().splitlines():
@@ -79,6 +81,11 @@ def measure(binaries, args, expected, rounds, env, timeout=30, warmups=6):
         run["paired_runtime_vs_cpp"] = {
             name: paired_ratio(timings, samples["cpp"])
             for name, timings in samples.items() if name != "cpp"
+        }
+    if "rust" in samples:
+        run["paired_runtime_vs_rust"] = {
+            label: paired_ratio(samples[label], samples["rust"])
+            for label in ("kyna", "precompiled_kyna") if label in samples
         }
     if comparison := compare_kyna_versions(samples):
         run["paired_runtime_vs_baseline_kyna"] = comparison
@@ -98,6 +105,9 @@ def main():
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--cpp-dir", type=Path, help="directory containing the five reference C++ sources")
     workloads = parser.add_mutually_exclusive_group()
+    parser.add_argument("--compare-rust", action="store_true", help="build and time the Rust game")
+    parser.add_argument("--lua", type=Path, help="run the game with this Lua 5.3 or 5.4 interpreter")
+    parser.add_argument("--luac", type=Path, help="compile the Lua game to bytecode before running it")
     workloads.add_argument("--game-only", action="store_true", help="run only the game simulation sizes")
     workloads.add_argument("--published-spectral", action="store_true",
                            help="test Kyna at the Benchmarks Game spectral-norm sizes")
@@ -118,6 +128,18 @@ def main():
     parser.add_argument("--rounds", type=int, default=32)
     parser.add_argument("--output", type=Path, required=True)
     options = parser.parse_args()
+    if (options.compare_rust or options.lua) and not options.game_only:
+        parser.error("--compare-rust and --lua require --game-only")
+    if options.luac and not options.lua:
+        parser.error("--luac requires --lua")
+    if options.luac:
+        options.luac = options.luac.resolve()
+        if not options.luac.is_file():
+            parser.error("Lua compiler path does not exist")
+    if options.lua:
+        options.lua = options.lua.resolve()
+        if not options.lua.is_file():
+            parser.error("Lua interpreter path does not exist")
     if options.cpp_executable and not options.game_only:
         parser.error("--cpp-executable requires --game-only")
     if options.cpp_executable and not options.cpp_executable.is_file():
@@ -164,6 +186,10 @@ def main():
                               if build_cpp else None),
               "rustc_version": subprocess.check_output([rustc, "--version"], text=True).strip(),
               "reference": str(options.cpp_dir) if options.cpp_dir else REFERENCE, "workloads": {}}
+    if options.compare_rust:
+        report["rust_flags"] = ["-C", "opt-level=2"]
+    if options.lua:
+        report["lua_version"] = subprocess.check_output([options.lua, "-v"], env=env, text=True).strip()
     if options.cpp_executable:
         cpp_binary = options.cpp_executable.resolve()
         report["reference"] = {"kind": "prebuilt", "path": str(cpp_binary),
@@ -228,6 +254,10 @@ def main():
                 source_inputs = {"kyna": kyna}
                 if build_cpp:
                     source_inputs["cpp"] = cpp
+                if options.compare_rust:
+                    source_inputs["rust"] = PROGRAMS / "native/game_sim.rs"
+                if options.lua:
+                    source_inputs["lua"] = PROGRAMS / "native/game_sim.lua"
                 source_digests = {label: sha256_file(path) for label, path in source_inputs.items()}
                 suffix = ".exe" if os.name == "nt" else ""
                 binaries = {lang: build / (source + "-" + lang + suffix) for lang in compilers}
@@ -235,6 +265,24 @@ def main():
                     label: [compiler, "build", kyna, "-o", binaries[label]]
                     for label, compiler in compilers.items()
                 }
+                check_samples = {}
+                if options.compare_rust:
+                    binaries["rust"] = build / ("game_sim-rust" + suffix)
+                    commands["rust"] = [rustc, *report["rust_flags"], source_inputs["rust"], "-o", binaries["rust"]]
+                    checks = {
+                        "kyna": [compilers["kyna"], "check", kyna],
+                        "rust": [rustc, "--emit=metadata", source_inputs["rust"], "-o", build / "game.rmeta"],
+                    }
+                    check_samples = {label: [] for label in checks}
+                    orders = measurement_orders(checks)
+                    for index in range(options.build_rounds):
+                        for label in orders[index % len(orders)]:
+                            started = time.perf_counter_ns()
+                            subprocess.run(checks[label], env=env, check=True, capture_output=True)
+                            check_samples[label].append((time.perf_counter_ns() - started) / 1_000_000)
+                if options.luac:
+                    binaries["lua"] = build / "game_sim.luac"
+                    commands["lua"] = [options.luac, "-o", binaries["lua"], source_inputs["lua"]]
                 if build_cpp:
                     binaries["cpp"] = build / (source + "-cpp" + suffix)
                     commands["cpp"] = [options.cxx, *report["cpp_flags"], cpp, "-o", binaries["cpp"]]
@@ -270,10 +318,19 @@ def main():
                 if any(sha256_file(path) != source_digests[label]
                        for label, path in source_inputs.items()):
                     raise RuntimeError(f"benchmark source changed while building {source}")
+                if options.lua:
+                    binaries["lua"] = (options.lua, binaries.get("lua", source_inputs["lua"]))
                 provenance = {
                     "source_sha256": source_digests,
-                    "executable_sha256": {label: sha256_file(path) for label, path in binaries.items()},
+                    "executable_sha256": {label: sha256_file(path[0] if isinstance(path, tuple) else path)
+                                          for label, path in binaries.items()},
                 }
+                if options.luac:
+                    provenance["lua_bytecode_sha256"] = sha256_file(binaries["lua"][1])
+                if check_samples:
+                    provenance["check_samples_ms"] = check_samples
+                    provenance["check_ms"] = {label: statistics.median(samples)
+                                              for label, samples in check_samples.items()}
                 built[source] = (binaries, build_samples, provenance)
             binaries, build_samples, provenance = built[source]
             run = measure(binaries, args, expected, options.rounds, env,
@@ -295,6 +352,9 @@ def main():
                 line += f"   Kyna with precompiled runtime {times['precompiled_kyna']:8.3f} ms"
             if "cpp" in times:
                 line += f"   C++ {times['cpp']:8.3f} ms"
+            for label in ("rust", "lua"):
+                if label in times:
+                    line += f"   {label} {times[label]:8.3f} ms"
             print(line, flush=True)
     options.output.parent.mkdir(parents=True, exist_ok=True)
     options.output.write_text(json.dumps(report, indent=2) + "\n")
