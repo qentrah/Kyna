@@ -61,31 +61,30 @@ Bun, shell, and PowerShell installation instructions are in the [distribution gu
 
 ## Benchmarks
 
-The game benchmark moves 32,768 actors through a grid for 240 ticks and counts collisions. Every implementation must produce the same checksum. These charts show medians from one Apple M4 run, with four build samples and eight timed executions per configuration.
+On an Apple M4, Kyna processed **259.32 million actor updates per second** in the headless game benchmark. One update moves one actor for one tick and records collisions in its grid cell. Each executable processes 32,768 actors × 240 ticks = 7,864,320 updates and must produce the same checksum.
 
-<p>
-  <img src="docs/assets/benchmark-build.svg" width="406" alt="Build times in milliseconds. Kyna 530.69, Kyna with a cached runtime 374.61, Rust 256.05, and Lua bytecode 4.49.">
-  <img src="docs/assets/benchmark-runtime.svg" width="406" alt="Runtime in milliseconds. Kyna 30.33, Kyna with a cached runtime 36.21, Rust 31.31, prebuilt C++ 30.00, and Lua 332.36.">
-</p>
+![Game simulation throughput in millions of actor updates per second. C++ 262.14, Kyna 259.32, Rust 251.21, Kyna with cached runtime 217.19, and Lua 23.66.](docs/assets/game-throughput.png)
 
-The native binaries built by Kyna and Rust and the saved C++ binary all ran the simulation in 30–37 ms. Reusing Kyna’s runtime library brought the median native build down from 531 to 375 ms. Lua compiled to bytecode and ran it in the interpreter. Execution timings include process startup.
+Throughput is the work per run divided by the median wall time of eight executions, including process startup and initialization. Kyna delivered about 11 times Lua’s throughput on this workload. The paired 95% intervals for Kyna versus Rust and C++ both include parity, so this run cannot establish a speed lead among the three.
 
 <details>
-<summary>Exact timings, including type checking</summary>
+<summary>Exact timings and throughput</summary>
 
-| Toolchain | Check (ms) | Build (ms) | Run (ms) |
-| --- | ---: | ---: | ---: |
-| Kyna | 7.04 | 530.69 | 30.33 |
-| Kyna with cached runtime | — | 374.61 | 36.21 |
-| Rust | 52.61 | 256.05 | 31.31 |
-| C++ (saved executable) | — | — | 30.00 |
-| Lua 5.4.8 | — | 4.49 | 332.36 |
+| Toolchain | Check (ms) | Build (ms) | Run (ms) | Million actor updates/s |
+| --- | ---: | ---: | ---: | ---: |
+| Kyna | 7.04 | 530.69 | 30.33 | 259.32 |
+| Kyna with cached runtime | — | 374.61 | 36.21 | 217.19 |
+| Rust | 52.61 | 256.05 | 31.31 | 251.21 |
+| C++ (saved executable) | — | — | 30.00 | 262.14 |
+| Lua 5.4.8 (bytecode) | — | 4.49 | 332.36 | 23.66 |
+
+Build times are medians of four builds. Kyna and Rust produce native binaries. Lua produces bytecode and executes it with the interpreter.
 
 The check column measures `ky check` and Rust metadata compilation. A dash means the phase was unmeasured. The cached Kyna build reuses a prepared runtime library. The C++ executable was reused throughout.
 
 </details>
 
-[Recorded samples](docs/performance/game-apple-m4.json) · [Reproduce the benchmarks and diagnostic comparisons](tools/benchmark/README.md)
+[Build chart](docs/assets/benchmark-build.svg) · [Runtime chart](docs/assets/benchmark-runtime.svg) · [Recorded samples](docs/performance/game-apple-m4.json) · [Reproduce the benchmarks and diagnostic comparisons](tools/benchmark/README.md)
 
 ## Built with Kyna
 
