@@ -1,5 +1,7 @@
 # Safety audit and release verification
 
+> Historical record for the pre-migration toolchain at revision `fc361b3`. See the [Rust implementation status](implementation-status.md) for the current workspace.
+
 PR #6 merged as `f21e771` after [core platform CI](https://github.com/qentrah/Kyna/actions/runs/38344931584) and [five desktop native targets plus Android ARM64 cross-compilation](https://github.com/qentrah/Kyna/actions/runs/38344931588) passed at `9d33bfb`. PR #7 adds repository generation, application icons, explicit assets, source-path containment and portable Linux BLAS dispatch.
 
 The existing C++ compiler, HIR/MIR/bytecode pipeline and VM remain in place. This work adds application packaging and typed native bindings; it does not add a native-code backend.

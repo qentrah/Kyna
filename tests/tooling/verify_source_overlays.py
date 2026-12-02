@@ -15,7 +15,16 @@ with tempfile.TemporaryDirectory() as directory:
     dep.write_text('export var value = 42;')
     overlay.write_text('[[source]]\npath = '+json.dumps(str(dep))+'\ncontent = '+json.dumps('export var value: int = "wrong";')+'\n')
     r=run(['--source-overlay',str(overlay)]);assert r.returncode!=0
-    assert any(pathlib.Path(d['file']).resolve()==dep.resolve() for d in json.loads(r.stderr)['diagnostics'])
+    diagnostics = json.loads(r.stderr)['diagnostics']
+    # Windows canonical paths may have a verbatim prefix. Compare file identity
+    # and verify the diagnostic highlights the binding in the unsaved dependency.
+    assert any(
+        d['code'] == 'KSEM1505'
+        and pathlib.Path(d['file']).is_file()
+        and dep.samefile(d['file'])
+        and d['range']['bytes'] == {'start': 11, 'end': 16}
+        for d in diagnostics
+    ), diagnostics
     overlay.write_text('[[source]\n')
     r=run(['--source-overlay',str(overlay)])
     assert r.returncode==2

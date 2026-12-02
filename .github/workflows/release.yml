@@ -22,56 +22,17 @@ jobs:
           - { os: ubuntu-24.04, target: linux-x86_64, archive: tar }
           - { os: ubuntu-24.04-arm, target: linux-arm64, archive: tar }
           - { os: macos-15-intel, target: darwin-x86_64, archive: tar }
-          - { os: macos-14, target: darwin-arm64, archive: tar }
+          - { os: macos-latest, target: darwin-arm64, archive: tar }
           - { os: windows-latest, target: windows-x86_64, archive: zip }
-    env:
-      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-cache,readwrite
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v4
-        id: core-cache
-        with:
-          path: .vcpkg-binary-cache
-          key: core-ports-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: |
-            native-ports-geometry-ml-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}
-            native-ports-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}
-            core-ports-${{ runner.os }}-${{ runner.arch }}-
-            native-ports-geometry-ml-v2-${{ runner.os }}-${{ runner.arch }}-
-      - uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgJsonGlob: vcpkg.json
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKYNA_BUILD_TESTS=ON -DKYNA_FETCH_DEPENDENCIES=OFF -DCMAKE_TOOLCHAIN_FILE="${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake"
-      - name: Build
-        run: cmake --build build --config Release --parallel
-      - name: Test
-        run: npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
-      - name: Test compiler and tooling
-        run: ctest --test-dir build -C Release --output-on-failure
-      - name: Verify Debug and sanitizer configurations
-        if: matrix.target == 'linux-x86_64'
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p ky
+      - name: Verify the Rust type contracts
         shell: bash
-        env:
-          ASAN_OPTIONS: detect_leaks=1
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: |
-          for configuration in Debug Sanitizers; do
-            directory="build-${configuration,,}"
-            sanitizer=OFF
-            if [ "$configuration" = Sanitizers ]; then sanitizer=ON; fi
-            cmake -S . -B "$directory" -DCMAKE_BUILD_TYPE=Debug -DKYNA_ENABLE_SANITIZERS="$sanitizer" -DKYNA_FETCH_DEPENDENCIES=OFF -DVCPKG_MANIFEST_INSTALL=OFF -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/build/vcpkg_installed" -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-            cmake --build "$directory" --parallel 3
-            ctest --test-dir "$directory" --output-on-failure
-          done
-      - name: Install ELF relocation tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y patchelf
-      - name: Stage and verify portable installation
-        run: python3 build_tools/packaging/stage_delivery.py --build build --output delivery
-      - name: Select verified payload
-        shell: bash
-        run: mv delivery/cli package
+        run: python3 tests/tooling/verify_type_contracts.py target/release/ky${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Stage Rust compiler and SDK and exercise the relocated compiler
+        run: python3 build_tools/packaging/stage_rust.py cli package
       - name: Sign macOS executables
         if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && runner.os == 'macOS'
         env:
@@ -122,11 +83,6 @@ jobs:
         with:
           name: kyna-${{ matrix.target }}
           path: kyna-${{ matrix.target }}.*
-      - uses: actions/cache/save@v4
-        if: always() && steps.core-cache.outputs.cache-hit != 'true'
-        with:
-          path: .vcpkg-binary-cache
-          key: ${{ steps.core-cache.outputs.cache-primary-key }}
 
   extension:
     name: VS Code extension
@@ -152,7 +108,7 @@ jobs:
     name: Verify and package optional libraries
     uses: ./.github/workflows/native-packages.yml
     with:
-      android-emulator-smoke: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') && vars.KYNA_ANDROID_RUNNER_ENABLED == 'true' }}
+      android-emulator-smoke: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') }}
     secrets: inherit
 
   candidate:
@@ -186,15 +142,15 @@ jobs:
           from portable_runtime import digest
           from publish_release import verify_assets
           root=pathlib.Path('artifacts')
-          version=re.search(r'project\(kyna VERSION ([0-9.]+)',pathlib.Path('CMakeLists.txt').read_text())[1]
+          import tomllib
+          version=tomllib.loads(pathlib.Path('Cargo.toml').read_text())['workspace']['package']['version']
           npm=json.loads(pathlib.Path('tools/npm-installer/package.json').read_text())
           if npm['version']!=version:raise SystemExit('npm/release version mismatch')
-          required={'install.sh','install.ps1','kyna-android-arm64-smoke.apk','kyna-android-qt-sources-6.7.3.tar.gz',
+          required={'install.sh','install.ps1','kyna-android-arm64-smoke.apk',
                     f'kyna-language-support-{version}.vsix',f'kyna-language-cli-{version}.tgz'}
           for target in ('linux-x86_64','linux-arm64','darwin-x86_64','darwin-arm64','windows-x86_64'):
               required.add(f'kyna-{target}.'+('zip' if target.startswith('windows') else 'tar.gz'))
-              required.add(f'kyna-qt-sources-{target}.tar.gz')
-              required.update(f'kyna-{package}-{version}-{target}.tar.gz' for package in ('gui','geometry','ml'))
+              required.add(f'kyna-native-apps-{target}.tar.gz')
           missing=required-{path.name for path in root.iterdir()}
           if missing:raise SystemExit('Missing release assets: '+', '.join(sorted(missing)))
           (root/'RELEASE-CANDIDATE.json').write_text(json.dumps({'schema':'kyna.release-candidate/v1','version':version,
@@ -223,16 +179,14 @@ jobs:
         if: ${{ !contains(github.ref_name, '-') }}
         env:
           SIGNED_RELEASE_ENABLED: ${{ vars.KYNA_SIGNED_RELEASE_ENABLED }}
-          ANDROID_RUNNER_ENABLED: ${{ vars.KYNA_ANDROID_RUNNER_ENABLED }}
         run: |
           test "$SIGNED_RELEASE_ENABLED" = true
-          test "$ANDROID_RUNNER_ENABLED" = true
       - uses: actions/checkout@v7
       - name: Verify the release version
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          project_version=$(sed -nE 's/^project\(kyna VERSION ([^ ]+) .*/\1/p' CMakeLists.txt)
+          project_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           test -n "$project_version"
           test "${version%%-*}" = "$project_version"
       - uses: actions/download-artifact@v8

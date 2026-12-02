@@ -9,26 +9,27 @@ import subprocess
 import sys
 
 
-EXPECTED_CODES = {
-    "array_out_of_bounds.kyna": "KRT2104",
-    "cyclic_json.kyna": "K5101",
-    "division_by_zero.kyna": "KRT2201",
-    "empty_replace_needle.kyna": "KTEXT2003",
-    "empty_split_separator.kyna": "KTEXT2004",
-    "explicit_error.kyna": "KRT2300",
-    "integer_overflow.kyna": "KRT2204",
-    "invalid_fetch_timeout.kyna": "KNET1002",
-    "invalid_header_container.kyna": "KNET1003",
-    "invalid_header_value.kyna": "KNET1003",
-    "invalid_json.kyna": "K5100",
-    "invalid_json_file.kyna": "K5100",
-    "invalid_toml.kyna": "KFORMAT1001",
-    "invalid_xml.kyna": "KFORMAT1101",
-    "missing_file.kyna": "KFS2001",
-    "negative_sleep.kyna": "KTIME2002",
-    "remainder_by_zero.kyna": "KRT2201",
-    "text_slice_out_of_bounds.kyna": "KTEXT2002",
-    "write_missing_parent.kyna": "KFS2002",
+# Native calls and subscripts report the closing delimiter, arithmetic reports the operator.
+EXPECTED = {
+    "array_out_of_bounds.kyna": ("KRT2104", 1, 21, "]"),
+    "cyclic_json.kyna": ("K5101", 3, 35, ")"),
+    "division_by_zero.kyna": ("KRT2201", 1, 17, "/"),
+    "empty_replace_needle.kyna": ("KTEXT2003", 1, 40, ")"),
+    "empty_split_separator.kyna": ("KTEXT2004", 1, 33, ")"),
+    "explicit_error.kyna": ("KRT2300", 1, 36, ")"),
+    "integer_overflow.kyna": ("KRT2204", 2, 24, "+"),
+    "invalid_fetch_timeout.kyna": ("KNET1002", 1, 63, ")"),
+    "invalid_header_container.kyna": ("KNET1003", 1, 71, ")"),
+    "invalid_header_value.kyna": ("KNET1003", 1, 70, ")"),
+    "invalid_json.kyna": ("K5100", 1, 38, ")"),
+    "invalid_json_file.kyna": ("K5100", 7, 5, "throw"),
+    "invalid_toml.kyna": ("KFORMAT1001", 1, 38, ")"),
+    "invalid_xml.kyna": ("KFORMAT1101", 1, 34, ")"),
+    "missing_file.kyna": ("KFS2001", 1, 71, ")"),
+    "negative_sleep.kyna": ("KTIME2002", 1, 9, ")"),
+    "remainder_by_zero.kyna": ("KRT2201", 1, 17, "%"),
+    "text_slice_out_of_bounds.kyna": ("KTEXT2002", 1, 36, ")"),
+    "write_missing_parent.kyna": ("KFS2002", 1, 76, ")"),
 }
 
 
@@ -38,12 +39,12 @@ def main() -> int:
     failures: list[str] = []
 
     actual_files = {path.name for path in fixtures.glob("*.kyna")}
-    if actual_files != set(EXPECTED_CODES):
-        missing = sorted(set(EXPECTED_CODES) - actual_files)
-        unregistered = sorted(actual_files - set(EXPECTED_CODES))
+    if actual_files != set(EXPECTED):
+        missing = sorted(set(EXPECTED) - actual_files)
+        unregistered = sorted(actual_files - set(EXPECTED))
         failures.append(f"failure-fixture manifest mismatch: missing={missing}, unregistered={unregistered}")
 
-    for name, expected_code in EXPECTED_CODES.items():
+    for name, (expected_code, line, column, token) in EXPECTED.items():
         source = fixtures / name
         result = subprocess.run(
             [
@@ -83,8 +84,9 @@ def main() -> int:
         if diagnostic.get("category") != "runtime":
             failures.append(f"{name}: category is not runtime")
         start = diagnostic.get("range", {}).get("start", {})
-        if start.get("line", 0) < 1 or start.get("column", 0) < 1:
-            failures.append(f"{name}: missing one-based source location")
+        end = diagnostic.get("range", {}).get("end", {})
+        if start != {"line": line, "column": column} or end != {"line": line, "column": column + len(token)}:
+            failures.append(f"{name}: expected location {line}:{column} for {token!r}, got {start}..{end}")
         if not diagnostic.get("callFrames"):
             failures.append(f"{name}: missing runtime call frame")
 
@@ -94,7 +96,7 @@ def main() -> int:
             print(f"  {failure}", file=sys.stderr)
         return 1
 
-    print(f"verified {len(EXPECTED_CODES)} structured runtime failures")
+    print(f"verified {len(EXPECTED)} structured runtime failures")
     return 0
 
 

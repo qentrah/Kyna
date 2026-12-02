@@ -102,30 +102,33 @@ print("after-error", changing);
         original_manifest = manifest_path.read_text()
         manifest_path.write_text(original_manifest + '\n[build]\nassets = ["assets/icon.png"]\n')
         bundled = root / "icon-app"
-        built = invoke(cli, "build", "--output", str(bundled), cwd=minimal)
+        built = invoke(cli, "build", "--bundle", str(bundled), cwd=minimal)
         require(built.returncode == 0, built.stderr)
         require((bundled / "app/assets/icon.png").read_bytes() == b"asset-fixture", "declared icon not bundled")
         for asset in ("../escape.png", "assets/missing.png"):
             manifest_path.write_text(original_manifest + '\n[build]\nassets = [' + json.dumps(asset) + ']\n')
-            rejected = invoke(cli, "build", "--output", str(root / "rejected-assets"), "--json", cwd=minimal)
+            rejected = invoke(cli, "build", "--bundle", str(root / "rejected-assets"), "--json", cwd=minimal)
             require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "unsafe/missing asset accepted")
             require(not (root / "rejected-assets").exists(), "failed asset build left a partial bundle")
         manifest_path.write_text(original_manifest)
-        # A source symlink must keep its authored import name and stay in its package.
+        # Native applications embed compiled code. Only explicitly listed assets ship.
         if os.name != "nt":
-            link = minimal / "alias.ky"
-            link.symlink_to("src/main.kyna")
-            linked = invoke(cli, "build", "--output", str(root / "linked-app"), cwd=minimal)
+            link = assets / "alias.png"
+            link.symlink_to("icon.png")
+            manifest_path.write_text(original_manifest + '\n[build]\nassets = ["assets/alias.png"]\n')
+            linked = invoke(cli, "build", "--bundle", str(root / "linked-app"), cwd=minimal)
             require(linked.returncode == 0, linked.stderr)
-            require((root / "linked-app/app/alias.ky").is_file(), "internal source alias lost its import path")
+            require((root / "linked-app/app/assets/alias.png").read_bytes() == b"asset-fixture",
+                    "internal asset alias lost its path")
             link.unlink()
             outside = root / "outside.ky"
             outside.write_text('print("outside");\n')
             link.symlink_to(outside)
-            rejected = invoke(cli, "build", "--output", str(root / "escaped-app"), "--json", cwd=minimal)
-            require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "external source symlink accepted")
-            require(not (root / "escaped-app").exists(), "source rejection left a partial bundle")
+            rejected = invoke(cli, "build", "--bundle", str(root / "escaped-app"), "--json", cwd=minimal)
+            require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "external asset symlink accepted")
+            require(not (root / "escaped-app").exists(), "asset rejection left a partial bundle")
             link.unlink()
+            manifest_path.write_text(original_manifest)
 
         messy = "func  plus( value:int){# preserved\nreturn value+1;\n}\n"
         formatted = invoke(cli, "fmt", "-", stdin=messy)
@@ -142,9 +145,9 @@ print("after-error", changing);
         if os.name != "nt":
             escaped_dependency = dependency / "outside.ky"
             escaped_dependency.symlink_to(root / "outside.ky")
-            rejected = invoke(cli, "build", "--output", str(root / "escaped-dependency"), "--json", cwd=minimal)
-            require(rejected.returncode == 2 and json.loads(rejected.stderr)["diagnostics"][0]["code"] == "KBUILD1002", "external dependency symlink accepted")
-            require(not (root / "escaped-dependency").exists(), "dependency rejection left a partial bundle")
+            rejected = invoke(cli, "build", "--bundle", str(root / "escaped-dependency"), "--json", cwd=minimal)
+            require(rejected.returncode == 0, rejected.stderr)
+            require(not any((root / "escaped-dependency").rglob("outside.ky")), "unrelated dependency source shipped in native bundle")
             escaped_dependency.unlink()
         require((minimal / "kyna.lock").is_file(), "lockfile was not generated")
         require(invoke(cli, "install", "--locked", cwd=minimal).returncode == 0, "locked install rejected a current lockfile")
@@ -169,14 +172,20 @@ print("after-error", changing);
                                 "--path", "/", cwd=backend)
         require(duplicate_home.returncode == 2 and "already registered" in duplicate_home.stderr,
                 "route generator accepted a duplicate method/path registration")
+        index_file = backend / "src/routes/index.kyna"
+        # Exercise both checkout conventions on every host.
+        index_file.write_bytes(initial_routes.replace("\n", "\r\n").encode("utf-8"))
         generated = invoke(cli, "generate", "route", "users", "--method", "post",
                            "--path", "/api/users", cwd=backend)
         require(generated.returncode == 0, generated.stderr)
         require((backend / "src/routes/users.kyna").is_file(), "route generator omitted route module")
-        route_index = (backend / "src/routes/index.kyna").read_text(encoding="utf-8")
+        require(b"\n" not in index_file.read_bytes().replace(b"\r\n", b""),
+                "route generator introduced mixed line endings into a CRLF registry")
+        route_index = index_file.read_text(encoding="utf-8")
         require('import "./users.kyna" as usersRoute;' in route_index and
                 'app.post("/api/users", usersRoute.index);' in route_index,
                 "route generator did not wire the route registry")
+        index_file.write_bytes(route_index.encode("utf-8"))
         generated_detail = invoke(cli, "generate", "route", "user-detail", "--method", "get",
                                   "--path", "/teams/:team/users/:user", cwd=backend)
         require(generated_detail.returncode == 0, generated_detail.stderr)
@@ -207,7 +216,7 @@ print("after-error", changing);
             'import { missing } from "./lib.kyna"; print(missing);\n', encoding="utf-8")
         missing_import = invoke(cli, "check", str(consumer), cwd=backend)
         require(missing_import.returncode != 0, "nonexported named import did not fail to type-check")
-        require("has no exported member 'missing'" in missing_import.stderr,
+        require("does not export 'missing'" in missing_import.stderr,
                 f"nonexported import lacked a module diagnostic: {missing_import.stderr}")
         port = free_port()
         manifest_path = backend / "kyna.toml"
@@ -222,7 +231,10 @@ print("after-error", changing);
             text=True,
         )
         try:
-            for _ in range(100):
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                if server.poll() is not None:
+                    raise AssertionError(server.stderr.read())
                 try:
                     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
                     connection.request("GET", "/health")
@@ -270,16 +282,19 @@ print("after-error", changing);
                 encoding="utf-8",
             )
             watched_route = backend / "src/routes/health.kyna"
-            good_route = watched_route.read_text(encoding="utf-8")
-            dev = subprocess.Popen(
-                [str(cli), "run", "dev", "--no-color", "--no-interactive"],
-                cwd=backend,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
+            dev_log = root / "dev.log"
+            with dev_log.open("w", encoding="utf-8") as log:
+                dev = subprocess.Popen(
+                    [str(cli), "run", "dev", "--no-color", "--no-interactive"],
+                    cwd=backend,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
             try:
-                for _ in range(100):
+                deadline = time.monotonic() + 180
+                while time.monotonic() < deadline:
+                    if dev.poll() is not None:
+                        raise AssertionError(dev_log.read_text(encoding="utf-8"))
                     try:
                         connection = http.client.HTTPConnection("127.0.0.1", watch_port, timeout=1)
                         connection.request("GET", "/health")
@@ -294,7 +309,16 @@ print("after-error", changing);
                     raise AssertionError("ky run dev did not start the watched server")
 
                 watched_route.write_text("export func broken( {\n", encoding="utf-8")
-                time.sleep(0.6)
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    output = dev_log.read_text(encoding="utf-8")
+                    if "Check failed" in output:
+                        break
+                    if dev.poll() is not None:
+                        raise AssertionError(output)
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError(f"ky dev did not report the broken route: {output}")
                 connection = http.client.HTTPConnection("127.0.0.1", watch_port, timeout=2)
                 connection.request("GET", "/health")
                 response = connection.getresponse()
@@ -303,9 +327,15 @@ print("after-error", changing);
                 require(response.status == 200,
                         "ky dev stopped the last good server after a failed check")
             finally:
-                watched_route.write_text(good_route, encoding="utf-8")
+                # This project is temporary. Restoring the route here would
+                # trigger another build while we are testing SIGINT shutdown.
                 dev.send_signal(signal.SIGINT)
-                dev.wait(timeout=10)
+                try:
+                    dev.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    dev.kill()
+                    dev.wait(timeout=10)
+                    raise
             require(dev.returncode == 130,
                     f"ky run dev Ctrl-C exit code was {dev.returncode}, expected 130")
 

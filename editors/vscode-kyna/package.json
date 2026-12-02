@@ -13,7 +13,7 @@
   "keywords": [
     "kyna",
     "language",
-    "bytecode",
+    "native compiler",
     "backend",
     "diagnostics"
   ],
@@ -144,7 +144,7 @@
       },
       {
         "command": "kyna.showBytecode",
-        "title": "Kyna: Show Bytecode"
+        "title": "Kyna: Inspect Source Bytes"
       },
       {
         "command": "kyna.runProject",

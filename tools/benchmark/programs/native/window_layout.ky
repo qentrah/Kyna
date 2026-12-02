@@ -1,0 +1,19 @@
+var window = guiWindow("Kyna layout benchmark", 760, 620);
+var content = guiColumn(window);
+var rows = argInt(0);
+
+fn clicked(): void {}
+fn finish(): void { guiQuit(); }
+
+loop (var index = 0; index < rows; index = index + 1) {
+  var row = guiRow(content);
+  guiText(row, "Search");
+  guiInput(row, "Kyna");
+  guiButton(row, "Apply", clicked);
+}
+
+// Allow the window to draw before quitting, even if startup exceeds the timer delay.
+fn started(): void { guiAfter(100, finish); }
+guiAfter(0, started);
+guiRun();
+print(rows * 3);

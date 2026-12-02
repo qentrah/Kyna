@@ -1,5 +1,7 @@
 # Architectural decisions
 
+> Historical record for the pre-migration toolchain at revision `fc361b3`. See the [Rust implementation status](implementation-status.md) for the current workspace.
+
 1. **C++20, no runtime dependency.** The implementation uses standard-library variants, maps, smart pointers, and visitors. This keeps the language machinery inspectable and portable.
 2. **Braces and semicolons are semantic.** The lexer discards whitespace; the parser requires explicit statement termination.
 3. **Validated phase boundaries.** Source inspection follows syntax → HIR → verified MIR → validated bytecode. Execution never accepts a failed frontend result.

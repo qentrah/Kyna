@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify opt-in metrics stay separate from output and identify VM execution."""
+"""Verify opt-in metrics stay separate from output and identify native execution."""
 import json
 import pathlib
 import subprocess
@@ -21,7 +21,7 @@ def main():
         assert report["schema"] == "kyna.metrics/v1"
         assert report["executed"] is True
         phases = {item["phase"] for item in report["phases"]}
-        assert {"lex", "parse", "check", "hir", "mir", "bytecode", "vm_execute"} <= phases
+        assert {"check", "native_build", "native_execute"} <= phases
         assert "tree_execute" not in phases
         assert all(item["nanoseconds"] >= 0 for item in report["phases"])
         failure = subprocess.run(
@@ -31,7 +31,7 @@ def main():
         assert failure.stdout == ""
         report = json.loads(metrics.read_text())
         assert report["executed"] is False
-        assert {item["phase"] for item in report["phases"]} == {"lex", "parse"}
+        assert {item["phase"] for item in report["phases"]} == {"check"}
     print("phase metrics verification passed")
 
 

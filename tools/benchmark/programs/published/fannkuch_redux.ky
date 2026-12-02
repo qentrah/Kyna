@@ -1,0 +1,69 @@
+// Count prefix reversals for each permutation in alternating-checksum order.
+fn fannkuch(n: int): void {
+    // The input is validated below. Only the first n entries are used.
+    var permutation: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var work: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var remaining: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    loop (var i = 0; i < n; i = i + 1) {
+        permutation[i] = i;
+    }
+    var maxFlips = 0;
+    var checksum = 0;
+    var sign = 1;
+    var level = n;
+    while (true) {
+        while (level > 1) {
+            remaining[level - 1] = level;
+            level = level - 1;
+        }
+
+        var flips = 0;
+        var first: int = permutation[0];
+        if (first != 0) {
+            loop (var i = 0; i < n; i = i + 1) {
+                work[i] = permutation[i];
+            }
+            // The leading element lives in first. The scratch array is
+            // discarded as soon as this flip would bring zero to the front.
+            while (first != 0) {
+                flips = flips + 1;
+                var nextFirst: int = work[first];
+                if (nextFirst == 0) { break; }
+                work[first] = first;
+                var left = 1;
+                var right = first - 1;
+                while (left < right) {
+                    var saved: int = work[left];
+                    work[left] = work[right];
+                    work[right] = saved;
+                    left = left + 1;
+                    right = right - 1;
+                }
+                first = nextFirst;
+            }
+        }
+        if (flips > maxFlips) { maxFlips = flips; }
+        checksum = checksum + sign * flips;
+        sign = 0 - sign;
+
+        while (true) {
+            if (level == n) {
+                print(checksum);
+                print("Pfannkuchen(" + toString(n) + ") = " + toString(maxFlips));
+                return;
+            }
+            var saved: int = permutation[0];
+            loop (var i = 0; i < level; i = i + 1) {
+                permutation[i] = permutation[i + 1];
+            }
+            permutation[level] = saved;
+            remaining[level] = remaining[level] - 1;
+            if (remaining[level] > 0) { break; }
+            level = level + 1;
+        }
+    }
+}
+
+var n = argInt(0);
+if (n < 1 || n > 12) { error("fannkuch size must be between 1 and 12"); }
+fannkuch(n);

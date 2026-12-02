@@ -22,9 +22,9 @@ if ($env:KYNA_RELEASE_BASE_URL) {
     $base = $env:KYNA_RELEASE_BASE_URL.TrimEnd("/")
 } elseif ($Version) {
     $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
-    $base = "https://github.com/Up-to-code/Kyna/releases/download/$tag"
+    $base = "https://github.com/qentrah/Kyna/releases/download/$tag"
 } else {
-    $base = "https://github.com/Up-to-code/Kyna/releases/latest/download"
+    $base = "https://github.com/qentrah/Kyna/releases/latest/download"
 }
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ("kyna-" + [guid]::NewGuid())
 try {
@@ -81,7 +81,13 @@ try {
     $shareSource = Join-Path $packageRoot.FullName "share/kyna"
     $shareDestination = Join-Path $Prefix "share/kyna"
     New-Item -ItemType Directory -Force -Path $shareDestination | Out-Null
-    if (Test-Path $shareSource) { Copy-Item (Join-Path $shareSource "*") $shareDestination -Recurse -Force }
+    if (Test-Path $shareSource) {
+        Copy-Item (Join-Path $shareSource "*") $shareDestination -Recurse -Force
+        foreach ($file in Get-ChildItem $shareSource -File -Recurse) {
+            $relative = $file.FullName.Substring($packageRoot.FullName.Length).TrimStart([char[]]'\/')
+            $installedFiles.Add($relative.Replace('\', '/'))
+        }
+    }
     $installedFiles | Set-Content (Join-Path $shareDestination "install-manifest.txt") -Encoding Ascii
     if (-not $NoPathUpdate) {
         $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

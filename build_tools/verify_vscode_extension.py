@@ -64,10 +64,8 @@ def main() -> int:
             failures.append(f"missing advanced completion support: {required_completion}")
     if "vscode.window.terminals.filter" not in implementation or "existing.dispose()" not in implementation:
         failures.append("Run/Check must replace stale terminals from older extension versions")
-    first_preset = implementation.find("'build-debug'")
-    first_legacy = implementation.find("'build', 'bin', name")
-    if first_preset < 0 or first_legacy < 0 or first_preset > first_legacy:
-        failures.append("preset build directories must be preferred over the legacy build directory")
+    if "'target', profile, name" not in implementation:
+        failures.append("CLI discovery must search local Cargo builds")
     if "['ky.exe', 'kyna.exe']" not in implementation or "['ky', 'kyna']" not in implementation:
         failures.append("CLI discovery must prefer ky and retain the kyna compatibility alias")
     if "registerDocumentFormattingEditProvider" not in implementation or "['fmt', '-'" not in implementation:

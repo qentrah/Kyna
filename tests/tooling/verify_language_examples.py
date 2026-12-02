@@ -207,18 +207,10 @@ BUILTIN_COVERAGE = {
     "measure": "examples/standard_library/timing.kyna",
 }
 
-# These examples must compile through every production compiler representation.
-# Modules, database adapters, and callback-driven collection algorithms still have
-# explicitly tracked bytecode migration work and continue through the compatibility engine.
-BYTECODE_EXAMPLES = {
-    relative
-    for relative in EXPECTED_OUTPUT
-    if relative
-    not in {
-        "examples/modules/main.kyna",
-        "examples/language/bindings_and_nullability.kyna",
-        "examples/standard_library/api_store.kyna",
-    }
+# Exercise standalone Rust generation, linked standard libraries, and GUI crates.
+IR_EXAMPLES = set(EXPECTED_OUTPUT) | {
+    "examples/native/apps/gui_smoke.ky",
+    "examples/native/apps/hull.ky",
 }
 
 
@@ -252,18 +244,10 @@ def main() -> int:
     binary = pathlib.Path(sys.argv[1]).resolve()
     root = pathlib.Path(sys.argv[2]).resolve()
     failures: list[str] = []
-    examples = sorted((root / "examples").rglob("*.kyna"))
-
-    symbol_source = (
-        root / "compiler/kyna_symbols/src/catalog/standard_library_symbols.cpp"
-    ).read_text()
-    callable_symbols = set(
-        re.findall(r'StandardLibrarySymbol\{"([A-Za-z][A-Za-z0-9]*)", true,', symbol_source)
+    examples = sorted(
+        path for path in (root / "examples").rglob("*") if path.suffix in {".kyna", ".ky"}
     )
-    if callable_symbols != set(BUILTIN_COVERAGE):
-        missing = sorted(callable_symbols - set(BUILTIN_COVERAGE))
-        stale = sorted(set(BUILTIN_COVERAGE) - callable_symbols)
-        failures.append(f"builtin coverage mismatch: missing={missing}, stale={stale}")
+
     for builtin, relative in BUILTIN_COVERAGE.items():
         source = root / relative
         if not source.is_file():
@@ -281,8 +265,8 @@ def main() -> int:
                     f"{relative}: {command} exited {result.returncode}: {result.stderr.strip()}"
                 )
 
-    for relative in sorted(BYTECODE_EXAMPLES):
-        for command in ("hir", "mir", "bytecode"):
+    for relative in sorted(IR_EXAMPLES):
+        for command in ("hir", "mir"):
             result = invoke(binary, root, command, root / relative)
             if result.returncode != 0:
                 failures.append(
@@ -322,7 +306,7 @@ def main() -> int:
 
     print(
         f"checked {len(examples)} examples and {len(BUILTIN_COVERAGE)} builtins; "
-        f"compiled {len(BYTECODE_EXAMPLES)} through bytecode; "
+        f"compiled {len(IR_EXAMPLES)} through MIR; "
         f"ran {len(EXPECTED_OUTPUT)} deterministic examples"
     )
     return 0

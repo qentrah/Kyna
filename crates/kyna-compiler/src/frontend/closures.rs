@@ -1,0 +1,119 @@
+//! Nested functions retain each referenced outer binding in a shared cell.
+use super::lexer::Token;
+use super::parser::{always_returns, Parser};
+use super::scope::Scope;
+use super::{Diagnostic, Expr, Function, Stmt, Type};
+use std::collections::HashSet;
+
+impl<'s> Parser<'s> {
+    /// Publish callable slots before resolving sibling function bodies. Creating
+    /// the closure can be hoisted once every captured local exists.
+    pub(super) fn predeclare_functions(
+        &mut self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Vec<Stmt>, Diagnostic> {
+        let start = self.cursor;
+        let mut declarations = Vec::new();
+        let mut nesting = 0;
+        while !self.peek().text.is_empty() {
+            match self.peek().text {
+                "}" if nesting == 0 => break,
+                "}" => nesting -= 1,
+                "{" => nesting += 1,
+                "fn" | "func"
+                    if nesting == 0 && self.next_text() != "(" && self.next_text() != ";" =>
+                {
+                    let cursor = self.cursor;
+                    self.cursor += 1;
+                    // A generic callable type annotation can also spell 'func'.
+                    if self
+                        .peek()
+                        .text
+                        .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                        && self.next_text() == "("
+                    {
+                        let (name, params, result, _) = self.signature()?;
+                        let sig = self
+                            .contracts
+                            .signature(params.into_iter().map(|(_, ty)| ty).collect(), result);
+                        let slot = scope.bind(name, Type::Func(sig), false)?;
+                        declarations.push(Stmt::Let(slot, Expr::BoxValue(Box::new(Expr::Null))));
+                        self.skip_body()?;
+                        continue;
+                    }
+                    self.cursor = cursor;
+                }
+                _ => {}
+            }
+            self.cursor += 1;
+        }
+        self.cursor = start;
+        Ok(declarations)
+    }
+
+    pub(super) fn nested_function(
+        &mut self,
+        parent: &mut Scope<'s>,
+        depth: usize,
+    ) -> Result<Stmt, Diagnostic> {
+        let (name, params, result, _) = self.signature()?;
+        let start = self.cursor;
+        self.skip_body()?;
+        // Include references in descendant functions, so a grandparent binding can
+        // be forwarded through the enclosing closure when the descendant escapes.
+        let referenced: HashSet<_> = self.body_names(start, self.cursor).collect();
+        self.cursor = start;
+        let mut visible: Vec<_> = parent
+            .visible()
+            .into_iter()
+            .filter(|(key, _)| {
+                referenced.contains(key)
+                    && *key != name.text
+                    && !params.iter().any(|(p, _)| p.text == *key)
+            })
+            .collect();
+        visible.sort_by_key(|(_, binding)| binding.slot);
+
+        let mut locals = Scope::default();
+        for (p, ty) in &params {
+            locals.bind(*p, *ty, false)?;
+        }
+        let mut captures = Vec::new();
+        for (key, binding) in visible {
+            let inner = locals.bind(Token { text: key, ..name }, binding.ty, binding.mutable)?;
+            self.cells.insert(binding.slot);
+            captures.push((binding.slot, inner));
+        }
+        let captured_slots = captures.iter().map(|(_, id)| *id).collect();
+        let parent_cells = std::mem::replace(&mut self.cells, captured_slots);
+        let enclosing_result = self.result.replace(result);
+        let enclosing_closure = self.current_closure.replace(name.text);
+        let loops = std::mem::take(&mut self.loops);
+        let enclosing_inference = self.inferring.take();
+        let body = self.block(&mut locals, true, depth + 1)?;
+        self.inferring = enclosing_inference;
+        self.loops = loops;
+        self.result = enclosing_result;
+        self.current_closure = enclosing_closure;
+        if result != Type::Void && !always_returns(&body) {
+            return Err(name.error("nested function requires a return value on every path"));
+        }
+        let function = Function {
+            name: name.text.into(),
+            params: params.iter().map(|(_, ty)| *ty).collect(),
+            result,
+            body,
+            cells: std::mem::replace(&mut self.cells, parent_cells),
+        };
+        let closure = Expr::Closure(Box::new(function), captures);
+        if let Some(binding) = parent.lookup(name.text) {
+            return Ok(Stmt::Assign(binding.slot, closure));
+        }
+        // Expression blocks resolve statements without predeclaring their tails.
+        let sig = self
+            .contracts
+            .signature(params.iter().map(|(_, t)| *t).collect(), result);
+        let slot = parent.bind(name, Type::Func(sig), false)?;
+        Ok(Stmt::Let(slot, closure))
+    }
+}

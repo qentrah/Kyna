@@ -1,5 +1,7 @@
 # Safety and native-library upgrade status
 
+> Historical record for the pre-migration toolchain at revision `fc361b3`. See the [Rust implementation status](implementation-status.md) for the current workspace.
+
 PR #6 is merged. Its final [core CI](https://github.com/qentrah/Kyna/actions/runs/38344931584) and [native platform matrix](https://github.com/qentrah/Kyna/actions/runs/38344931588) passed at `9d33bfb`. PR #7 completes repository generation, icons, explicit application assets, staging containment and Linux ML portability. The prepared 1.0.16 release remains a draft; npm publication belongs to the owner.
 
 ## Delivered

@@ -1,3 +1,0 @@
-Checks: '-*,bugprone-*,cppcoreguidelines-*,performance-*,readability-*'
-WarningsAsErrors: ''
-HeaderFilterRegex: 'include/kyna/.*'

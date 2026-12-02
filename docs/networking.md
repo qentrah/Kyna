@@ -105,4 +105,4 @@ try {
 }
 ```
 
-`await` currently passes synchronous results through, so `await fetch(...)` code compiles on both the tree-walk and bytecode runtimes without a separate async runtime. An event loop is tracked separately in `docs/implementation-status.md`. See `examples/language/await_and_network.kyna` for a deterministic `await` computation and `await fetch(...).json()` pair.
+`await` currently passes synchronous results through, so `await fetch(...)` code compiles as native code. An event loop is tracked separately in `docs/implementation-status.md`. See `examples/language/await_and_network.kyna` for a deterministic `await` computation and `await fetch(...).json()` pair.

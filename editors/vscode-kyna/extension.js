@@ -63,7 +63,7 @@ function activate(context) {
     vscode.commands.registerCommand('kyna.showAst', () => inspectActive('ast', 'Syntax tree')),
     vscode.commands.registerCommand('kyna.showHir', () => inspectActive('hir', 'HIR')),
     vscode.commands.registerCommand('kyna.showMir', () => inspectActive('mir', 'MIR')),
-    vscode.commands.registerCommand('kyna.showBytecode', () => inspectActive('bytecode', 'Bytecode')),
+    vscode.commands.registerCommand('kyna.showBytecode', () => inspectActive('inspect', 'Source bytes')),
     vscode.commands.registerCommand('kyna.runProject', resource => runProjectTask('run', resource)),
     vscode.commands.registerCommand('kyna.devProject', resource => runProjectTask('dev', resource)),
     vscode.commands.registerCommand('kyna.installDependencies', resource => runProjectTask('install', resource)),

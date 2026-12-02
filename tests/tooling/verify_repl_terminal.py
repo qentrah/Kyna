@@ -47,7 +47,7 @@ def main() -> int:
             captured.extend(chunk)
 
     def send(data: bytes, settle: float = 0.55) -> None:
-        # Each accepted line tears down one FTXUI app and starts the next. Give
+        # Each accepted line returns to the evaluator. Give
         # the new raw-terminal reader time to take ownership before typing.
         time.sleep(settle)
         os.write(terminal, data)
@@ -78,9 +78,9 @@ def main() -> int:
             b'print("pasted block", pasted_fixed, pasted_changing);\n'
         )
         send(b":pro\t\r")       # Complete :project and print workspace context.
-        # macOS CI often delivers Ctrl-D while FTXUI is still leaving cooked
+        # macOS CI often delivers Ctrl-D while the reader is still leaving cooked
         # mode / querying the terminal, which turns EOT into stdin EOF instead
-        # of Event::CtrlD. Wait for the next prompt, then retry.
+        # of a key event. Wait for the next prompt, then retry.
         drain(1.5)
         status = None
         for _ in range(5):
