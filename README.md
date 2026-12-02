@@ -77,6 +77,30 @@ ky run
 
 Kyna Music passes Windows x64, Linux x64 and macOS ARM64 application and package tests. See the [application gallery](https://up-to-code.github.io/kyna-docs/docs/built-with-kyna), [screenshots](https://github.com/qentrah/kyna-music/tree/main/docs/screenshots) and [verification](docs/built-with-kyna.md).
 
+## Benchmarks
+
+Kyna's benchmark suite measures checking, builds, runtime, and error detection. The game simulation has equivalent workloads in Kyna, Rust, C++, and Lua. Every timed run must produce the expected checksum.
+
+```sh
+cargo build --release --locked -p ky
+python3 tools/benchmark/compare_cpp.py --game-only --compare-rust --compare-precompiled   --cpp-executable /path/to/saved-cpp-game --lua /path/to/lua --luac /path/to/luac   --build-rounds 6 --rounds 24 --output build-benchmark/game-languages.json
+python3 tools/benchmark/compare_diagnostics.py --lua /path/to/lua   --output build-benchmark/language-diagnostics.json
+```
+
+Example local run on Apple M4 at 32,768 actors and 240 frames. Values are medians of four builds and eight runtime samples in milliseconds.
+
+| Toolchain | Check | Build | Runtime |
+| --- | ---: | ---: | ---: |
+| Kyna | 7.04 | 530.69 | 30.33 |
+| Kyna with cached runtime | — | 374.61 | 36.21 |
+| Rust | 52.61 | 256.05 | 31.31 |
+| C++ (saved executable) | — | — | 30.00 |
+| Lua 5.4.8 | — | 4.49 | 332.36 |
+
+These are local observations. Build and runtime vary with the toolchain, machine, and system load.
+
+Kyna and Rust build native executables. Lua builds bytecode, and C++ timing reuses an existing executable. The error suite reports which cases fail during checking or execution. It covers Kyna, Rust, and Lua. See the [benchmark guide](tools/benchmark/README.md) for the Rust workload suite, published benchmarks, and native geometry and GUI measurements.
+
 ## The language
 
 ```kyna

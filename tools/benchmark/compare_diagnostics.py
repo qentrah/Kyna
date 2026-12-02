@@ -39,6 +39,15 @@ fn main() {
     },
 }
 
+# A failed command must report the intended error, rather than an unrelated
+# parse error or toolchain failure that happens in the same phase.
+DIAGNOSTIC_MARKERS = {
+    "wrong_assignment": {"kyna": "expected int, found str", "rust": "E0308"},
+    "wrong_argument_count": {"kyna": "expects 1 arguments, got 0", "rust": "E0061"},
+    "wrong_return_type": {"kyna": "expected int, found str", "rust": "E0308"},
+    "wrong_dynamic_value": {"kyna": "KRT2200", "rust": "expected i64", "lua": "attempt to add"},
+}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -84,12 +93,15 @@ def main():
                         result = run([executable])
                         phase = "run"
                 actual = phase if result.returncode else "accepted"
+                marker = DIAGNOSTIC_MARKERS[name].get(language)
                 results[language] = {"expected": expected, "observed": actual,
+                                     "diagnostic_matches": marker is None or marker in result.stderr,
                                      "exit_code": result.returncode, "diagnostic": result.stderr.strip()}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    if any(result["expected"] != result["observed"] for case in report["cases"].values() for result in case.values()):
-        raise SystemExit("Diagnostic phase differed from expectation. See the report.")
+    if any(result["expected"] != result["observed"] or not result["diagnostic_matches"]
+           for case in report["cases"].values() for result in case.values()):
+        raise SystemExit("A diagnostic differed from expectation. See the report.")
 
 
 if __name__ == "__main__":

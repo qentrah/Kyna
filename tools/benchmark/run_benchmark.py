@@ -2,8 +2,8 @@
 """ky-vs-Rust benchmark harness.
 
 Compiles identical workloads written once in this language and once in Rust,
-runs each several times, and reports per-program median wall-clock times plus a
-`ky / rust` ratio so a performance regression is easy to spot.
+and reports per-program median wall-clock times. In run mode the ratio compares
+Kyna build-and-run time with execution of the prebuilt Rust binary.
 
 A "benchmark" is a same-stem pair under `--programs`:
     primes.kyna        (workload in this language)
@@ -215,12 +215,15 @@ def main() -> int:
               "warmups": args.warmups, "phase_metrics": args.phase_metrics,
               "command": "check" if args.check else "run", "cache_policy": "warmups reuse export caches",
               "measurement": "process wall time including launcher; per-process peak RSS",
+              "timed_phases": {"kyna": "check" if args.check else "build_and_run",
+                               "rust": None if args.check else "run_prebuilt"},
               "workloads": []}
 
     with tempfile.TemporaryDirectory(prefix="kyna-bench-") as tmp:
         workdir = pathlib.Path(tmp)
-        print(f"{'program':<18}{'ky (ms)':>12}{'rust (ms)':>10}{'ratio':>10}  verdict")
-        print("-" * 62)
+        kyna_column = "ky check (ms)" if args.check else "ky build+run (ms)"
+        print(f"{'program':<18}{kyna_column:>18}{'rust run (ms)':>15}{'ratio':>10}  verdict")
+        print("-" * 74)
         errored = False
         regressed = False
         for kyna, rust in pairs:
@@ -251,14 +254,14 @@ def main() -> int:
                     regressed = True
                 verdict = "RATIO ABOVE THRESHOLD" if ratio > args.threshold else "ok"
                 if rust_times:
-                    print(f"{kyna.stem:<18}{kyma_ms:>12.2f}{rust_ms:>10.2f}{ratio:>10.2f}  {verdict}")
+                    print(f"{kyna.stem:<18}{kyma_ms:>18.2f}{rust_ms:>15.2f}{ratio:>10.2f}  {verdict}")
                 else:
-                    print(f"{kyna.stem:<18}{kyma_ms:>12.2f}{'—':>10}{'—':>10}  {verdict}")
+                    print(f"{kyna.stem:<18}{kyma_ms:>18.2f}{'—':>15}{'—':>10}  {verdict}")
             except RuntimeError as exc:
                 print(f"{kyna.stem:<18}ERROR: {exc}")
                 report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, rust), "error": str(exc)})
                 errored = True
-        print("-" * 62)
+        print("-" * 74)
         if args.baseline_report:
             try:
                 report['baseline_comparison'] = compare_baseline(
