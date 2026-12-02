@@ -1,5 +1,5 @@
 //! Select numeric arrays whose handles are never observed outside supported operations.
-use super::without_site;
+use super::{fold_literal, without_site, Literal};
 use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -281,12 +281,21 @@ pub(super) fn array_loop<'a>(
     else {
         return None;
     };
-    if !matches!(index.as_ref(), Expr::Local(slot) if slot == counter)
-        || !matches!(limit.as_ref(), Expr::Local(slot) if slot != counter)
-            && !matches!(limit.as_ref(), Expr::Int(_))
-    {
+    if !matches!(index.as_ref(), Expr::Local(slot) if slot == counter) {
         return None;
     }
+    let length_source = match without_site(limit) {
+        Expr::Local(slot) if slot != counter => None,
+        Expr::Builtin(builtin, args) => {
+            let (array, ArrayBuiltin::Len) = array_builtin(builtin.runtime, args)? else {
+                return None;
+            };
+            arrays.get(&array)?;
+            Some(array)
+        }
+        _ if matches!(fold_literal(limit), Some(Literal::Int(_))) => None,
+        _ => return None,
+    };
     let Stmt::Assign(slot, increment) = step.as_ref() else {
         return None;
     };
@@ -344,7 +353,7 @@ pub(super) fn array_loop<'a>(
             else {
                 return None;
             };
-            if arrays.get(&array)?.element != Type::Int {
+            if length_source == Some(array) || arrays.get(&array)?.element != Type::Int {
                 return None;
             }
             (array, ArrayOperation::Append(*value))
@@ -433,6 +442,26 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(&Type::Float, false), (&Type::Float, true)]
         );
+    }
+
+    #[test]
+    fn bulk_loops_only_hoist_stable_bounds() {
+        let program = crate::frontend::parse(
+            r#"fn run(): void {
+                var source: array<int> = [1, 2, 3];
+                var destination: array<int> = [0, 0, 0];
+                loop (var i = 0; i < len(source); i = i + 1) { destination[i] = source[i]; }
+                loop (var i = 0; i < 1 + 2; i = i + 1) { destination[i] = 4; }
+                var growing: array<int> = [1];
+                loop (var i = 0; i < len(growing); i = i + 1) { push(growing, 0); }
+                loop (var i = 0; i < len(source); i = i + 1) { push(growing, 0); }
+            }"#,
+        )
+        .unwrap();
+        let code = super::super::emit(&program).code;
+        assert_eq!(code.matches("rt::local_scalar_copy(").count(), 1);
+        assert_eq!(code.matches("rt::local_int_fill(").count(), 1);
+        assert_eq!(code.matches("rt::local_int_append(").count(), 1);
     }
 
     #[test]

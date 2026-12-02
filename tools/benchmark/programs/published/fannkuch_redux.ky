@@ -21,7 +21,7 @@ fn fannkuch(n: int): void {
         var flips = 0;
         var first: int = permutation[0];
         if (first != 0) {
-            loop (var i = 0; i < n; i = i + 1) {
+            loop (var i = 0; i < len(permutation); i = i + 1) {
                 work[i] = permutation[i];
             }
             // The leading element lives in first. The scratch array is
