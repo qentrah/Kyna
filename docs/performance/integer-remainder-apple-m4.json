@@ -1,0 +1,130 @@
+{
+  "workload": "integer trial division",
+  "operation": "one source-level n % d evaluation",
+  "operation_count": 67740404,
+  "limit": 1000000,
+  "expected_prime_count": 78498,
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "warmups": 2,
+  "rounds": 8,
+  "timing": "process wall time including startup, loop control, comparisons and output",
+  "rust_flags": [
+    "-C",
+    "opt-level=2"
+  ],
+  "kyna_version": "ky 1.0.16",
+  "rustc_version": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "lua_version": "Lua 5.4.8  Copyright (C) 1994-2025 Lua.org, PUC-Rio",
+  "kyna_compiler_sha256": "47ccc0447dc12bd934588f72fa6acb389c14462e877b6a3a7a9d0750118a7836",
+  "source_sha256": {
+    "kyna": "278e1efcdfbe6f6d531c36b2b9861f52928d964aa8ee1d34146e64b6f4f1bd76",
+    "rust": "1d2b61d70b7b3149f763287d084dff5bf7a12f0e6ae03176801eacacd0c252d5",
+    "lua": "df904d52c3f75d9d597e1dd023b62790450a0bfa175dbbab3fd377b2c327ce4f",
+    "cpp": "71bc4d3a7e6e46e803fd1cd1aa6b0cab0e7638543ba861d692e604339e1f34a3"
+  },
+  "executable_sha256": {
+    "kyna": "4f18ec1fd649fe5b132ea20bc08fac81a02d7d624fb3da7cfefbb29b4c272128",
+    "rust": "03056bb85b137965c1e8083e7a001c3f24847abe2735f6de8bfc9dbabaace18b"
+  },
+  "results": {
+    "kyna": {
+      "measurement": "current",
+      "samples_ms": [
+        61.841708,
+        60.461416,
+        61.988333,
+        60.754708,
+        59.951708,
+        65.915042,
+        58.272834,
+        59.78225
+      ],
+      "median_ms": 60.608062000000004,
+      "million_ops_per_second": 1117.679756861389
+    },
+    "rust": {
+      "measurement": "current",
+      "samples_ms": [
+        62.573291,
+        68.689583,
+        61.496167,
+        66.79,
+        67.573625,
+        74.812625,
+        65.971875,
+        61.812083
+      ],
+      "median_ms": 66.3809375,
+      "million_ops_per_second": 1020.4797725250567
+    },
+    "lua": {
+      "measurement": "current",
+      "samples_ms": [
+        427.500584,
+        432.029541,
+        456.931041,
+        429.679666,
+        458.151416,
+        524.638625,
+        433.450792,
+        428.4545
+      ],
+      "median_ms": 432.7401665,
+      "million_ops_per_second": 156.53828612186385
+    },
+    "cpp": {
+      "measurement": "historical",
+      "provenance": {
+        "source_report": "cpp-comparison.json",
+        "source_report_sha256": "256f5cc722d35d0f782ce1f8eb964eb0b2af0a76f627a58efe4e5067f9d7953c",
+        "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+        "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+        "flags": [
+          "-std=c++17",
+          "-O2"
+        ],
+        "warmups": 6
+      },
+      "samples_ms": [
+        48.941125,
+        47.831375,
+        52.756125,
+        53.161125,
+        60.0655,
+        48.617417,
+        48.447834,
+        48.992167,
+        48.980458,
+        49.219833,
+        48.096291,
+        48.083,
+        48.641458,
+        47.976542,
+        48.495625,
+        48.097875,
+        48.009583,
+        48.586208,
+        50.025333,
+        49.871458,
+        48.71875,
+        48.867584,
+        48.301166,
+        49.414208,
+        48.296958,
+        48.598292,
+        49.126958,
+        49.366208,
+        48.202792,
+        49.913375,
+        52.891583,
+        53.035959,
+        48.85575,
+        48.262083,
+        48.36925,
+        47.665417
+      ],
+      "median_ms": 48.680104,
+      "million_ops_per_second": 1391.5418915292375
+    }
+  }
+}

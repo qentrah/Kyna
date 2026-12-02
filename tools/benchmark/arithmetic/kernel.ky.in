@@ -1,0 +1,16 @@
+fn run(iterations: int, seed: int): int {
+    var left = 256 + seed;
+    var checksum = 0;
+    loop (var i = 0; i < iterations; i = i + 1) {
+        var right = seed;
+        if (checksum >= 524288) { right = seed + 1; }
+        var result = left @OP@ right;
+        checksum = checksum + result;
+        if (checksum >= 1048576) { checksum = checksum - 1048576; }
+        left = left + 1;
+        if (left == 8192) { left = 256 + seed; }
+    }
+    return checksum;
+}
+
+print(run(argInt(0), argInt(1)));

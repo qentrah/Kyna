@@ -1,0 +1,13 @@
+local iterations = assert(math.tointeger(arg[1]))
+local seed = assert(math.tointeger(arg[2]))
+local left = 256 + seed
+local checksum = 0
+for _ = 1, iterations do
+    local right = checksum >= 524288 and seed + 1 or seed
+    local result = left @OP@ right
+    checksum = checksum + result
+    if checksum >= 1048576 then checksum = checksum - 1048576 end
+    left = left + 1
+    if left == 8192 then left = 256 + seed end
+end
+print(checksum)
