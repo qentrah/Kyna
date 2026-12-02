@@ -1,12 +1,11 @@
 // Count prefix reversals for each permutation in alternating-checksum order.
 fn fannkuch(n: int): void {
-    var permutation: array<int> = [];
-    var work: array<int> = [];
-    var remaining: array<int> = [];
+    // The input is validated below. Only the first n entries are used.
+    var permutation: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var work: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var remaining: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     loop (var i = 0; i < n; i = i + 1) {
-        push(permutation, i);
-        push(work, 0);
-        push(remaining, 0);
+        permutation[i] = i;
     }
     var maxFlips = 0;
     var checksum = 0;
@@ -21,7 +20,7 @@ fn fannkuch(n: int): void {
         var flips = 0;
         var first: int = permutation[0];
         if (first != 0) {
-            loop (var i = 0; i < len(permutation); i = i + 1) {
+            loop (var i = 0; i < n; i = i + 1) {
                 work[i] = permutation[i];
             }
             // The leading element lives in first. The scratch array is
