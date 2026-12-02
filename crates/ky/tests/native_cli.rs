@@ -781,8 +781,17 @@ fn bulk_local_copy_and_shift_preserve_partial_writes() {
         } catch (failure) { print(failure.code); }
         print(values[0], values[1], values[2]);
     }
+    fn copyWhole(): void {
+        var source: array<int> = [4, 5, 6];
+        var destination: array<int> = [0, 0];
+        try {
+            loop (var i = 0; i < len(source); i = i + 1) { destination[i] = source[i]; }
+        } catch (failure) { print(failure.code); }
+        print(destination[0], destination[1]);
+    }
     copy();
-    shift();"#,
+    shift();
+    copyWhole();"#,
     )
     .unwrap();
     let build = Command::new(env!("CARGO_BIN_EXE_ky"))
@@ -799,9 +808,9 @@ fn bulk_local_copy_and_shift_preserve_partial_writes() {
     );
     for diagnostics in ["text", "json"] {
         for (count, output) in [
-            ("-1", "0 0 0\n1 2 3"),
-            ("2", "7 8 0\n2 3 3"),
-            ("3", "KRT2104\n7 8 0\nKRT2104\n2 3 3"),
+            ("-1", "0 0 0\n1 2 3\nKRT2104\n4 5"),
+            ("2", "7 8 0\n2 3 3\nKRT2104\n4 5"),
+            ("3", "KRT2104\n7 8 0\nKRT2104\n2 3 3\nKRT2104\n4 5"),
         ] {
             let run = Command::new(&exe)
                 .env("KYNA_DIAGNOSTIC_FORMAT", diagnostics)
