@@ -87,6 +87,14 @@ The check column measures `ky check` and Rust metadata compilation. A dash means
 
 [Recorded samples](docs/performance/game-apple-m4.json) · [Reproduce the benchmarks and diagnostic comparisons](tools/benchmark/README.md)
 
+### To-do app benchmark
+
+Five implementations add tasks, mark them complete, reopen some, and save the full list as JSON after each change. The chart shows median time over ten runs on an Apple M4, from process launch through the final reload and exit. Compilation and GUI rendering are excluded.
+
+![Median elapsed time for 12 tasks and 120 tasks, respectively, in milliseconds. C++ 3.33 and 9.04, Rust 3.51 and 10.10, Kyna 4.72 and 13.14, Python 20.83 and 31.99, JavaScript 25.68 and 32.61.](docs/assets/todo-benchmark-apple-m4.png)
+
+[Raw timings and runtime versions](tools/benchmark/todo/results.json) · [Reproduce the benchmark](tools/benchmark/README.md#to-do-app-workload)
+
 ## Built with Kyna
 
 The native showcase opens an egui window, draws a convex hull, and predicts values from a fitted regression model. The example keeps the button callbacks and drawing logic in Kyna. [Showcase source](examples/native/apps/showcase.ky) · [Native libraries](docs/libraries.md) · [Android builds](docs/android.md)
