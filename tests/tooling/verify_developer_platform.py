@@ -268,7 +268,10 @@ print("after-error", changing);
                     f"query parameters were not decoded: {route_result}")
         finally:
             if os.name == "nt":
-                server.terminate()
+                # ky run waits for a native child that shares the temporary project directory.
+                if server.poll() is None:
+                    subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"],
+                                   check=True, timeout=10)
             else:
                 server.send_signal(signal.SIGINT)
             server.wait(timeout=10)
