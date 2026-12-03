@@ -85,3 +85,31 @@ python3 tools/benchmark/compare_diagnostics.py --lua /path/to/lua \
 ```
 
 The game report separates Kyna `check` and Rust metadata compilation from optimized native builds and executable runtime. Lua uses Lua 5.3 or 5.4. With `--luac`, its build produces bytecode and the runtime measurement includes interpreter startup. The C++ executable is reused, so the report has no C++ build time. The diagnostics report records expected and observed rejection phases per case. C++ diagnostic coverage requires saved diagnostic runs.
+
+## Direct integer arithmetic
+
+The arithmetic runner measures addition, subtraction, multiplication, and remainder in separate loops. It fills the same operator into a Kyna, Rust, or Lua source template, builds the native programs before timing, and passes the iteration count and seed at runtime. The previous checksum selects the next right operand. Each iteration counts one evaluation of the designated expression. Operand preparation, the checksum, loop control, and process startup contribute to elapsed time.
+
+```sh
+cargo build --release --locked -p ky
+python3 tools/benchmark/arithmetic/measure.py --ky target/release/ky \
+  --lua /path/to/lua --output build-benchmark/integer-arithmetic.json
+```
+
+Use 64-bit Lua 5.3 or 5.4. The default run checks each program against a Python reference, rotates language order, and records six samples after one warmup per operator and language. The C++ results available for this repository cover the separate trial-division workload below.
+
+## Integer remainder operations
+
+This benchmark counts primes through 1,000,000 by testing every trial divisor from two upward. One operation is one evaluation of the integer remainder expression `n % d`. For a composite integer the final divisor tested is its smallest prime factor. For a prime the final possible divisor is the integer square root. An independent sieve counts 67,740,404 evaluations outside the timed runs, and each executable must print 78,498 primes.
+
+```sh
+cargo build --release --locked -p ky
+python3 tools/benchmark/compare_remainders.py \
+  --lua /path/to/lua \
+  --cpp-report docs/performance/integer-remainder-apple-m4.json \
+  --output build-benchmark/remainders.json
+```
+
+Use a 64-bit Lua 5.3 or 5.4 interpreter. The runner builds Kyna and Rust once, warms up each program, rotates execution order, and records individual wall times and their median. Loop control, comparisons, and process startup contribute to the elapsed time. The rate is the known number of source-level remainder evaluations divided by the median elapsed seconds.
+
+The checked-in C++ row comes from a separate Apple M4 run using Apple Clang with `-O2`. Passing `--cpp-report` preserves those samples and their provenance on every machine. For a fresh comparison on the current machine, pass `--cpp-executable /path/to/prime-limit-cpp` with an existing executable of [the matching C++ source](programs/native/prime_limit.cpp).

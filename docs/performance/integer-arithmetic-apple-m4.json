@@ -1,0 +1,178 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "versions": {
+    "kyna": "ky 1.0.16",
+    "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "lua": "Lua 5.4.8  Copyright (C) 1994-2025 Lua.org, PUC-Rio"
+  },
+  "kyna_compiler_sha256": "47ccc0447dc12bd934588f72fa6acb389c14462e877b6a3a7a9d0750118a7836",
+  "rust_flags": [
+    "-C",
+    "opt-level=2"
+  ],
+  "iterations": 8000000,
+  "seed": 67,
+  "rounds": 6,
+  "warmups": 1,
+  "unit": "evaluations of the designated integer expression per second of process wall time",
+  "expected_checksums": {
+    "add": 605487,
+    "subtract": 639263,
+    "multiply": 430639,
+    "remainder": 625551
+  },
+  "results": {
+    "add": {
+      "kyna": {
+        "samples_ms": [
+          17.770208,
+          20.266,
+          18.404291,
+          15.799334,
+          19.019541,
+          21.151
+        ],
+        "median_ms": 18.711916000000002,
+        "million_ops_per_second": 427.5350530645819
+      },
+      "rust": {
+        "samples_ms": [
+          15.150334,
+          14.26825,
+          16.439583,
+          17.050584,
+          16.776417,
+          15.982334
+        ],
+        "median_ms": 16.2109585,
+        "million_ops_per_second": 493.4933366216439
+      },
+      "lua": {
+        "samples_ms": [
+          102.48,
+          103.041333,
+          100.229708,
+          104.611083,
+          94.087916,
+          103.031417
+        ],
+        "median_ms": 102.7557085,
+        "million_ops_per_second": 77.85455539922631
+      }
+    },
+    "subtract": {
+      "kyna": {
+        "samples_ms": [
+          17.146125,
+          19.955375,
+          18.205958,
+          18.649541,
+          20.644167,
+          16.489791
+        ],
+        "median_ms": 18.427749499999997,
+        "million_ops_per_second": 434.1278895721912
+      },
+      "rust": {
+        "samples_ms": [
+          15.987208,
+          14.131875,
+          16.134083,
+          20.233542,
+          16.894125,
+          17.317042
+        ],
+        "median_ms": 16.514104,
+        "million_ops_per_second": 484.43439619854644
+      },
+      "lua": {
+        "samples_ms": [
+          99.715666,
+          104.484291,
+          108.619333,
+          103.686375,
+          104.006917,
+          98.138667
+        ],
+        "median_ms": 103.84664599999999,
+        "million_ops_per_second": 77.03667194027625
+      }
+    },
+    "multiply": {
+      "kyna": {
+        "samples_ms": [
+          24.178458,
+          23.067042,
+          23.909833,
+          22.496125,
+          22.464416,
+          21.192542
+        ],
+        "median_ms": 22.7815835,
+        "million_ops_per_second": 351.16084007066496
+      },
+      "rust": {
+        "samples_ms": [
+          22.279875,
+          22.650625,
+          24.13825,
+          23.945125,
+          24.133416,
+          25.09525
+        ],
+        "median_ms": 24.0392705,
+        "million_ops_per_second": 332.78880072504694
+      },
+      "lua": {
+        "samples_ms": [
+          111.898041,
+          140.075167,
+          117.042333,
+          107.292916,
+          108.377875,
+          112.589667
+        ],
+        "median_ms": 112.243854,
+        "million_ops_per_second": 71.27339016709102
+      }
+    },
+    "remainder": {
+      "kyna": {
+        "samples_ms": [
+          42.669833,
+          40.974625,
+          44.054792,
+          40.864167,
+          41.800375,
+          43.9725
+        ],
+        "median_ms": 42.235104,
+        "million_ops_per_second": 189.41589441806514
+      },
+      "rust": {
+        "samples_ms": [
+          48.997041,
+          44.906875,
+          45.009875,
+          42.534708,
+          41.670834,
+          42.5095
+        ],
+        "median_ms": 43.720791500000004,
+        "million_ops_per_second": 182.9793040228926
+      },
+      "lua": {
+        "samples_ms": [
+          95.346167,
+          105.123916,
+          97.20975,
+          98.970167,
+          102.599166,
+          101.134333
+        ],
+        "median_ms": 100.05225,
+        "million_ops_per_second": 79.9582218290943
+      }
+    }
+  }
+}

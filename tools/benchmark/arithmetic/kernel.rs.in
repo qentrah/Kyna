@@ -1,0 +1,20 @@
+fn run(iterations: i64, seed: i64) -> i64 {
+    let mut left = 256 + seed;
+    let mut checksum = 0;
+    for _ in 0..iterations {
+        let right = if checksum >= 524288 { seed + 1 } else { seed };
+        let result = left @OP@ right;
+        checksum += result;
+        if checksum >= 1048576 { checksum -= 1048576; }
+        left += 1;
+        if left == 8192 { left = 256 + seed; }
+    }
+    checksum
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let iterations = args.next().unwrap().parse().unwrap();
+    let seed = args.next().unwrap().parse().unwrap();
+    println!("{}", run(iterations, seed));
+}
