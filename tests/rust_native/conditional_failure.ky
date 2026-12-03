@@ -1,0 +1,12 @@
+fn checked(value: int): int {
+    if (value == 0) {
+        print("zero");
+        const invalid = 1 / value;
+        return 0;
+    }
+    return value;
+}
+
+print(checked(2));
+print("result", checked(0));
+print("unreachable");

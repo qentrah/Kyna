@@ -1,0 +1,14 @@
+[package]
+name = "kyna-gui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "android-native-activity"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "pnm"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }

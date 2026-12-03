@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repository="Up-to-code/Kyna"
+repository="qentrah/Kyna"
 prefix="${KYNA_INSTALL_PREFIX:-$HOME/.local}"
 version=""
 channel="stable"
@@ -93,7 +93,7 @@ if [ -d "$share_source" ]; then cp -R "$share_source"/. "$prefix/share/kyna/"; f
   printf '%s\n' "bin/ky" "bin/kyna"
   [ -f "$prefix/bin/ky.previous" ] && printf '%s\n' "bin/ky.previous"
   [ -f "$prefix/bin/kyna.previous" ] && printf '%s\n' "bin/kyna.previous"
-  for directory in lib/runtime licenses include; do
+  for directory in lib/runtime licenses include share/kyna; do
     if [ -d "$payload_root/$directory" ]; then
       (cd "$payload_root" && find "$directory" -type f)
     fi

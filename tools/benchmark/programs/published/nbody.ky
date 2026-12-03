@@ -1,0 +1,96 @@
+// Benchmarks Game n-body initial conditions, ordered Sun through Neptune.
+fn fixed9(value: float): str {
+    var remaining = value;
+    var result = "";
+    if (remaining < 0.0) {
+        result = "-";
+        remaining = 0.0 - remaining;
+    }
+    remaining = remaining + 0.0000000005;
+    loop (var place = 0; place <= 9; place = place + 1) {
+        var digit = 0;
+        while (remaining >= 1.0) {
+            remaining = remaining - 1.0;
+            digit = digit + 1;
+        }
+        result = result + toString(digit);
+        if (place == 0) { result = result + "."; }
+        remaining = remaining * 10.0;
+    }
+    return result;
+}
+
+fn simulate(steps: int): void {
+    const pi = 3.141592653589793;
+    const solar = 4.0 * pi * pi;
+    const days = 365.24;
+    const dt = 0.01;
+    var x: array<float> = [0.0, 4.84143144246472090, 8.34336671824457987, 12.8943695621391310, 15.3796971148509165];
+    var y: array<float> = [0.0, -1.16032004402742839, 4.12479856412430479, -15.1111514016986312, -25.9193146099879641];
+    var z: array<float> = [0.0, -0.103622044471123109, -0.403523417114321381, -0.223307578892655734, 0.179258772950371181];
+    var vx: array<float> = [0.0, 0.00166007664274403694, -0.00276742510726862411, 0.00296460137564761618, 0.00268067772490389322];
+    var vy: array<float> = [0.0, 0.00769901118419740425, 0.00499852801234917238, 0.00237847173959480950, 0.00162824170038242295];
+    var vz: array<float> = [0.0, -0.0000690460016972063023, 0.0000230417297573763929, -0.0000296589568540237556, -0.0000951592254519715870];
+    var mass: array<float> = [1.0, 0.000954791938424326609, 0.000285885980666130812, 0.0000436624404335156298, 0.0000515138902046611451];
+
+    var momentumX = 0.0;
+    var momentumY = 0.0;
+    var momentumZ = 0.0;
+    loop (var i = 0; i < len(x); i = i + 1) {
+        mass[i] = mass[i] * solar;
+        vx[i] = vx[i] * days;
+        vy[i] = vy[i] * days;
+        vz[i] = vz[i] * days;
+        momentumX = momentumX + vx[i] * mass[i];
+        momentumY = momentumY + vy[i] * mass[i];
+        momentumZ = momentumZ + vz[i] * mass[i];
+    }
+    vx[0] = 0.0 - momentumX / solar;
+    vy[0] = 0.0 - momentumY / solar;
+    vz[0] = 0.0 - momentumZ / solar;
+
+    // Compute the same energy expression before and after the integration.
+    loop (var phase = 0; phase < 2; phase = phase + 1) {
+        var energy = 0.0;
+        loop (var i = 0; i < len(x); i = i + 1) {
+            energy = energy + 0.5 * mass[i] * (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]);
+            loop (var j = i + 1; j < len(x); j = j + 1) {
+                var dx = x[i] - x[j];
+                var dy = y[i] - y[j];
+                var dz = z[i] - z[j];
+                energy = energy - mass[i] * mass[j] / math.sqrt(dx * dx + dy * dy + dz * dz);
+            }
+        }
+        print(fixed9(energy));
+        if (phase == 1) { break; }
+
+        loop (var step = 0; step < steps; step = step + 1) {
+            loop (var i = 0; i < len(x); i = i + 1) {
+                loop (var j = i + 1; j < len(x); j = j + 1) {
+                    var dx = x[i] - x[j];
+                    var dy = y[i] - y[j];
+                    var dz = z[i] - z[j];
+                    var distanceSquared = dx * dx + dy * dy + dz * dz;
+                    var magnitude = dt / (distanceSquared * math.sqrt(distanceSquared));
+                    var left = mass[i] * magnitude;
+                    var right = mass[j] * magnitude;
+                    vx[i] = vx[i] - dx * right;
+                    vy[i] = vy[i] - dy * right;
+                    vz[i] = vz[i] - dz * right;
+                    vx[j] = vx[j] + dx * left;
+                    vy[j] = vy[j] + dy * left;
+                    vz[j] = vz[j] + dz * left;
+                }
+            }
+            loop (var i = 0; i < len(x); i = i + 1) {
+                x[i] = x[i] + dt * vx[i];
+                y[i] = y[i] + dt * vy[i];
+                z[i] = z[i] + dt * vz[i];
+            }
+        }
+    }
+}
+
+var steps = argInt(0);
+if (steps < 0) { error("step count must be nonnegative"); }
+simulate(steps);

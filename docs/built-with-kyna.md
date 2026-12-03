@@ -1,5 +1,7 @@
 # Built with Kyna
 
+The Kyna Music project and its release results below describe the external application built with the pre-migration toolchain. Examples in this repository use the [Rust libraries](libraries.md).
+
 Real applications and focused examples built with Kyna. The documentation website follows [Qentrah's current theme](https://qentrah.com/) and includes an [application gallery](https://up-to-code.github.io/kyna-docs/docs/built-with-kyna).
 
 | Application | Type | What Kyna owns | Native libraries | Source |

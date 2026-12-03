@@ -1,0 +1,17 @@
+const store = "tasks.json";
+var tasks: array = [];
+var count = argInt(0);
+loop (var i = 0; i < count; i = i + 1) {
+    push(tasks, {title: "Task " + i, done: false});
+    writeJsonFile(store, tasks);
+}
+fn toggleEvery(step: int): void {
+    loop (var i = 0; i < count; i = i + step) {
+        var task = tasks[i];
+        task.done = !task.done;
+        writeJsonFile(store, tasks);
+    }
+}
+toggleEvery(2);
+toggleEvery(6);
+print(jsonStringify(readJsonFile(store)));

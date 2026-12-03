@@ -1,0 +1,1176 @@
+[
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:33",
+    "mode": "run",
+    "source": " fn fixtureResult():any {const left = 20; const right = 22; return left + right; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:46",
+    "mode": "run",
+    "source": " fn fixtureResult():any {var value = 0; while (value < 3) { value = value + 1; } if (value == 3) { return value; } else { return 0; } return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "3\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:62",
+    "mode": "run",
+    "source": "fn factorial(n: int): int { if (n <= 1) { return 1; } else { return n * factorial(n - 1); } } fn fixtureResult():any { return factorial(6); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "720\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:78",
+    "mode": "run",
+    "source": "fn divide(value: int): float { return 10 / value; } fn fixtureResult():any { return divide(0); return null;} print(fixtureResult());",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KRT2201"
+    ]
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:97",
+    "mode": "run",
+    "source": " fn fixtureResult():any {return 9223372036854775807 + 1; return null;} print(fixtureResult());",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KRT2204"
+    ]
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:111",
+    "mode": "run",
+    "source": " fn fixtureResult():any {return 42 + \" answers\"; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42 answers\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:125",
+    "mode": "run",
+    "source": " fn fixtureResult():any {if (!(3 >= 4)) { if (3 != 4) { return -5 + 8 % 3; } } return 0; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "-3\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:141",
+    "mode": "run",
+    "source": " fn fixtureResult():any {return 5 % 0; return null;} print(fixtureResult());",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KRT2201"
+    ]
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:155",
+    "mode": "run",
+    "source": " fn fixtureResult():any {if (false && (1 / 0 == 0)) { return 1; } if (true || (1 / 0 == 0)) { return 42; } return 0; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:173",
+    "mode": "run",
+    "source": " fn fixtureResult():any {var total = 0; outer: loop (var i = 0; i < 5; i = i + 1) { loop (var j = 0; j < 5; j = j + 1) { if (j == 1) { continue; } if (i == 3) { break outer; } total = total + 1; } } return total; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "12\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:191",
+    "mode": "run",
+    "source": " fn fixtureResult():any {const age = 21; const category = if (age >= 18) { var prefix = \"ad\"; prefix + \"ult\" } else { \"minor\" }; return category; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "adult\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:209",
+    "mode": "run",
+    "source": "fn label(value: int): str { return match (value) { 0 => \"zero\"; 1 => \"one\"; _ => \"other\"; }; } fn fixtureResult():any { return label(1); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "one\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:226",
+    "mode": "run",
+    "source": "fn add(left: int, right: int): int { return left + right; } fn apply(operation: any, left: int, right: int): any { return operation(left, right); } fn fixtureResult():any { const selected = add; return apply(selected, 20, 22); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:250",
+    "mode": "run",
+    "source": "class Animal { public name: str; public init(name: str) { self.name = name; } public fn speak(): str { return self.name; } } class Dog extends Animal { public override fn speak(): str { return self.name + \" barks\"; } } fn fixtureResult():any { const pet = new Dog(\"Rex\"); return pet.speak(); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "Rex barks\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:276",
+    "mode": "run",
+    "source": "class Base { public fn value(): int { return 40; } } class Derived extends Base { public override fn value(): int { return super.value() + 2; } } fn fixtureResult():any { return new Derived().value(); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:297",
+    "mode": "run",
+    "source": "fn makeAdder(base: int): any { fn add(value: int): int { return base + value; } return add; } fn makeCounter(start: int): any { var value = start; fn next(): int { value = value + 1; return value; } return next; } fn makeFactorial(): any { fn factorial(value: int): int { if (value <= 1) { return 1; } return value * factorial(value - 1); } return factorial; } fn makeNested(base: int): any { fn middle(): any { fn inner(value: int): int { return base + value; } return inner; } return middle(); } fn fixtureResult():any { const addForty = makeAdder(40); const first = makeCounter(0); const second = makeCounter(10); const factorial = makeFactorial(); const nested = makeNested(40); first(); first(); second(); return addForty(2) + first() + second() + factorial(5) + nested(2); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "219\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:332",
+    "mode": "run",
+    "source": "fn churn(): int { var sum = 0; loop (var i = 0; i < 600; i = i + 1) { fn current(): int { return i; } sum = sum + current(); } return sum; } fn fixtureResult():any { return churn(); return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "179700\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:353",
+    "mode": "check",
+    "source": " fn fixtureResult():any {const value = 42; return value(); return null;} print(fixtureResult());",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1203"
+    ]
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:368",
+    "mode": "check",
+    "source": "fn add(left: int, right: int): int { return left + right; } fn fixtureResult():any { const selected = add; return selected(1); return null;} print(fixtureResult());",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1201"
+    ]
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:387",
+    "mode": "run",
+    "source": " fn fixtureResult():any {var marker = 0; try { throw \"boom\"; } catch (failure) { marker = 40; } finally { marker = marker + 2; } return marker; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:408",
+    "mode": "run",
+    "source": "fn fail(): void { throw \"cross-frame\"; } fn fixtureResult():any { try { fail(); return 0; } catch (failure) { return 42; } return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:426",
+    "mode": "run",
+    "source": "fn fail(): void { throw \"uncaught\"; } fn fixtureResult():any { fail(); return null;} print(fixtureResult());",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KVM2301"
+    ]
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:443",
+    "mode": "run",
+    "source": " fn fixtureResult():any {try { const impossible = 1 / 0; return 0; } catch (failure) { return 42; } return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:462",
+    "mode": "run",
+    "source": " fn fixtureResult():any {try { const impossible = 1 / 0; return \"missed\"; } catch (failure) { return failure.code + \"::\" + failure.message; } return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "KRT2201::division by zero\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:512",
+    "mode": "run",
+    "source": " fn fixtureResult():any {const values = [20, 22]; const record = { answer: values[0] + values[1] }; return record.answer; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/bytecode/test_bytecode.cpp:536",
+    "mode": "run",
+    "source": " fn fixtureResult():any {var values = [1]; values[0] = 40; var record = { answer: 0 }; record.answer = values[0] + 2; return record[\"answer\"]; return null;} print(fixtureResult());",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:166",
+    "mode": "check",
+    "source": "intf Named { name: str; } class User implements Named { public name: str; }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:170",
+    "mode": "check",
+    "source": "intf Named { name: str; } class User implements Named { }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1506"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:174",
+    "mode": "check",
+    "source": "const response = fetch(\"http://example.test/products\");",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:179",
+    "mode": "check",
+    "source": "try { const response = fetch(\"https://example.test/products\"); } catch (message) { print(message); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:185",
+    "mode": "check",
+    "source": "try { error(\"failure\"); } catch (message) { }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:188",
+    "mode": "check",
+    "source": "const sql = \"SELECT * FROM users\"; const result = db.query(\"postgres://local\", sql);",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:194",
+    "mode": "check",
+    "source": "const missing = null; print(missing.name);",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM2401"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:209",
+    "mode": "check",
+    "source": "writeFile(\"memory\", \"value\"); readFile(\"memory\"); processRun(\"command\"); build(\"command\"); processEnv(\"NAME\"); sleep(1); wait(1); httpGet(\"http://example.test\"); const response = fetch(\"http://example.test\"); const values = response.json(); const ordered = sort(values); if (ordered[0] != 1) { error(\"sort failed\"); } const metadata = process.json(\"{\\\"ready\\\":true}\"); if (metadata.ready != true) { error(\"json failed\"); } const createdResponse = fetch(\"https://example.test/products\", { method: \"POST\", body: \"{\\\"title\\\":\\\"created\\\"}\", headers: { Authorization: \"Bearer test\" } }); const created = createdResponse.json(); if (createdResponse.status != 201 || created.id != 31 || createdResponse.headers[\"content-type\"] != \"application/json\") { error(\"POST failed\"); } try { const query = db.query(\"postgres://test\", \"SELECT id, name, active, nickname FROM users WHERE id = $1\", [7]); if (query.affectedRows != 1 || query.command != \"SELECT 1\" || query.rows[0].id != 7 || query.rows[0].active != true || query.rows[0].nickname != null) { error(\"database mapping failed\"); } } catch (message) { error(message); } try { createDirectory(\"cache\"); writeJsonFile(\"cache/products.json\", created); const saved = readJsonFile(\"cache/products.json\"); if (saved.id != 31 || !fileExists(\"cache/products.json\")) { error(\"JSON file failed\"); } const entries = listDirectory(\"cache\"); if (entries[0] != \"products.json\") { error(\"list failed\"); } removePath(\"cache/products.json\"); } catch (message) { error(message); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:253",
+    "mode": "check",
+    "source": "if (os.name() != \"test-os\" || osArchitecture() != \"test-architecture\" || os.cwd() != \"/virtual/workspace\" || !terminal.interactive() || terminalSupportsColor()) { error(\"host information mapping\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:264",
+    "mode": "check",
+    "source": "writeFile(\"vm.txt\", \"draft\"); var contents = readFile(\"vm.txt\"); contents = textReplace(contents, \"draft\", \"published\"); writeFile(\"vm.txt\", contents); const edited = readFile(\"vm.txt\"); if (edited != \"published\" || !fileExists(\"vm.txt\")) { error(\"file edit\"); } createDirectory(\"vm-cache\"); const present: str? = processEnv(\"NAME\"); const missing: str? = process.env(\"MISSING\"); if (present != \"test\" || missing != null) { error(\"environment\"); } sleep(1); if (httpGet(\"http://example.test\") != \"[3,1,2]\") { error(\"network\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:289",
+    "mode": "check",
+    "source": "try { const response = fetch(\"https://example.test/products\", { method: \"POST\", body: \"{\\\"title\\\":\\\"created\\\"}\", timeout: 1200, headers: { Authorization: \"Bearer bytecode\", \"X-API-Key\": \"test-key\", Cookie: \"session=test-session\", \"Content-Type\": \"application/json\" } }); const product = response.json(); if (!response.ok || response.status != 201 || product.id != 31 || response.text() != \"{\\\"id\\\":31,\\\"title\\\":\\\"created\\\"}\" || response.headers[\"content-type\"] != \"application/json\") { error(\"fetch response\"); } } catch (failure) { throw failure; }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:312",
+    "mode": "check",
+    "source": "const response = fetch(\"https://unauthorized.test\", { timeout: 800 }); const body = response.json(); if (response.ok || response.status != 401 || body.error != \"unauthorized\") { error(\"HTTP status handling\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:319",
+    "mode": "check",
+    "source": "try { const response = fetch(\"https://invalid-json.test\", { timeout: 800 }); response.json(); error(\"expected invalid JSON\"); } catch (failure) { if (failure.code != \"K5100\") { throw failure; } }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:325",
+    "mode": "check",
+    "source": "try { fetch(\"https://timeout.test\", { timeout: 25 }); error(\"expected timeout\"); } catch (failure) { if (failure.code != \"KNET2001\" || !textContains(failure.message, \"timeout\")) { throw failure; } }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:332",
+    "mode": "check",
+    "source": "const result = http.tryFetch(\"https://example.test/products\", { timeout: 50 }); if (!result.ok || result.error != null || result.response.status != 200) { error(\"safe fetch success\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:338",
+    "mode": "check",
+    "source": "const result = fetchResult(\"https://unauthorized.test\", { timeout: 50 }); if (result.ok || result.error != null || result.response.status != 401) { error(\"safe fetch HTTP status\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:344",
+    "mode": "check",
+    "source": "const result = http.tryFetch(\"https://failure.test\", { timeout: 50 }); if (result.ok || result.response != null || result.error.code != \"KNET2001\" || !textContains(result.error.message, \"request failed\")) { error(\"safe fetch transport\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:350",
+    "mode": "run",
+    "source": "const decoded = jsonParse(\"{\\\"items\\\":[20,22],\\\"ready\\\":true}\"); if (decoded.items[1] != 22 || decoded.ready != true) { error(\"decode\"); } const encoded = jsonStringify(decoded); if (encoded != \"{\\\"items\\\":[20,22],\\\"ready\\\":true}\") { error(\"encode\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:357",
+    "mode": "run",
+    "source": "try { jsonParse(\"{broken}\"); } catch (failure) { if (failure.code != \"K5100\") { throw failure; } }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:362",
+    "mode": "run",
+    "source": "var values = [3,1,2,2]; push(values, 4); if (pop(values) != 4) { error(\"pop\"); } const ordered = sort(values); const distinct = unique(ordered); const names = keys({ beta: 2, alpha: 1 }); if (ordered[0] != 1 || ordered[3] != 3 || len(distinct) != 3 || names[0] != \"alpha\" || names[1] != \"beta\") { error(\"collections\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:371",
+    "mode": "run",
+    "source": "const greeting = \"  Héllo 世界  \"; if (len(\"世界\") != 2 || textFind(greeting, \"世界\") != 8 || textSlice(greeting, 2, 7) != \"Héllo\" || !textContains(greeting, \"éll\") || textReplace(\"a世界a\", \"世界\", \"Kyna\") != \"aKynaa\" || textTrim(greeting) != \"Héllo 世界\" || textLower(\"ÄBC\") != \"äbc\" || textUpper(\"kyna\") != \"KYNA\") { error(\"unicode text\"); } const pieces = textSplit(\"one::two::three\", \"::\"); if (len(pieces) != 3 || pieces[1] != \"two\") { error(\"text split\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:382",
+    "mode": "run",
+    "source": "try { textSlice(\"Kyna\", 0, 9); } catch (failure) { if (failure.code != \"KTEXT2002\") { throw failure; } }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:391",
+    "mode": "check",
+    "source": "writeJsonFile(\"products.json\", { id: 42, revision: 1 }); const initial = readJsonFile(\"products.json\"); writeJsonFile(\"products.json\", { id: initial.id, revision: initial.revision + 1 }); const saved = readJsonFile(\"products.json\"); const entries = listDirectory(\".\"); if (saved.id != 42 || saved.revision != 2 || entries[0] != \"products.json\" || processRun(\"deterministic\") != 0 || !removePath(\"products.json\")) { error(\"host utilities\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:406",
+    "mode": "run",
+    "source": "fn kynaDouble(value: int): int { return value * 2; } fn kynaSum(total: int, value: int): int { return total + value; } fn kynaEven(value: int): bool { return value % 2 == 0; } const collectionInput = [1, 2, 2, 3]; const mappedValues = map(collectionInput, kynaDouble); const totalValue = reduce(collectionInput, kynaSum, 0); const firstEven = find(collectionInput, kynaEven); const distinctValues = unique(collectionInput); const keyedValue = process.json(\"{\\\"content-type\\\":\\\"application/json\\\"}\"); if (mappedValues[3] != 6 || totalValue != 8 || firstEven != 2 || distinctValues[2] != 3 || !any(collectionInput, kynaEven) || all(collectionInput, kynaEven) || keyedValue[\"content-type\"] != \"application/json\") { error(\"collection algorithms failed\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:425",
+    "mode": "check",
+    "source": "fn reject(value: int): int { throw \"callback failed\"; } writeFile(\"effect.txt\", \"once\"); fetch(\"https://example.test\"); processRun(\"deterministic\"); map([1, 2], reject);",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:440",
+    "mode": "run",
+    "source": "fn reject(x: int): int { throw \"failed\"; } writeFile(\"effect.txt\", \"once\"); map([1], reject);",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KVM2301"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:453",
+    "mode": "run",
+    "source": "fn double(x: int): int { return x * 2; } fn nested(x: int): int { const mapped = map([x], double); collectGarbage(); return mapped[0]; } fn sum(a: int, b: int): int { return a + b; } var values = []; loop (var i = 0; i < 1000; i = i + 1) { push(values, i); } const mapped = map(values, nested); if (reduce(mapped, sum, 0) != 999000) { error(\"nested callbacks\"); } fn reject(x: int): int { throw \"caught callback\"; } var caught = false; try { map([1], reject); } catch (failure) { caught = true; } if (!caught) { error(\"callback exception lost\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:471",
+    "mode": "run",
+    "source": "fn swap(a: int, b: int): bool { collectGarbage(); return a > b; } const input = [3, 1, 2]; const output = sort(input, swap); if (input[0] != 3 || output[0] != 1 || output[2] != 3) { error(\"sort copy\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:476",
+    "mode": "run",
+    "source": "fn yes(x: int): bool { return true; } fn sum(a: int, b: int): int { return a + b; } if (any([], yes) || !all([], yes) || find([], yes) != null || len(filter([], yes)) != 0 || reduce([], sum, 42) != 42) { error(\"empty\"); } fn indexed(x: int, index: int): int { return x + index; } const values = map([10, 10], indexed); if (values[1] != 11) { error(\"index\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:484",
+    "mode": "check",
+    "source": "const response = fetch(\"https://failure.test\", { timeout: 1000 });",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:490",
+    "mode": "check",
+    "source": "const result = db.query(\"postgres://test\", \"FAIL\");",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:496",
+    "mode": "run",
+    "source": "const boundsProbe = [1]; print(boundsProbe[2]);",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KRT2104"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:500",
+    "mode": "run",
+    "source": "print(5 % 0);",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KRT2201"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:505",
+    "mode": "check",
+    "source": "class Secret { value: int; } var secret = new Secret(); var leaked = secret.value;",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "K0000"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:509",
+    "mode": "check",
+    "source": "final class Base { } class Derived extends Base { }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "K0000"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:511",
+    "mode": "check",
+    "source": "class Base { public fn value(): int { return 1; } } class Derived extends Base { public fn value(): int { return 2; } }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "K0000"
+    ]
+  },
+  {
+    "origin": "tests/language_session/test_language_session.cpp:516",
+    "mode": "check",
+    "source": "abstract class Base { public abstract fn value(): int; } class Derived extends Base { }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "K0000"
+    ]
+  },
+  {
+    "origin": "tests/lexer/test_lexer.cpp:5",
+    "mode": "check",
+    "source": "// comment\nvar values = [1, 2];",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/parser/test_parser.cpp:6",
+    "mode": "check",
+    "source": "class Box { public value: int; } var b = { value: 1 };",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/parser/test_parser.cpp:12",
+    "mode": "check",
+    "source": "const headers = { \"Content-Type\": \"application/json\", \"X-API-Key\": \"test\" };",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/parser/test_parser.cpp:22",
+    "mode": "check",
+    "source": "try { throw \"failure\"; } catch (failure) { print(failure.message); } finally { print(\"cleanup\"); } try { print(\"work\"); } finally { print(\"done\"); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/parser/test_parser.cpp:39",
+    "mode": "check",
+    "source": "intf Named<T> extends Base { name?: str; value: T; (a: int): str; [key: str]: int; }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/parser/test_parser.cpp:57",
+    "mode": "check",
+    "source": "import { a as x, b } from \"./m.kyna\"; import d from \"./m.kyna\"; import * as ns from \"./m.kyna\";",
+    "exit": 2,
+    "stdout": "",
+    "codes": [
+      "K4001"
+    ]
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:35",
+    "mode": "run",
+    "source": "fn count(seed: int) { var value = seed; fn next(): int { value = value + 1; return value; } return next; } const next = count(0); print(next() - next());",
+    "exit": 0,
+    "stdout": "-1\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:36",
+    "mode": "run",
+    "source": "fn count(seed: int) { var value = seed; fn next(): int { value = value + 1; return value; } return next; } const next = count(0); var ignored = false && (next() > 0); print(next());",
+    "exit": 0,
+    "stdout": "1\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:37",
+    "mode": "run",
+    "source": "print(9007199254740993 == 9007199254740992);",
+    "exit": 0,
+    "stdout": "false\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:38",
+    "mode": "run",
+    "source": "print(9007199254740993 == 9007199254740992.0);",
+    "exit": 0,
+    "stdout": "false\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:39",
+    "mode": "run",
+    "source": "print(9007199254740993 > 9007199254740992.0);",
+    "exit": 0,
+    "stdout": "true\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:40",
+    "mode": "run",
+    "source": "print(9223372036854775807 < 9223372036854775808.0);",
+    "exit": 0,
+    "stdout": "true\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:41",
+    "mode": "run",
+    "source": "print(-9223372036854775808);",
+    "exit": 0,
+    "stdout": "-9223372036854775808\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:42",
+    "mode": "run",
+    "source": "print(-9223372036854775808 % -1);",
+    "exit": 0,
+    "stdout": "0\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:43",
+    "mode": "run",
+    "source": "print(-9223372036854775808 == -9223372036854775808.0);",
+    "exit": 0,
+    "stdout": "true\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:44",
+    "mode": "run",
+    "source": "print(-9223372036854775808 < -9223372036854775808.0);",
+    "exit": 0,
+    "stdout": "false\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:45",
+    "mode": "run",
+    "source": "fn next(seed:int) { var n=seed; fn step():int {n=n+1;return n;} return step;} var step=next(0); fn pair(a:int,b:int):int{return a*10+b;} print(pair(step(),step()));",
+    "exit": 0,
+    "stdout": "12\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:46",
+    "mode": "run",
+    "source": "fn flow():int {var n=0; outer: loop(var i=0;i<3;i=i+1){switch(i){case 0:{continue outer;} case 1:{n=n+10;break;} default:{break outer;}} n=n+1;} return n;} print(flow());",
+    "exit": 0,
+    "stdout": "11\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:47",
+    "mode": "run",
+    "source": "fn cases():int {switch(9007199254740993){case 9007199254740992:{return 1;} case 9007199254740993:{return 2;} default:{return 3;}}} print(cases());",
+    "exit": 0,
+    "stdout": "2\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:48",
+    "mode": "run",
+    "source": "print(9 - 4);",
+    "exit": 0,
+    "stdout": "5\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:49",
+    "mode": "run",
+    "source": "print(9 * 4);",
+    "exit": 0,
+    "stdout": "36\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:50",
+    "mode": "run",
+    "source": "print(9 / 4);",
+    "exit": 0,
+    "stdout": "2.25\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:51",
+    "mode": "run",
+    "source": "print(-9 % 4);",
+    "exit": 0,
+    "stdout": "-1\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:52",
+    "mode": "run",
+    "source": "print(9007199254740993 > 9007199254740992);",
+    "exit": 0,
+    "stdout": "true\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:53",
+    "mode": "run",
+    "source": "print(false && (1 / 0 > 0));",
+    "exit": 0,
+    "stdout": "false\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_numeric_parity.cpp:54",
+    "mode": "run",
+    "source": "print(true || (1 / 0 > 0));",
+    "exit": 0,
+    "stdout": "true\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_runtime.cpp:15",
+    "mode": "check",
+    "source": "fn factory(): any { fn callback(): void { return; } return callback; }var saved = factory();",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/runtime/test_runtime.cpp:28",
+    "mode": "check",
+    "source": "class Node { public next: Node?; }fn make(): void { var n = new Node(); n.next = n; return; }loop (var i = 0; i < 300; i = i + 1) { make(); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:7",
+    "mode": "check",
+    "source": "intf Printable { name: str; } var value: int = 1;",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:10",
+    "mode": "check",
+    "source": "const value = 1; value = 2;",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "K0000"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:15",
+    "mode": "check",
+    "source": "var value = 1; var value = 2;",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1102"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:21",
+    "mode": "check",
+    "source": "fn add(value: int, value: int): int { return value; }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1104"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:27",
+    "mode": "check",
+    "source": "fn add(value: int): int { return value; } add();",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1201"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:32",
+    "mode": "check",
+    "source": "textSlice(\"Kyna\");",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1204"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:37",
+    "mode": "check",
+    "source": "textUpper(42);",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1205"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:42",
+    "mode": "check",
+    "source": "break;",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1301"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:47",
+    "mode": "check",
+    "source": "loop { break missing; }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1302"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:52",
+    "mode": "check",
+    "source": "while (42) { break; }",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1304"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:58",
+    "mode": "check",
+    "source": "const value = match (1) { 1 => \"one\"; };",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1401"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:64",
+    "mode": "check",
+    "source": "const value = match (1) { 1 => \"one\"; 1 => \"again\"; _ => \"other\"; };",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1403"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:71",
+    "mode": "check",
+    "source": "const value: str = if (true) { var prefix = \"ad\"; prefix + \"ult\" } else { \"minor\" };",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:77",
+    "mode": "check",
+    "source": "const value = 42; value();",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1203"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:82",
+    "mode": "check",
+    "source": "fn guarded(): str { try { throw \"failure\"; } catch (failure) { return failure.code + failure.message; } finally { print(\"cleanup\"); } }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:89",
+    "mode": "check",
+    "source": "intf Base<T> { value: T; } intf Child extends Base<int> { extra?: str; } fn f(): int { return 1; }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:98",
+    "mode": "check",
+    "source": "intf Container<T> { put(item: T): void; } class Box implements Container<int> { public fn put(item: int): void { } }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:105",
+    "mode": "check",
+    "source": "intf WithOptional { required: int; optional?: str; } class Slim implements WithOptional { required: int = 0; }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:112",
+    "mode": "check",
+    "source": "import { a, b } from \"./m.kyna\"; import d from \"./m.kyna\"; import * as ns from \"./m.kyna\";",
+    "exit": 2,
+    "stdout": "",
+    "codes": [
+      "K4001"
+    ]
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:121",
+    "mode": "check",
+    "source": "const values = [1, 2, 3]; const first: int = values[0];",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/semantic/test_semantic.cpp:126",
+    "mode": "check",
+    "source": "const values = [1, 2, 3]; const first: str = values[0];",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1505"
+    ]
+  },
+  {
+    "origin": "tests/stdlib/test_stdlib.cpp:8",
+    "mode": "check",
+    "source": "var values = [1, 2]; push(values, 3); print(len(values)); writeFile(\"kyna-stdlib-test.txt\", \"ok\"); print(readFile(\"kyna-stdlib-test.txt\")); print(processRun(\"true\"));",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/stdlib/test_stdlib.cpp:22",
+    "mode": "check",
+    "source": "var reverse = []; loop (var i = 2000; i >= 1; i = i - 1) { push(reverse, i); } var sortedReverse = sort(reverse); var sum = 0; loop (var j = 0; j < len(sortedReverse); j = j + 1) {   sum = sum + sortedReverse[j]; } if (sum != 2001000) { throw \"reverse sort sum wrong\"; } var floats = sort([2.5, 1.5, 3.5]); if (floats[0] > floats[1] || floats[1] > floats[2]) { throw \"float sort wrong\"; } var dup = sort([7, 7, 3, 7, 3]); if (dup[0] > dup[1] || dup[1] > dup[2] || dup[2] > dup[3] ||     dup[3] > dup[4]) { throw \"duplicate sort wrong\"; } var words = sort([\"pear\", \"apple\", \"mango\"]); if (words[0] != \"apple\" || words[1] != \"mango\" ||     words[2] != \"pear\") { throw \"string sort wrong\"; } if (len(sort([])) != 0) { throw \"empty sort wrong\"; } var single = sort([42]); if (len(single) != 1 || single[0] != 42) { throw \"single sort wrong\"; } var q = createQueue(); enqueue(q, 1); enqueue(q, 2); if (queueIsEmpty(q) || peekQueue(q) != 1) { throw \"queue peek\"; } if (dequeue(q) != 1 || dequeue(q) != 2 || !queueIsEmpty(q)) { throw \"queue drain\"; } ",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/stdlib/test_stdlib.cpp:58",
+    "mode": "check",
+    "source": "if (cryptoSha256(\"\") != \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\") { throw \"sha256 empty wrong\"; } if (cryptoSha256(\"abc\") != \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\") { throw \"sha256 abc wrong\"; } ",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:18",
+    "mode": "check",
+    "source": "var x: int = 2;",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:21",
+    "mode": "check",
+    "source": "let alias: int = 1;",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:22",
+    "mode": "check",
+    "source": "set alias: int = 1;",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:23",
+    "mode": "check",
+    "source": "func alias() {}",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:40",
+    "mode": "check",
+    "source": "var trace = \"\"; try { trace = trace + \"try:\"; throw \"boom\"; } catch (failure) { trace = trace + failure.code + \":\" + failure.message + \":\" + failure.cause; } finally { trace = trace + \":finally-1\"; trace = trace + \":finally-2\"; } fn throughFinally(): str { try { return \"returned\"; } finally { trace = trace + \":return-cleanup\"; } } const returned = throughFinally();",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:56",
+    "mode": "check",
+    "source": "var cleanup = \"\"; try { throw \"uncaught\"; } finally { cleanup = cleanup + \"first\"; cleanup = cleanup + \"-second\"; }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:84",
+    "mode": "check",
+    "source": "class Node { public next: Node?; } fn make(): void { var n = new Node(); n.next = n; return; } loop (var i = 0; i < 300; i = i + 1) { make(); }",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:94",
+    "mode": "check",
+    "source": "var x: int = \"bad\";",
+    "exit": 1,
+    "stdout": "",
+    "codes": [
+      "KSEM1505"
+    ]
+  },
+  {
+    "origin": "tests/test_kyna.cpp:24",
+    "mode": "run",
+    "source": "var x: int = 2; x = 3;",
+    "exit": 0,
+    "stdout": "",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:25",
+    "mode": "run",
+    "source": "fn add(a: int, b: int): int { return a + b; } print(add(2, 3));",
+    "exit": 0,
+    "stdout": "5\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:26",
+    "mode": "run",
+    "source": "var total = 0; loop (var i = 0; i < 3; i = i + 1) { total = total + i; } print(total);",
+    "exit": 0,
+    "stdout": "3\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:27",
+    "mode": "run",
+    "source": "class Animal { public name: str; public init(name: str) { self.name = name; } public fn speak(): str { return self.name; } } var a = new Animal(\"cat\"); print(a.speak());",
+    "exit": 0,
+    "stdout": "cat\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:29",
+    "mode": "run",
+    "source": "class A { public value: int; public init(value: int) { self.value = value; } public fn get(): int { return self.value; } } class B extends A { public override fn get(): int { return super.get() + 1; } } var b = new B(4); print(b.get());",
+    "exit": 0,
+    "stdout": "5\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:32",
+    "mode": "run",
+    "source": "var dynamic: any; dynamic = 1; dynamic = \"text\"; var maybe: str? = null; print(dynamic);",
+    "exit": 0,
+    "stdout": "text\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:33",
+    "mode": "run",
+    "source": "var obj = { name: \"Kyna\", version: 1 }; obj.name = \"Language\"; print(obj.name); print(len(keys(obj)));",
+    "exit": 0,
+    "stdout": "Language\n2\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:35",
+    "mode": "run",
+    "source": "var values = [1, 2, 3]; values[1] = 8; push(values, 4); print(len(values)); print(values[1]); print(pop(values));",
+    "exit": 0,
+    "stdout": "4\n8\n4\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:37",
+    "mode": "run",
+    "source": "print(processRun(\"true\"));",
+    "exit": 0,
+    "stdout": "0\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:38",
+    "mode": "run",
+    "source": "try { error(\"expected failure\"); } catch (message) { log(message); } console.log(\"console works\"); logColor(\"green\", \"colored\");",
+    "exit": 0,
+    "stdout": "expected failure\nconsole works\ncolored\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:71",
+    "mode": "run",
+    "source": "var n = 2; const text = if (n == 2) { \"yes\" } else { \"no\" }; print(text); print(match (n) { 1 => \"one\"; 2 => \"two\"; _ => \"other\"; });",
+    "exit": 0,
+    "stdout": "yes\ntwo\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:73",
+    "mode": "run",
+    "source": "var score = 85; var grade: str = \"\"; if (score >= 90) { grade = \"A\"; } else if (score >= 80) { grade = \"B\"; } else if (score >= 70) { grade = \"C\"; } else { grade = \"F\"; } print(grade);",
+    "exit": 0,
+    "stdout": "B\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:76",
+    "mode": "run",
+    "source": "var code = 404; var label: str = \"\"; switch (code) { case 200: { label = \"ok\"; } case 404: { label = \"missing\"; } default: { label = \"other\"; } } print(label);",
+    "exit": 0,
+    "stdout": "missing\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:78",
+    "mode": "run",
+    "source": "var totalOuter = 0; switch (2) { case 1: { totalOuter = 1; } case 2: { loop (totalOuter = 0; totalOuter < 3; totalOuter = totalOuter + 1) { if (totalOuter == 1) { break; } } } default: { totalOuter = 99; } } print(totalOuter);",
+    "exit": 0,
+    "stdout": "1\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:81",
+    "mode": "run",
+    "source": "var awaited = await 42; print(awaited);",
+    "exit": 0,
+    "stdout": "42\n",
+    "codes": []
+  },
+  {
+    "origin": "tests/test_kyna.cpp:82",
+    "mode": "run",
+    "source": "fn compute(): int { return 7; } var response = await compute(); print(response);",
+    "exit": 0,
+    "stdout": "7\n",
+    "codes": []
+  }
+]

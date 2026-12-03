@@ -43,7 +43,7 @@ def main() -> int:
     sources = sorted(examples.glob("*.kyna"))
 
     for source in sources:
-        for command in ("check", "tokens", "ast", "hir", "mir", "bytecode"):
+        for command in ("check", "tokens", "ast", "hir", "mir"):
             result = invoke(binary, command, source)
             if result.returncode != 0:
                 failures.append(
@@ -76,7 +76,7 @@ def main() -> int:
         return 1
 
     print(
-        f"compiled {len(sources)} network examples through bytecode; "
+        f"compiled {len(sources)} network examples through native MIR; "
         f"ran {len(EXPECTED_OUTPUT)} deterministic checkpoints"
     )
     return 0

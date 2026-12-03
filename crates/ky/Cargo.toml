@@ -1,0 +1,29 @@
+[package]
+name = "ky"
+default-run = "ky"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "kyna_cli"
+
+[dependencies]
+crossterm = "0.29"
+unicode-width = "0.2"
+sha2 = "0.11"
+ctrlc = { version = "3", features = ["termination"] }
+kyna-sdk = { path = "../kyna-sdk", features = ["interactive"] }
+toml_edit = "0.25.21"
+serde_json = "1.0.154"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std", "serde"] }
+
+tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"
+
+[features]
+default = ["interactive-gui"]
+interactive-gui = ["kyna-sdk/interactive-gui"]

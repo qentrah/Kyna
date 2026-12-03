@@ -1,0 +1,30 @@
+fn choose(value: int): int {
+    if (value < 0) {
+        const answer = 3;
+        return answer;
+    }
+    const answer = 7;
+    return answer;
+}
+
+const disabled = false && (1 / 0 == 0);
+const enabled = true || (1 / 0 == 0);
+if (disabled || enabled) {
+    print(choose(-1), choose(0));
+} else {
+    print(1 / 0);
+}
+print(3 / 2);
+
+fn mark(value: int): int {
+    print(value);
+    return value;
+}
+if ((mark(1) == 1 && mark(2) == 2) || mark(3) == 3) {
+    print("selected");
+}
+
+# The next integer above 2^53 cannot round-trip through a double.
+const large = 9007199254740993;
+const rounded = 9007199254740992 / 1;
+print(large == rounded, rounded < large);

@@ -1,0 +1,53 @@
+"""Exercise the hosted lifecycle verifier with representative logcat snapshots."""
+import unittest
+from unittest.mock import patch
+
+import verify_android_smoke as smoke
+
+
+def row(message, pid=42, tag="Kyna"):
+    return f"12-01 20:00:00.100 {pid:5} 123 I {tag:<8}: {message}\n"
+
+
+START = row("KYNA_ANDROID_STARTED")
+ACTIVE = row("KYNA_ANDROID_ACTIVE")
+DONE = row("KYNA_ANDROID_SMOKE_OK")
+
+
+class AndroidSmokeTests(unittest.TestCase):
+    def test_returns_after_home_relaunch_and_completion_from_original_process(self):
+        snapshots = iter([START + ACTIVE, DONE])
+        actions = []
+
+        def adb(*args):
+            if args[0] == "logcat":
+                return next(snapshots)
+            actions.append(args)
+
+        with patch.object(smoke, "adb", adb), patch.object(smoke.time, "sleep"):
+            smoke.main()
+        self.assertEqual(actions, [
+            ("shell", "input", "keyevent", "KEYCODE_HOME"),
+            ("shell", "monkey", "-p", "org.kyna.application", "1"),
+        ])
+
+    def test_foreign_processes_and_lookalike_messages_are_ignored(self):
+        log = START + row("FATAL EXCEPTION", pid=99) + row("KYNA_ANDROID_SMOKE_OK", tag="Other")
+        pid, output, markers = smoke.application_log(log, None)
+        self.assertEqual(pid, "42")
+        self.assertNotIn("FATAL EXCEPTION", output)
+        self.assertEqual(markers, ["KYNA_ANDROID_STARTED"])
+
+    def test_process_restart_fails_even_if_new_process_completes(self):
+        with self.assertRaisesRegex(SystemExit, "restarted"):
+            smoke.application_log(row("KYNA_ANDROID_STARTED", pid=99) + row("KYNA_ANDROID_SMOKE_OK", pid=99), "42")
+
+    def test_crash_and_premature_completion_fail(self):
+        for log, reason in [(START + ACTIVE + DONE, "before"), (START + row("Fatal signal 6"), "failed")]:
+            with self.subTest(reason=reason), patch.object(smoke, "adb", return_value=log):
+                with self.assertRaisesRegex(SystemExit, reason):
+                    smoke.main()
+
+
+if __name__ == "__main__":
+    unittest.main()

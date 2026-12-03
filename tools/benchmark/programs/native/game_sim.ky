@@ -1,0 +1,38 @@
+// Fixed-timestep movement and collision broad phase on a wrapping tile map.
+fn simulate(actors: int, frames: int): int {
+    var positions: array<int> = [];
+    var velocities: array<int> = [];
+    var occupancy: array<int> = [];
+    var seed = 17;
+    loop (var i = 0; i < 4096; i = i + 1) { push(occupancy, 0); }
+    loop (var i = 0; i < actors; i = i + 1) {
+        seed = (seed * 48271) % 2147483647;
+        push(positions, seed % 4096);
+        push(velocities, 1 + seed % 3);
+    }
+    var checksum = 0;
+    loop (var tick = 0; tick < frames; tick = tick + 1) {
+        loop (var cell = 0; cell < 4096; cell = cell + 1) { occupancy[cell] = 0; }
+        var pairs = 0;
+        loop (var i = 0; i < actors; i = i + 1) {
+            var cell: int = positions[i];
+            var dx: int = velocities[i];
+            var next = (cell % 64 + dx) % 64 + (cell - cell % 64 + 64) % 4096;
+            positions[i] = next;
+            var crowd: int = occupancy[next];
+            pairs = pairs + crowd;
+            occupancy[next] = crowd + 1;
+            if (crowd > 0) { velocities[i] = 4 - dx; }
+            checksum = (checksum + next + dx) % 2147483647;
+        }
+        checksum = (checksum + pairs) % 2147483647;
+    }
+    return checksum;
+}
+
+var actors = argInt(0);
+var frames = argInt(1);
+if (actors < 1 || actors > 65536 || frames < 1 || frames > 10000) {
+    error("invalid game benchmark size");
+}
+print(simulate(actors, frames));

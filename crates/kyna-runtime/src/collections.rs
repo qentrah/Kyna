@@ -1,0 +1,393 @@
+fn integer_array_key(key: &Value) -> i64 {
+    let Value::Int(i) = key else {
+        fail(
+            "KRT2103",
+            &format!("array index must be an integer, got '{}'", key.name()),
+        )
+    };
+    *i
+}
+#[inline]
+fn checked_array_slot(i: i64, len: usize) -> usize {
+    if i < 0 || i as u64 >= len as u64 {
+        array_index_out_of_bounds(i, len);
+    }
+    i as usize
+}
+#[cold]
+fn array_index_out_of_bounds(i: i64, len: usize) -> ! {
+    fail("KRT2104", &format!("array index {i} is out of bounds for length {len}"))
+}
+// Negative and out-of-range indexes map beyond any valid slice on every target.
+#[inline]
+fn local_array_offset(key: i64) -> usize {
+    usize::try_from(key as u64).unwrap_or(usize::MAX)
+}
+
+#[inline]
+pub fn local_scalar_read<T: Copy>(array: &[T], key: i64) -> T {
+    match array.get(local_array_offset(key)) {
+        Some(&value) => value,
+        None => array_index_out_of_bounds(key, array.len()),
+    }
+}
+
+#[inline]
+pub fn local_scalar_get<T: Copy + Into<Value>>(array: &[T], key: i64) -> Value {
+    array
+        .get(local_array_offset(key))
+        .map(|&value| value.into())
+        .unwrap_or(Value::Null(Null))
+}
+
+#[inline]
+pub fn local_scalar_write<T>(array: &mut [T], key: i64, new: T) {
+    let len = array.len();
+    match array.get_mut(local_array_offset(key)) {
+        Some(value) => *value = new,
+        None => array_index_out_of_bounds(key, len),
+    }
+}
+
+// Leave an invalid span to the original loop so any successful writes
+// before the failed iteration are visible to a Kyna error handler.
+#[inline]
+pub fn local_scalar_copy<T: Copy>(destination: &mut [T], source: &[T], count: i64) -> bool {
+    let Ok(count) = usize::try_from(count.max(0)) else { return false };
+    match (destination.get_mut(..count), source.get(..count)) {
+        (Some(destination), Some(source)) => {
+            destination.copy_from_slice(source);
+            true
+        }
+        _ => false,
+    }
+}
+
+// Move a prefix left by one element. Fall back to the scalar loop when
+// its source would go out of bounds after making some of the writes.
+#[inline]
+pub fn local_scalar_shift_left<T: Copy>(array: &mut [T], count: i64) -> bool {
+    if count <= 0 {
+        return true;
+    }
+    let Ok(count) = usize::try_from(count) else { return false };
+    if count >= array.len() {
+        return false;
+    }
+    match count {
+        1 => array[0] = array[1],
+        2 => {
+            array[0] = array[1];
+            array[1] = array[2];
+        }
+        3 => {
+            array[0] = array[1];
+            array[1] = array[2];
+            array[2] = array[3];
+        }
+        _ => array.copy_within(1..=count, 0),
+    }
+    true
+}
+
+#[inline]
+pub fn local_int_fill(array: &mut [i64], limit: i64, value: i64) {
+    if limit <= 0 {
+        return;
+    }
+    let len = array.len();
+    if limit as u64 > len as u64 {
+        // A caught bounds error exposes all writes before the failing index.
+        array.fill(value);
+        array_index_out_of_bounds(len as i64, len);
+    }
+    array[..limit as usize].fill(value);
+}
+
+#[inline]
+pub fn local_int_append(array: &mut Vec<i64>, count: i64, value: i64) -> bool {
+    if count <= 0 {
+        return true;
+    }
+    let Ok(count) = usize::try_from(count) else {
+        return false;
+    };
+    if array.try_reserve(count).is_err() {
+        // Let the original loop grow incrementally if bulk reservation fails.
+        return false;
+    }
+    array.resize(array.len() + count, value);
+    true
+}
+
+#[inline]
+pub fn array_index_value(array: &Array, key: i64) -> Value {
+    let values = array.0.borrow();
+    values[checked_array_slot(key, values.len())].clone()
+}
+// Read a scalar payload directly and retain the type check for erased aliases.
+macro_rules! array_scalar_read {
+    ($method:ident, $ty:ty, $variant:ident, $expected:literal) => {
+        #[inline]
+        pub fn $method(array: &Array, key: i64) -> $ty {
+            let values = array.0.borrow();
+            let value = &values[checked_array_slot(key, values.len())];
+            if let Value::$variant(value) = value {
+                *value
+            } else {
+                array_element_wrong_type(value, $expected)
+            }
+        }
+    };
+}
+array_scalar_read!(array_index_int, i64, Int, "int");
+array_scalar_read!(array_index_float, Float, Float, "float");
+
+#[cold]
+fn array_element_wrong_type(value: &Value, expected: &str) -> ! {
+    fail("KRT2200", &format!("expected '{expected}', got '{}'", value.name()))
+}
+#[inline]
+pub fn array_index_write(array: &Array, key: i64, new: Value) {
+    let mut values = array.0.borrow_mut();
+    let slot = checked_array_slot(key, values.len());
+    values[slot] = new;
+}
+#[inline]
+pub fn array_index_write_int(array: &Array, key: i64, new: i64) {
+    let mut values = array.0.borrow_mut();
+    let slot = checked_array_slot(key, values.len());
+    match &mut values[slot] {
+        Value::Int(value) => *value = new,
+        value => replace_array_element_with_int(value, new),
+    }
+}
+#[cold]
+#[inline(never)]
+fn replace_array_element_with_int(value: &mut Value, new: i64) {
+    *value = Value::Int(new);
+}
+fn object_key(key: Value) -> Text {
+    if let Value::Text(k) = key {
+        k
+    } else {
+        fail(
+            "KRT2103",
+            &format!("object key must be a string, got '{}'", key.name()),
+        )
+    }
+}
+pub fn index(v: Value, k: Value) -> Value {
+    match v {
+        Value::Array(a) => array_index_value(&a, integer_array_key(&k)),
+        Value::Object(o) => {
+            let k = object_key(k);
+            o.0.borrow()
+                .get(&k)
+                .cloned()
+                .unwrap_or_else(|| fail("KRT2105", &format!("object has no field '{k}'")))
+        }
+        Value::Null(_) => fail("KRT2101", "cannot index null"),
+        _ => fail(
+            "KRT2102",
+            &format!("cannot index value of type '{}'", v.name()),
+        ),
+    }
+}
+pub fn member(v: Value, k: &str) -> Value {
+    if let Value::Object(o) = v {
+        if let Some(v) = o.0.borrow().get(k) {
+            return v.clone();
+        }
+        if let Some(method) = o.1.as_ref().and_then(|c| c.methods.get(k)) {
+            return bind_method(o.clone(), method.clone());
+        }
+        fail("KRT2002", &format!("object has no member '{k}'"))
+    } else {
+        fail(
+            "KVM2020",
+            &format!("value of type '{}' has no member '{k}'", v.name()),
+        )
+    }
+}
+pub fn set_index(v: Value, k: Value, new: Value) {
+    match v {
+        Value::Array(a) => array_index_write(&a, integer_array_key(&k), new),
+        Value::Object(o) => {
+            let k = object_key(k);
+            let mut fields = o.0.borrow_mut();
+            *fields.get_mut(&k).unwrap_or_else(|| {
+                fail("KRT2105", &format!("unknown field '{k}' on closed object"))
+            }) = new;
+        }
+        _ => fail(
+            "KRT2102",
+            &format!("cannot assign through value of type '{}'", v.name()),
+        ),
+    }
+}
+
+pub fn value_len(v: Value) -> i64 {
+    match v {
+        Value::Text(t) => text_len(t),
+        Value::Array(a) => a.0.borrow().len() as i64,
+        Value::Object(o) => o.0.borrow().len() as i64,
+        _ => fail("KSTD2003", "len requires a string, array, or object"),
+    }
+}
+pub fn push(a: Array, v: Value) -> Null {
+    a.0.borrow_mut().push(v);
+    Null
+}
+pub fn pop(a: Array) -> Value {
+    a.0.borrow_mut().pop().unwrap_or(Value::Null(Null))
+}
+pub fn keys(o: Object) -> Array {
+    array(o.0.borrow().keys().cloned().map(Value::Text).collect())
+}
+pub fn unique(a: Array) -> Array {
+    let mut out = Vec::new();
+    for v in a.0.borrow().iter() {
+        if !out.contains(v) {
+            out.push(v.clone());
+        }
+    }
+    array(out)
+}
+pub fn sorted(a: Array) -> Array {
+    let mut v = a.0.borrow().clone();
+    v.sort_by(|a, b| match (a, b) {
+        (Value::Text(x), Value::Text(y)) => x.cmp(y),
+        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+            a.partial_cmp(b).unwrap_or(Ordering::Equal)
+        }
+        _ => fail("KCOL1007", "sort supports only numbers or strings"),
+    });
+    array(v)
+}
+pub fn create_queue() -> Array {
+    array(Vec::new())
+}
+pub fn dequeue(a: Array) -> Value {
+    let mut v = a.0.borrow_mut();
+    if v.is_empty() {
+        Value::Null(Null)
+    } else {
+        v.remove(0)
+    }
+}
+pub fn peek_queue(a: Array) -> Value {
+    a.0.borrow().first().cloned().unwrap_or(Value::Null(Null))
+}
+pub fn queue_is_empty(a: Array) -> bool {
+    a.0.borrow().is_empty()
+}
+pub fn text_find(text: Text, needle: Text) -> Value {
+    text.find(&*needle)
+        .map(|i| Value::Int(text[..i].chars().count() as i64))
+        .unwrap_or(Value::Null(Null))
+}
+pub fn text_split(text: Text, sep: Text) -> Array {
+    if sep.is_empty() {
+        fail("KTEXT2004", "split separator cannot be empty");
+    }
+    array(
+        text.split(&*sep)
+            .map(|part| Value::Text(part.into()))
+            .collect(),
+    )
+}
+
+pub fn set_member(v: Value, k: &str, new: Value) {
+    if let Value::Object(o) = v {
+        *o.0.borrow_mut()
+            .get_mut(k)
+            .unwrap_or_else(|| fail("KRT2004", &format!("unknown field '{k}' on closed object"))) =
+            new;
+    } else {
+        fail(
+            "KRT2003",
+            &format!("member assignment requires an object, got '{}'", v.name()),
+        )
+    }
+}
+
+pub fn array_push(a: Array, v: Value) -> Array {
+    a.0.borrow_mut().push(v);
+    a
+}
+pub fn array_last(a: Array) -> Value {
+    a.0.borrow().last().cloned().unwrap_or(Value::Null(Null))
+}
+pub fn array_get(a: Array, i: i64) -> Value {
+    usize::try_from(i)
+        .ok()
+        .and_then(|i| a.0.borrow().get(i).cloned())
+        .unwrap_or(Value::Null(Null))
+}
+pub fn array_set(a: Array, i: i64, v: Value) -> Array {
+    let mut data = a.0.borrow_mut();
+    let slot = usize::try_from(i)
+        .ok()
+        .and_then(|i| data.get_mut(i))
+        .unwrap_or_else(|| fail("KRT2104", &format!("array index {i} out of bounds")));
+    *slot = v;
+    drop(data);
+    a
+}
+pub fn array_contains(a: Array, value: Value) -> bool {
+    a.0.borrow().contains(&value)
+}
+pub fn array_index(a: Array, value: Value) -> i64 {
+    a.0.borrow()
+        .iter()
+        .position(|item| item == &value)
+        .map_or(-1, |i| i as i64)
+}
+pub fn array_clear(a: Array) -> Array {
+    a.0.borrow_mut().clear();
+    a
+}
+pub fn array_reverse(a: Array) -> Array {
+    a.0.borrow_mut().reverse();
+    a
+}
+pub fn array_join(a: Array, sep: Text) -> Text {
+    a.0.borrow()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(&sep)
+        .into()
+}
+pub fn array_join_plain(a: Array) -> Text {
+    array_join(a, "".into())
+}
+pub fn array_slice(a: Array, start: i64, end: i64) -> Array {
+    let data = a.0.borrow();
+    let len = data.len() as i64;
+    let bound = |i: i64| {
+        if i < 0 {
+            (i + len).max(0) as usize
+        } else {
+            i.min(len) as usize
+        }
+    };
+    let start = bound(start);
+    array(data[start..bound(end).max(start)].to_vec())
+}
+pub fn array_copy(a: Array) -> Array {
+    array_slice(a, 0, i64::MAX)
+}
+pub fn array_tail(a: Array, start: i64) -> Array {
+    array_slice(a, start, i64::MAX)
+}
+pub fn array_concat(args: Vec<Value>) -> Array {
+    let mut items = Vec::new();
+    for v in args {
+        if let Value::Array(a) = v {
+            items.extend_from_slice(&a.0.borrow());
+        }
+    }
+    array(items)
+}

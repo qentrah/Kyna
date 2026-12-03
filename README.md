@@ -1,190 +1,132 @@
-# Kyna
+# ![Kyna](docs/assets/kyna-masthead.svg)
 
-<p align="center">
-  <img src="docs/assets/qentrah-mark.svg" width="80" alt="Kyna by Qentrah">
-</p>
+Kyna is a statically typed programming language for writing scripts, HTTP services, and native applications. Its compiler checks your code, translates it to Rust, and builds an executable for your platform. The same checker powers the CLI and the VS Code extension.
 
-<p align="center">
-  <strong>A small, strongly typed programming language with a real compiler and a practical CLI.</strong>
-</p>
+[Get started](#get-started) · [Benchmarks](#benchmarks) · [Language specification](docs/language-spec.md) · [VS Code](editors/vscode-kyna/README.md) · [Releases](https://github.com/qentrah/Kyna/releases)
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/@kyna-language/cli">npm</a>
-  ·
-  <a href="https://github.com/qentrah/Kyna/releases">Releases</a>
-  ·
-  <a href="https://up-to-code.github.io/kyna-docs/">Documentation</a>
-  ·
-  <a href="docs/language-spec.md">Language specification</a>
-  ·
-  <a href="editors/vscode-kyna/README.md">VS Code</a>
-</p>
+## Get started
 
-## Install
+Build the native compiler from `main` with Rust, Cargo, and your platform’s linker. Then run the example below.
 
-Install the current preview from the official npm organization:
+```sh
+git clone https://github.com/qentrah/Kyna.git
+cd Kyna
+cargo build --release --locked -p ky
+./target/release/ky run examples/match.kyna
+```
+
+```kyna
+fn label(value: int): str {
+    return match (value) {
+        0 => "zero";
+        1 => "one";
+        _ => "other";
+    };
+}
+
+print(label(1));
+```
+
+The program prints `one`. The parameter type is `int`, each branch returns a `str`, and `_` covers the remaining integers. To build the same program as a standalone executable, run the following from the checkout.
+
+```sh
+./target/release/ky build examples/match.kyna -o label
+./label
+```
+
+On Windows, use `.\target\release\ky.exe`, pass `-o label.exe`, and run `.\label.exe`.
+
+<details>
+<summary>Install the published preview with npm</summary>
+
+The npm preview packages the earlier bytecode compiler. To try that release with Node.js 18 or newer, install the CLI and create a project.
 
 ```sh
 npm install --global @kyna-language/cli@preview
-ky --version
-```
-
-Other installation paths:
-
-<details>
-<summary>Bun, curl, and Windows PowerShell</summary>
-
-```sh
-# Bun must be allowed to run the verified native-install step.
-bun add --global --trust @kyna-language/cli@preview
-
-# macOS or Linux without a package manager.
-curl -fsSL https://github.com/qentrah/Kyna/releases/download/v1.0.0-preview.3/install.sh | sh -s -- --channel preview --version 1.0.0-preview.3
-```
-
-```powershell
-# Windows PowerShell without a package manager.
-& ([scriptblock]::Create((irm 'https://github.com/qentrah/Kyna/releases/download/v1.0.0-preview.3/install.ps1'))) -Channel preview -Version 1.0.0-preview.3
-```
-
-The Bun package path currently requires Node.js 18+ for the command shim. The
-direct installers do not require Node.js.
-
-</details>
-
-Each installer supports macOS and Linux on x64/ARM64, and Windows on x64. It
-downloads the matching native release, verifies its SHA-256 checksum, and
-provides both `ky` and `kyna` commands.
-
-Create and run a project:
-
-```sh
 ky new hello --template minimal
 cd hello
 ky run
 ```
 
-> Kyna is preview software. Read the [implementation status](docs/implementation-status.md)
-> and [roadmap](ROADMAP.md) before using it in production.
+Bun, shell, and PowerShell installation instructions are in the [distribution guide](docs/distribution.md).
+
+</details>
+
+## Writing Kyna
+
+- **Types and bindings.** Use `const` for an immutable binding and `var` for a mutable one. Kyna infers local types. Write `str?` when a string may be `null`. [Type system](docs/type-system.md)
+- **Functions and modules.** Pass a typed function as an argument, capture local state in a closure, or share an interface with `import type`. [Runnable examples](examples/language/) · [Modules](docs/modules.md)
+- **Projects.** Start with the `minimal` or `backend` template. Use `ky check` to check a project, `ky run` to execute it, and `ky dev` to watch an HTTP service as you edit. [Project guide](docs/projects.md)
+- **Compiler inspection.** Use `ky tokens`, `ky ast`, `ky hir`, or `ky mir` on a source file to see how the compiler processes it. Use `ky repl` to try expressions interactively. [Compiler architecture](docs/architecture.md)
+
+## Benchmarks
+
+### Integer arithmetic
+
+The Apple M4 benchmark evaluates one designated integer expression per iteration. Each program performs 8,000,000 additions, subtractions, multiplications, or remainders per run. A running checksum determines the next operand and must match an independent reference. Rates include process startup, loop control, and checksum work.
+
+![Measured integer operation throughput for Kyna and reference languages; numeric results follow.](docs/assets/integer-arithmetic-throughput.png)
+
+**Millions of operations per second**, using the median elapsed time of six runs per language and operator.
+
+| Integer operation | Kyna | Rust | Lua 5.4 |
+| --- | ---: | ---: | ---: |
+| Addition (`+`) | 427.5 | 493.5 | 77.9 |
+| Subtraction (`-`) | 434.1 | 484.4 | 77.0 |
+| Multiplication (`*`) | 351.2 | 332.8 | 71.3 |
+| Remainder (`%`) | 189.4 | 183.0 | 80.0 |
+
+[Raw arithmetic samples](docs/performance/integer-arithmetic-apple-m4.json) · [Benchmark sources and runner](tools/benchmark/arithmetic/)
+
+**C++ comparison.** The available C++ timing covers a separate trial-division program. It evaluates the integer remainder `n % d` exactly 67,740,404 times while finding the 78,498 primes through one million. The measured rates were **1.12 billion remainders/s for Kyna**, **1.02 billion for Rust**, and **157 million for Lua**. Saved C++ samples from an earlier run on this machine give **1.39 billion/s**. All four use the same trial divisors and input. The older C++ timing was collected in a separate session. [Remainder samples and toolchains](docs/performance/integer-remainder-apple-m4.json)
+
+<details>
+<summary>Game simulation, build time, and type checking</summary>
+
+The game benchmark moves 32,768 actors through a grid for 240 ticks and counts collisions. Every implementation must produce the same checksum. These charts show medians from one Apple M4 run, with four build samples and eight timed executions per configuration.
+
+<p>
+  <img src="docs/assets/benchmark-build.svg" width="406" alt="Build times in milliseconds. Kyna 530.69, Kyna with a cached runtime 374.61, Rust 256.05, and Lua bytecode 4.49.">
+  <img src="docs/assets/benchmark-runtime.svg" width="406" alt="Runtime in milliseconds. Kyna 30.33, Kyna with a cached runtime 36.21, Rust 31.31, prebuilt C++ 30.00, and Lua 332.36.">
+</p>
+
+The native binaries built by Kyna and Rust and the saved C++ binary all ran the simulation in 30–37 ms. Reusing Kyna’s runtime library brought the median native build down from 531 to 375 ms. Lua compiled to bytecode and ran it in the interpreter. Execution timings include process startup.
+
+| Toolchain | Check (ms) | Build (ms) | Run (ms) |
+| --- | ---: | ---: | ---: |
+| Kyna | 7.04 | 530.69 | 30.33 |
+| Kyna with cached runtime | — | 374.61 | 36.21 |
+| Rust | 52.61 | 256.05 | 31.31 |
+| C++ (saved executable) | — | — | 30.00 |
+| Lua 5.4.8 | — | 4.49 | 332.36 |
+
+The check column measures `ky check` and Rust metadata compilation. A dash means the phase was unmeasured. The cached Kyna build reuses a prepared runtime library. The C++ executable was reused throughout.
+
+[Recorded samples](docs/performance/game-apple-m4.json) · [Reproduce the benchmarks and diagnostic comparisons](tools/benchmark/README.md)
+
+</details>
+
+### To-do app benchmark
+
+Five implementations add tasks, mark them complete, reopen some, and save the full list as JSON after each change. The chart shows median time over ten runs on an Apple M4, from process launch through the final reload and exit. Compilation and GUI rendering are excluded.
+
+![Median elapsed time for 12 tasks and 120 tasks, respectively, in milliseconds. C++ 3.33 and 9.04, Rust 3.51 and 10.10, Kyna 4.72 and 13.14, Python 20.83 and 31.99, JavaScript 25.68 and 32.61.](docs/assets/todo-benchmark-apple-m4.png)
+
+[Raw timings and runtime versions](tools/benchmark/todo/results.json) · [Reproduce the benchmark](tools/benchmark/README.md#to-do-app-workload)
 
 ## Built with Kyna
 
-| Application | Kyna behavior | Source and guide |
-| --- | --- | --- |
-| Kyna Music | Local audio, search, playlists, likes, queue and playback decisions | [Source](https://github.com/qentrah/kyna-music) · [Build tour](https://github.com/qentrah/kyna-music/blob/main/docs/build-tour.md) |
-| Native library showcase | GUI callbacks, CGAL hull drawing and mlpack predictions | [Kyna source](examples/native/apps/showcase.ky) · [Recording](docs/videos/README.md) |
-| Hull viewer, mesh inspection and regression | Focused GUI, geometry and ML examples | [Application table](docs/built-with-kyna.md) |
+The native showcase opens an egui window, draws a convex hull, and predicts values from a fitted regression model. The example keeps the button callbacks and drawing logic in Kyna. [Showcase source](examples/native/apps/showcase.ky) · [Native libraries](docs/libraries.md) · [Android builds](docs/android.md)
 
-Kyna Music passes Windows x64, Linux x64 and macOS ARM64 application and package tests. See the [application gallery](https://up-to-code.github.io/kyna-docs/docs/built-with-kyna), [screenshots](https://github.com/qentrah/kyna-music/tree/main/docs/screenshots) and [verification](docs/built-with-kyna.md).
-
-## The language
-
-```kyna
-fn greet(name: str): str {
-    return "Hello, " + name;
-}
-
-var visits: int = 1;
-visits = visits + 1;
-
-const audience = if (visits > 1) {
-    "returning visitor"
-} else {
-    "new visitor"
-};
-
-console.log(greet("Kyna"), audience);
-```
-
-Kyna includes:
-
-- inferred or explicit static types, with nullable types written as `T?`;
-- mutable `var` and immutable `const` bindings;
-- arrays, objects, functions, closures, classes, and structural interfaces;
-- modules with explicit exports;
-- exhaustive `match`, `switch`, and typed error handling;
-- HIR, MIR, bytecode, and tree-walk execution paths.
-
-Runnable examples live in [`examples/language/`](examples/language/). For the
-complete syntax and behavior, read the [language specification](docs/language-spec.md).
-
-## CLI
-
-| Command | Purpose |
-| --- | --- |
-| `ky new` / `ky init` | Create a project from a template |
-| `ky run` | Run a source file or project |
-| `ky check` | Type-check without running |
-| `ky fmt` | Format source code |
-| `ky dev` / `ky serve` | Develop or serve an HTTP backend |
-| `ky repl` | Open the interactive shell |
-| `ky doctor` | Check the installation and environment |
-| `ky tokens`, `ast`, `hir`, `mir`, `bytecode` | Inspect compiler stages |
-
-`ky hello.kyna` is shorthand for `ky run hello.kyna`.
-
-## Architecture
-
-```text
-source
-  → lexer
-  → parser / syntax tree
-  → type checker
-  → HIR
-  → MIR
-  → bytecode
-  → virtual machine
-```
-
-The repository keeps compiler stages, runtime components, standard libraries,
-the embedding SDK, and developer tools in separate modules:
-
-```text
-compiler/   lexing, parsing, types, checking, HIR, MIR, bytecode
-runtime/    virtual machine, interpreter, and host capabilities
-library/    core and standard-library modules
-sdk/        embedding API
-tools/      CLI and benchmarks
-tests/      unit, integration, and architecture verification
-docs/       specifications, research, and design records
-```
-
-Read the [architecture guide](docs/architecture.md), [source-layout rules](docs/source-layout.md),
-and [compiler research](docs/compiler-architecture-research.md) for the complete design.
-
-## Build from source
-
-Requirements: CMake 3.25+, Python 3.10+, a C++23 compiler, and libcurl.
-
-```sh
-git clone https://github.com/qentrah/Kyna.git
-cd Kyna
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) before changing the compiler or adding a
-language feature.
+Kyna Music is a desktop player built with the earlier Qt toolchain. Its Kyna code manages search, playlists, the queue, and playback decisions. [Application and screenshots](https://github.com/qentrah/kyna-music) · [Build tour](https://github.com/qentrah/kyna-music/blob/main/docs/build-tour.md)
 
 ## Documentation
 
-- [Language specification](docs/language-spec.md)
-- [Type system](docs/type-system.md)
-- [Compiler architecture](docs/architecture.md)
-- [Runtime](docs/runtime.md)
-- [Standard library](docs/stdlib.md)
-- [Libraries and native bindings](docs/libraries.md)
-- [Repository generation and app icons](docs/repository-generation.md)
-- [Applications built with Kyna](docs/built-with-kyna.md)
-- [Kyna Music desktop application](https://github.com/qentrah/kyna-music)
-- [Safety upgrade status](docs/safety-upgrade-status.md)
-- [Installation and releases](docs/distribution.md)
-- [Security](SECURITY.md)
+| For | Start here |
+| --- | --- |
+| Learning the language | [Documentation site](https://up-to-code.github.io/kyna-docs/) · [Language specification](docs/language-spec.md) · [Standard library](docs/stdlib.md) |
+| Building applications | [Project templates](docs/projects.md) · [Runtime](docs/runtime.md) · [Application gallery](docs/built-with-kyna.md) |
+| Working on the compiler | [Implementation status](docs/implementation-status.md) · [Testing](docs/testing.md) · [Contributing](CONTRIBUTING.md) |
+| Following the project | [Roadmap](ROADMAP.md) · [Safety status](docs/safety-upgrade-status.md) · [Report an issue](https://github.com/qentrah/Kyna/issues) · [Security](SECURITY.md) |
 
-The documentation website uses [Qentrah's current theme](https://qentrah.com/).
-
-Created and maintained by Ahmed Mansour with help from open-source contributors
-and coding agents.
-
-Kyna is available under the [MIT License](LICENSE).
+Created and maintained by Ahmed Mansour with help from open-source contributors and coding agents. [MIT license](LICENSE)

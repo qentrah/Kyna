@@ -1,5 +1,7 @@
 # Bytecode consolidation milestone
 
+> Historical record for the pre-migration toolchain at revision `fc361b3`. See the [Rust implementation status](implementation-status.md) for the current workspace.
+
 This is an implementation checkpoint, not a completed VM-only release. The
 language remains compatible with existing programs through pre-execution engine
 selection where lowering is incomplete. Once VM execution starts, no diagnostic

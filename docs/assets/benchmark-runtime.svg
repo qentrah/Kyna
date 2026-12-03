@@ -1,0 +1,151 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="406" height="336" viewBox="0 0 406 336" xmlns="http://www.w3.org/2000/svg" version="1.1" role="img" aria-labelledby="title desc">
+ <title id="title">Runtime</title>
+ <desc id="desc">Runtime for the game simulation on Apple M4. Kyna: 30.33 milliseconds, Kyna (cached runtime): 36.21 milliseconds, Rust: 31.31 milliseconds, C++ (prebuilt): 30.00 milliseconds, Lua 5.4.8 (bytecode): 332.36 milliseconds.</desc>
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:title>Runtime</dc:title>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 336
+L 406 336
+L 406 0
+L 0 0
+z
+" style="fill: #f7f6fb"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 19 97
+L 50.000912 97
+L 50.000912 104
+L 19 104
+z
+" clip-path="url(#p345bd8fc4e)" style="fill: #6354bb"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 19 143
+L 56.013581 143
+L 56.013581 150
+L 19 150
+z
+" clip-path="url(#p345bd8fc4e)" style="fill: #7565ca"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 19 189
+L 51.00154 189
+L 51.00154 196
+L 19 196
+z
+" clip-path="url(#p345bd8fc4e)" style="fill: #616374"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 19 235
+L 49.667135 235
+L 49.667135 242
+L 19 242
+z
+" clip-path="url(#p345bd8fc4e)" style="fill: #616374"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 19 281
+L 358.750399 281
+L 358.750399 288
+L 19 288
+z
+" clip-path="url(#p345bd8fc4e)" style="fill: #616374"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 19 301
+L 387 301
+" clip-path="url(#p345bd8fc4e)" style="fill: none; stroke: #c5c3d1; stroke-width: 0.8; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 19 301
+L 19 305
+" clip-path="url(#p345bd8fc4e)" style="fill: none; stroke: #535065; stroke-width: 0.8; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 141.666667 301
+L 141.666667 305
+" clip-path="url(#p345bd8fc4e)" style="fill: none; stroke: #535065; stroke-width: 0.8; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_4">
+    <path d="M 264.333333 301
+L 264.333333 305
+" clip-path="url(#p345bd8fc4e)" style="fill: none; stroke: #535065; stroke-width: 0.8; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_5">
+    <path d="M 387 301
+L 387 305
+" clip-path="url(#p345bd8fc4e)" style="fill: none; stroke: #535065; stroke-width: 0.8; stroke-linecap: square"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 650; font-size: 25px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #141320" x="19" y="36" transform="rotate(-0 19 36)">Runtime</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 13px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #535065" x="19" y="58" transform="rotate(-0 19 58)">Median of eight runs, in milliseconds</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 600; font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #141320" x="19" y="90" transform="rotate(-0 19 90)">Kyna</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 600; font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #141320" x="387" y="90" transform="rotate(-0 387 90)">30.33 ms</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #141320" x="19" y="136" transform="rotate(-0 19 136)">Kyna (cached runtime)</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #141320" x="387" y="136" transform="rotate(-0 387 136)">36.21 ms</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #141320" x="19" y="182" transform="rotate(-0 19 182)">Rust</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #141320" x="387" y="182" transform="rotate(-0 387 182)">31.31 ms</text>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #141320" x="19" y="228" transform="rotate(-0 19 228)">C++ (prebuilt)</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #141320" x="387" y="228" transform="rotate(-0 387 228)">30.00 ms</text>
+   </g>
+   <g id="text_11">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #141320" x="19" y="274" transform="rotate(-0 19 274)">Lua 5.4.8 (bytecode)</text>
+   </g>
+   <g id="text_12">
+    <text style="font-size: 15.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #141320" x="387" y="274" transform="rotate(-0 387 274)">332.36 ms</text>
+   </g>
+   <g id="text_13">
+    <text style="font-size: 12.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #535065" x="19" y="322" transform="rotate(-0 19 322)">0</text>
+   </g>
+   <g id="text_14">
+    <text style="font-size: 12.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #535065" x="141.666667" y="322" transform="rotate(-0 141.666667 322)">120</text>
+   </g>
+   <g id="text_15">
+    <text style="font-size: 12.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #535065" x="264.333333" y="322" transform="rotate(-0 264.333333 322)">240</text>
+   </g>
+   <g id="text_16">
+    <text style="font-size: 12.5px; font-family: 'Inter', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #535065" x="387" y="322" transform="rotate(-0 387 322)">360</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p345bd8fc4e">
+   <rect x="0" y="0" width="406" height="336"/>
+  </clipPath>
+ </defs>
+</svg>

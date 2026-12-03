@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / "build-debug" / "bin" / "kyna"
+BINARY = ROOT / "target" / "debug" / "kyna"
 OUTPUT = ROOT / "docs" / "assets" / "kyna-cli.png"
 FONT_PATH = Path("/System/Library/Fonts/SFNSMono.ttf")
 
@@ -28,7 +28,7 @@ def run_cli(*arguments: str) -> list[str]:
 
 def main() -> None:
     if not BINARY.exists():
-        raise SystemExit("build the debug preset before rendering the CLI screenshot")
+        raise SystemExit("run cargo build -p ky before rendering the CLI screenshot")
     if not FONT_PATH.exists():
         raise SystemExit(f"required font not found: {FONT_PATH}")
 

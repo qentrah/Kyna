@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare verified geometry and GUI workloads with equivalent direct C++ calls."""
+"""Measure compiled geometry and GUI workloads."""
 import argparse
 import hashlib
 import json
@@ -14,9 +14,11 @@ import tempfile
 import time
 
 
-def sample(command, expected, repetitions, environment):
+def sample(command, expected, repetitions, environment, require_layout=False):
     timings = []
     memory = []
+    layouts = []
+    layout_passes = []
     for index in range(repetitions + 2):
         started = time.perf_counter_ns()
         with tempfile.TemporaryDirectory(prefix="kyna-native-rss-") as directory:
@@ -36,11 +38,27 @@ def sample(command, expected, repetitions, environment):
         elapsed = (time.perf_counter_ns() - started) / 1e9
         if result.returncode or result.stdout.strip() != expected:
             raise RuntimeError(f"Incorrect workload: {command}: {result.stdout} {result.stderr}")
+        if require_layout:
+            matches = re.findall(r"^KYNA_GUI_FIRST_LAYOUT_NS=(\d+) PASS_NS=(\d+)$", result.stderr, re.MULTILINE)
+            if len(matches) != 1:
+                raise RuntimeError(f"Expected one completed window layout: {result.stderr}")
+            first, layout_pass = map(int, matches[0])
+            if not 0 < layout_pass <= first:
+                raise RuntimeError(f"Invalid window timings: {result.stderr}")
+            if index >= 2:
+                layouts.append(first / 1e9)
+                layout_passes.append(layout_pass / 1e9)
         if index >= 2:
             timings.append(elapsed)
             memory.append(peak)
-    return {"wall_seconds": timings, "median_seconds": statistics.median(timings),
-            "peak_rss_bytes": memory}
+    measurement = {"wall_seconds": timings, "median_seconds": statistics.median(timings),
+                   "peak_rss_bytes": memory}
+    if require_layout:
+        measurement.update(first_layout_seconds=layouts,
+                           median_first_layout_seconds=statistics.median(layouts),
+                           layout_pass_seconds=layout_passes,
+                           median_layout_pass_seconds=statistics.median(layout_passes))
+    return measurement
 
 
 def main():
@@ -49,51 +67,60 @@ def main():
     parser.add_argument("--ky", type=pathlib.Path, required=True)
     parser.add_argument("--repetitions", type=int, default=5)
     parser.add_argument("--output", type=pathlib.Path, required=True)
+    parser.add_argument("--ui-only", action="store_true", help="run the GUI workloads only")
     parser.add_argument("--baseline", type=pathlib.Path)
     args = parser.parse_args()
     if args.repetitions < 3:
         parser.error("use at least three measured repetitions")
     root = pathlib.Path(__file__).resolve().parents[2]
     build, ky = args.build.resolve(), args.ky.resolve()
-    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
-    report = {"schema": "kyna.native-workloads/v1", "informational": True,
+    build.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    report = {"schema": "kyna.native-workloads/v2", "informational": True,
               "platform": platform.platform(), "warmups": 2,
               "repetitions": args.repetitions, "workloads": {}}
-    for name, expected in [("geometry", "4000"), ("gui", "1000")]:
-        source = root / "tools/benchmark/programs/native" / (name + ".ky")
-        cpp_source = source.with_suffix(".cpp")
-        candidates = list((build / "native").glob(f"*kyna_{name}.*"))
-        candidates += list((build / "native/Release").glob(f"*kyna_{name}.*"))
-        library = next((p for p in candidates if p.suffix in {".so", ".dll", ".dylib"}), None)
-        if library is None:
-            raise RuntimeError(f"Build the {name} adapter first")
-        suffix = ".exe" if os.name == "nt" else ""
-        cpp = build / (f"kyna_{name}_benchmark" + suffix)
-        if not cpp.exists():
-            cpp = build / "Release" / cpp.name
-        cpp_measurement = sample([str(cpp)], expected, args.repetitions, environment)
-        native_measurement = sample([str(ky), "--native-library", str(library),
-                                     "run", str(source)], expected, args.repetitions, environment)
-        fingerprint = hashlib.sha256(source.read_bytes() + cpp_source.read_bytes()).hexdigest()
+    cases = [("gui", "gui", "1000", 1000, [])]
+    if not args.ui_only:
+        cases.insert(0, ("geometry", "geometry", "4000", 1000, []))
+    cases.extend(("window_" + str(rows), "window_layout", str(rows * 3), rows, [str(rows)])
+                 for rows in (16, 256))
+    compile_times = {}
+    for name, source_name, expected, iterations, arguments in cases:
+        source = root / "tools/benchmark/programs/native" / (source_name + ".ky")
+        binary = build / (source_name + (".exe" if os.name == "nt" else ""))
+        if source_name not in compile_times:
+            started = time.perf_counter()
+            subprocess.run([ky, "build", source, "-o", binary], check=True)
+            compile_times[source_name] = time.perf_counter() - started
+        layout = source_name == "window_layout"
+        environment.pop("KYNA_GUI_MEASURE_LAYOUT", None)
+        if layout:
+            environment["KYNA_GUI_MEASURE_LAYOUT"] = "1"
         report["workloads"][name] = {
-            "correct": True, "expected_output": expected, "iterations": 1000,
-            "source_sha256": fingerprint, "library_sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
-            "cpp": cpp_measurement, "kyna": native_measurement,
-            "cpp_binary_bytes": cpp.stat().st_size, "native_artifact_bytes": library.stat().st_size,
-            "cli_bytes": ky.stat().st_size,
-            "ratio": native_measurement["median_seconds"] / cpp_measurement["median_seconds"]}
-    report["measurement_scope"] = "Process startup, source checking and execution; not isolated binding overhead."
+            "correct": True, "expected_output": expected, "iterations": iterations, "arguments": arguments,
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "kyna": sample([str(binary), *arguments], expected, args.repetitions, environment, layout),
+            "compile_seconds": compile_times[source_name], "native_artifact_bytes": binary.stat().st_size,
+            "cli_bytes": ky.stat().st_size}
+    report["measurement_scope"] = "Compiled executable startup and execution"
     if args.baseline:
         baseline = json.loads(args.baseline.read_text())
         if baseline.get("schema") != report["schema"] or baseline.get("platform") != report["platform"]:
             raise RuntimeError("Baseline schema and platform must match")
         for name, workload in report["workloads"].items():
-            before = baseline["workloads"][name]
-            if before["source_sha256"] != workload["source_sha256"] or not before["correct"]:
+            before = baseline["workloads"].get(name)
+            if before is None:
+                continue
+            if (before["source_sha256"] != workload["source_sha256"]
+                    or before.get("arguments", []) != workload["arguments"] or not before["correct"]):
                 raise RuntimeError(f"Baseline workload changed: {name}")
             workload["baseline_change_percent"] = {
                 engine: (workload[engine]["median_seconds"] / before[engine]["median_seconds"] - 1) * 100
-                for engine in ["cpp", "kyna"]}
+                for engine in ["kyna"]}
+            if "median_first_layout_seconds" in before["kyna"]:
+                metric = "median_first_layout_seconds"
+                workload["first_layout_change_percent"] = (
+                    workload["kyna"][metric] / before["kyna"][metric] - 1) * 100
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(args.output)
