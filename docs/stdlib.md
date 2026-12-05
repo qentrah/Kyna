@@ -1,5 +1,82 @@
 # Standard library
 
+## Bundled libraries
+
+Use a `std::` path to bring a library that ships with Kyna into scope.
+
+```kyna
+use std::io;
+
+io.write("message.txt", "Hello, Kyna");
+print(io.read("message.txt"));
+```
+
+Existing code can also call `fs.write` and `fs.read`. The
+[file-edit example](../examples/standard_library/environment_and_file_edit.kyna)
+also exercises JSON I/O and directory operations through `fs`.
+
+`use std::<name>;` binds a bundled namespace to its final path component in the
+importing file. Place it with the file's imports, before other top-level
+declarations. `use std::<name> as <alias>;` binds the namespace under an explicit
+name. The compiler resolves `std::` paths against the catalog below, independent
+of the filesystem, module search paths, and project dependencies. Bundled
+namespaces are available without installation and have no module initializer.
+
+### Namespace catalog
+
+The middle column names the existing compiler operations, using their
+current source spellings. The runtime column gives the corresponding dispatch
+targets in the same order. A slash separates targets selected by argument
+count, from fewest to most. Explicit namespace imports preserve each
+operation's current signatures, overloads, results, errors and host capabilities.
+
+| Bundled path | Member → existing operation | Runtime dispatch |
+| --- | --- | --- |
+| `std::io` | `read` → `readFile`, `write` → `writeFile`, `readJson` → `readJsonFile`, `writeJson` → `writeJsonFile`, `copy` → `copyFile`, `createDirectory` → `createDirectory`, `exists` → `fileExists`, `remove` → `removePath`, `list` → `listDirectory` | `read_file`, `write_file`, `service_read_json`, `service_write_json`, `copy_file`, `create_directory`, `file_exists`, `remove_path`, `list_directory` |
+| `std::http` | `request` → `http.request`, `get` → `httpGet`, `fetch` → `fetch`, `tryFetch` → `fetchResult`, `server` → `httpServer`, `response` → `httpResponse`, `json` → `httpJson`, `redirect` → `httpRedirect` | `service_request_url` / `service_request`, `service_http_get`, `service_fetch_url` / `service_fetch`, `service_try_url` / `service_try_fetch`, `service_server` / `service_server_options`, `service_reply` / `service_reply_options`, `service_reply_json` / `service_reply_json_status`, `service_redirect` / `service_redirect_status` |
+| `std::collections` | `sort` → `sort`, `unique` → `unique` | `sorted` / `sort_with`, `unique` |
+| `std::console` | `log` → `log` | `log` |
+| `std::crypto` | `sha256` → `cryptoSha256` | `service_sha256` |
+| `std::db` | `query`, `execute` → `dbQuery` | `service_db` / `service_db_params` for both |
+| `std::gui` | `window` → `guiWindow`, `row` → `guiRow`, `column` → `guiColumn`, `text` → `guiText`, `input` → `guiInput`, `read` → `guiRead`, `button` → `guiButton`, `after` → `guiAfter`, `run` → `guiRun`, `quit` → `guiQuit`, `icon` → `guiIcon`, `onLifecycle` → `guiOnLifecycle`, `unsubscribe` → `guiUnsubscribe`, `draw` → `guiDraw` | `gui_window`, `gui_row`, `gui_column`, `gui_text`, `gui_input`, `gui_read`, `gui_button`, `gui_after`, `gui_run`, `gui_quit`, `gui_icon`, `gui_on_lifecycle`, `gui_unsubscribe`, `gui_draw` |
+| `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify`, `decode` → `jsonDecode` | `service_json_parse`, `service_json_stringify`, `service_json_decode` |
+| `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
+| `std::os` | `name` → `osName`, `architecture` → `osArchitecture`, `cwd` → `osWorkingDirectory` | `os_name`, `os_architecture`, `working_directory` |
+| `std::process` | `env` → `processEnv`, `run` → `processRun`, `json` → `jsonParse`, `stringify` → `jsonStringify` | `process_env`, `process_run`, `service_json_parse`, `service_json_stringify` |
+| `std::slog` | `info` → `slogInfo`, `warn` → `slogWarn`, `error` → `slogError` | `service_info` / `service_info_fields`, `service_warn` / `service_warn_fields`, `service_error` / `service_error_fields` |
+| `std::terminal` | `interactive` → `terminalIsInteractive`, `supportsColor` → `terminalSupportsColor` | `terminal_interactive`, `terminal_color` |
+| `std::toml` | `parse` → `tomlParse`, `stringify` → `tomlStringify` | `service_toml_parse`, `service_toml_stringify` |
+| `std::xml` | `parse` → `xmlParse`, `stringify` → `xmlStringify` | `service_xml_parse`, `service_xml_stringify` |
+
+The compiler's [core](../crates/kyna-compiler/src/frontend/builtins.rs),
+[service](../crates/kyna-compiler/src/frontend/service_builtins.rs), and
+[additional](../crates/kyna-compiler/src/frontend/extra_builtins.rs) builtin
+tables define the signatures and dispatch for the library members in this catalog.
+
+### Compatibility
+
+The existing injected namespaces remain available as fallback names when
+ordinary name lookup finds no binding. That includes `fs` for existing
+filesystem code and `http` for existing client and server code. Their current
+members and the global built-ins remain available without a `use` declaration.
+`std::io` is the explicit path for filesystem operations. Its `copy` and
+`std::http`'s `get` expose the existing global `copyFile` and `httpGet`
+operations respectively.
+
+An explicit `use` binds a read-only namespace in the same scope as an
+`import`. Two explicit imports in the same file must bind distinct names.
+An explicit binding can take the same name as an injected fallback.
+An unknown library name produces `K4004`, and an unknown member produces
+`KSEM2404`. Duplicate bindings and writes to an imported namespace produce
+`K4003`. See
+[colliding names](./modules.md#bundled-libraries-and-colliding-names) for
+examples.
+
+The REPL accepts bundled imports as submissions. The alias is available in
+later submissions until the session is reset.
+
+## Current built-ins
+
 Kyna includes the following standard-library functions.
 
 - `print(value, ...)`, `log(value, ...)`, `console.log(value, ...)`, `logColor(color, message)`, and `typeOf(value)`
@@ -14,7 +91,7 @@ Kyna includes the following standard-library functions.
 - `processRun(command)`, `build(command)`, `processEnv(name)`, `sleep(milliseconds)`, `wait(milliseconds)`, and `timeSleep(milliseconds)`
 - `clockMs()` and `timeNow()` for monotonic millisecond and nanosecond timestamps, plus `measure(fn)` and `profileLog(label, value)` for timing code
 - `os.name()`, `os.architecture()`, `os.cwd()`, `terminal.interactive()`, and `terminal.supportsColor()` through the injected host-information capability
-- `httpGet(url)` for a raw response body and `fetch(url)` for a response object with `ok`, `status`, `url`, `text()`, and `json()`
+- `http.request(url, options?)` via `use std::http;` for a [structured HTTP request outcome](networking.md). Existing client aliases follow the [migration guide](networking.md#migrating-existing-http-clients).
 - `parseIP(text)` returns a canonical IPv4 string or `null` when the text is not a valid address
 - `jsonParse`, `jsonStringify`, `process.json`, `process.stringify`, `process.run`, and `process.env`
 - `toml.parse`, `toml.stringify`, `xml.parse`, and `xml.stringify`, with canonical
@@ -27,6 +104,54 @@ Kyna includes the following standard-library functions.
 - `collectGarbage()` and `gcStats()` for heap diagnostics
 
 Collection callbacks and comparators share the active runtime heap and preserve mutable captures. The host services crate implements HTTP with ureq and rustls, PostgreSQL with the postgres driver, and TOML, XML and JSON with Rust libraries. Format parsing and serialization return ordinary Kyna values. See the [networking guide](networking.md), [database guide](database.md) and [examples](../examples/language/) for usage.
+
+### Mapping, filtering, and reducing arrays
+
+- `map(values, transform)` and `values.map(transform)` call
+  `transform(value[, index])` and return an array of the callback's result type.
+- `filter(values, keep)` and `values.filter(keep)` call `keep(value[, index])`.
+  The predicate returns a `bool`. The result contains the retained elements
+  in input order and preserves the input element type.
+- `reduce(values, combine, initial)` and `values.reduce(combine, initial)` call
+  `combine(accumulator, value[, index])`. The callback receives the accumulated
+  value before the current element and returns the next accumulator. Both the
+  callback result and the reduction result have the initial accumulator's type.
+
+The optional index is a zero-based `int`. Known callback signatures are checked
+against the supplied arguments. For an empty array, no callback runs. Mapping
+and filtering return a new empty array, and reducing returns the initial value.
+
+See the [algorithms guide](algorithms.md) for `find` on unsorted arrays,
+binary search on sorted arrays, and preorder traversal of records.
+
+### Sorting
+
+`sort(values)` sorts numbers in ascending numeric order and strings in
+ascending lexicographic order. Integers and floats can appear together. NaNs
+sort after other numbers and tie with one another. Empty arrays are valid.
+Mixing strings with numbers or including any other type raises `KCOL1007`,
+even when the array contains just one unsupported value.
+
+`sort(values, comesAfter)` uses a two-argument callback. A truthy result from
+`comesAfter(left, right)` means `left` should come after `right`. If both argument
+orders give a falsy result, the values tie. Use a consistent, transitive
+ordering, such as `left > right` for ascending numbers or `left < right` for
+descending numbers. Use strict comparisons so equal keys tie. The callback
+can order objects by a typed field or handle mixed element types. It may be
+called in either direction and multiple times. Keep ordering keys fixed while
+sorting.
+
+Both forms preserve the input element type and are stable. Values that tie
+keep their input order. The result is a new outer array, and sorting leaves
+the input array's order unchanged. An empty array returns a new empty array
+without invoking a comparator.
+Nested arrays and objects are shared with the input. `bubbleSort` is a
+compatibility alias for both forms of `sort`, with no algorithm guarantee.
+
+Run [the sorting example](../examples/standard_library/sorting.kyna) with
+`ky run examples/standard_library/sorting.kyna` to see ascending and descending
+numbers, records sorted by a typed price field with ties in input order, and
+the original arrays.
 
 ### Square root
 

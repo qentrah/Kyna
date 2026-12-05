@@ -4,15 +4,38 @@ Diagnostics carry severity, a stable code, message, byte-accurate primary `Sourc
 
 Text output prints the source line and an underline. `--diagnostic-format json` emits schema version 1 with the same code, severity, file, and range data; this is the contract used by the VS Code extension. Errors produce exit status `1`, warnings do not prevent checking or execution, and CLI usage or module/file resolution failures produce status `2`.
 
-The semantic best-practice pass currently reports:
+## Best-practice warnings
 
-- `K2601`: a fallible network, filesystem, JSON, or database operation is outside a protecting `try` block.
-- `K2602`: an empty `catch` block silently hides a failure.
-- `K2603`: a literal network URL uses unencrypted `http://`.
-- `K2604`: a host shell command requires trusted input.
-- `K2605`: the result of a value-producing operation is ignored.
-- `K2606`: `fetch` relies on the default timeout instead of selecting a backend-specific timeout.
-- `K2610`: SQL text is dynamic instead of using constant SQL and bound parameters.
+The retired C++ checker implemented the warnings below. All seven codes are
+reserved in the current Rust toolchain (`ky 1.0.16`). No `ky check` mode or
+diagnostic format enables them.
+
+| Reserved code | Former warning |
+|---|---|
+| `K2601` | A fallible network, filesystem, JSON, or database operation is outside a protecting `try` block. |
+| `K2602` | An empty `catch` block silently hides a failure. |
+| `K2603` | A literal network URL uses unencrypted `http://`. |
+| `K2604` | A host shell command requires trusted input. |
+| `K2605` | The result of a value-producing operation is ignored. |
+| `K2606` | `fetch` relies on the default timeout. |
+| `K2610` | SQL text is dynamic instead of using constant SQL and bound parameters. |
+
+```sh
+printf '%s\n' 'const thing = fetch("http://example.com");' | ky check - --diagnostic-format json
+```
+
+This command exits with status `0` and writes nothing to stdout or stderr.
+`ky check` validates the source without executing `fetch` or making a network
+request. Passing an integer URL triggers the active type check.
+
+```sh
+printf '%s\n' 'const thing = fetch(1);' | ky check - --diagnostic-format json
+```
+
+This command exits with status `1` and writes one JSON diagnostic to stderr,
+with severity `error`, code `KSEM1205`, and message `expected str, found int`.
+
+## Diagnostic codes
 
 Runtime families include `KNET2001` for phase-specific network failures, `KDB2001` for PostgreSQL failures with SQLSTATE/native causes, `KRT2001`–`KRT2004` for member access, `KRT2101`–`KRT2105` for array/object indexing, and `KRT2200`–`KRT2204` for numeric operations. For example, `KRT2201` covers division/remainder by zero, `KRT2202` covers non-integer remainder operands, and `KRT2204` covers checked integer overflow. Runtime diagnostics include source mappings and call frames.
 
@@ -22,7 +45,7 @@ Semantic declaration and call validation uses `KSEM1101`–`KSEM1104` for duplic
 
 Loop-control validation uses `KSEM1301` for `break`/`continue` outside a loop, `KSEM1302` for an unknown target label, `KSEM1303` for an ambiguous duplicate active label, and `KSEM1304` for a non-boolean loop condition.
 
-Match validation uses `KSEM1401` for a non-exhaustive expression, `KSEM1402` for arms made unreachable by a wildcard, `KSEM1403` for duplicate literal patterns, and `KSEM1404` for a pattern incompatible with the subject type.
+Match validation uses `KSEM1401` for a non-exhaustive expression, `KSEM1402` for an arm after a wildcard or a wildcard after both literals of a `bool` subject, `KSEM1403` for duplicate literal patterns, and `KSEM1404` for a pattern incompatible with the subject type.
 
 These diagnostics are emitted by the compiler rather than reconstructed by editor tooling, so CLI text, CLI JSON, and VS Code agree on the rule and source span.
 

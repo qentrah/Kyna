@@ -7,8 +7,26 @@ mod gui_project;
 pub mod host;
 pub mod source;
 
-pub use frontend::{Declaration, Diagnostic, SourceLocation};
-use std::path::Path;
+pub use frontend::{Declaration, Diagnostic as DiagnosticReport, SourceLocation};
+use std::{fmt, path::Path};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub message: String,
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl std::error::Error for Diagnostic {}
 
 pub fn check(source: &str) -> Result<(), String> {
     check_detailed(source).map_err(|error| error.to_string())
@@ -22,7 +40,22 @@ pub fn check_detailed(source: &str) -> Result<(), Diagnostic> {
 pub struct CheckedProgram(frontend::Program);
 
 pub fn compile(source: &str) -> Result<CheckedProgram, Diagnostic> {
+    compile_report(source).map_err(DiagnosticReport::into_primary)
+}
+
+#[doc(hidden)]
+pub fn compile_report(source: &str) -> Result<CheckedProgram, DiagnosticReport> {
     frontend::parse(source).map(CheckedProgram)
+}
+
+/// Compile SDK-linked source with file-local bundled imports.
+/// `file_starts` contains the sorted byte offsets of the linked source files.
+#[doc(hidden)]
+pub fn compile_linked(
+    source: &str,
+    file_starts: &[usize],
+) -> Result<CheckedProgram, DiagnosticReport> {
+    frontend::parse_linked(source, file_starts).map(CheckedProgram)
 }
 
 impl CheckedProgram {

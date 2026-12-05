@@ -58,7 +58,15 @@ impl Session {
             parsed = frontend::parse_with_hosts(&source, &self.hosts);
         }
         let code = parsed.map_err(|mut d| {
-            d.line = d.line.saturating_sub(self.source.lines().count());
+            let previous_lines = self.source.lines().count();
+            d.line = d.line.saturating_sub(previous_lines);
+            if let Some(origin) = &mut d.binding_origin {
+                if origin.start < offset {
+                    origin.file = "<repl history>".into();
+                } else {
+                    origin.line = origin.line.saturating_sub(previous_lines);
+                }
+            }
             d.to_string()
         })?;
         let program = Rc::new(SessionProgram {

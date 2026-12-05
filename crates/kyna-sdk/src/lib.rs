@@ -25,7 +25,9 @@ pub fn build(source: &str, output: &Path) -> Result<(), String> {
 
 pub use kyna_compiler::source::{tokenize, SourceToken};
 
-pub use kyna_compiler::{check_detailed, export_gui_project, Diagnostic, Session};
+pub use kyna_compiler::{
+    check_detailed, export_gui_project, Diagnostic, DiagnosticReport, Session,
+};
 
 /// Compile and run a program with the caller's working directory and standard streams.
 pub fn run(

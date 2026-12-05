@@ -1,8 +1,10 @@
 use super::classes::Classes;
 use super::expressions::Value;
+use super::flow::can_fall_through;
 use super::lexer::Token;
 use super::scope::{Binding, Scope, Type};
-use super::{Diagnostic, Function, Program, Stmt};
+use super::{Diagnostic, Expr, Function, Program, Stmt};
+use crate::source::bundled_import;
 use std::collections::HashMap;
 
 struct Signature {
@@ -22,6 +24,7 @@ pub(super) struct Parser<'s> {
     private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
     signatures: HashMap<&'s str, Signature>,
     pub(super) builtin_values: HashMap<&'s str, (usize, usize)>,
+    pub(super) bundled: HashMap<&'s str, &'s str>,
     pub(super) result: Option<Type>,
     pub(super) interfaces: super::interfaces::Interfaces<'s>,
     pub(super) classes: Classes<'s>,
@@ -41,6 +44,7 @@ pub(super) struct Parser<'s> {
 pub(super) fn program<'s>(
     tokens: Vec<Token<'s>>,
     hosts: &'s [crate::host::HostFunction],
+    file_starts: &[usize],
 ) -> Result<Program, Diagnostic> {
     let interfaces = super::interfaces::Interfaces::index(&tokens)?;
     let classes = Classes::collect(&tokens)?;
@@ -57,6 +61,7 @@ pub(super) fn program<'s>(
         operand_depth: 0,
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
+        bundled: HashMap::new(),
         globals: Scope::default(),
         private_scalars: Default::default(),
         result: None,
@@ -84,10 +89,24 @@ pub(super) fn program<'s>(
     }
     // Read top-level signatures before resolving bodies, including mutual recursion.
     let mut braces = 0usize;
+    let mut imports = HashMap::new();
     while !p.peek().text.is_empty() {
+        if braces == 0 && p.peek().text == "use" {
+            if let Some(import) = bundled_import(&p.tokens, p.cursor)? {
+                let end = import.end;
+                imports.insert(p.cursor, import);
+                p.cursor = end;
+                continue;
+            }
+        }
         if braces == 0 && p.take("type") {
             p.type_alias()?;
-        } else if braces == 0 && p.next_text() != "(" && (p.take("fn") || p.take("func")) {
+        } else if braces == 0
+            && p.tokens
+                .get(p.cursor + 1)
+                .is_some_and(|t| t.kind == "identifier")
+            && (p.take("fn") || p.take("func"))
+        {
             let (name, params, result, _) = p.signature()?;
             let id = p.signatures.len();
             let signature_id = p
@@ -137,10 +156,42 @@ pub(super) fn program<'s>(
             .collect(),
         body: Vec::new(),
     };
-    let mut globals = Scope::default();
+    let mut main_locals = Scope::default();
+    let mut file_starts = file_starts.iter().peekable();
     while !p.peek().text.is_empty() {
         let start = p.cursor;
-        if p.take("type") {
+        while file_starts
+            .next_if(|&&offset| offset <= p.peek().offset)
+            .is_some()
+        {
+            p.bundled.clear();
+        }
+        if let Some(import) = imports.get(&start) {
+            let alias = import.alias.text;
+            let at = import.alias;
+            if p.globals.lookup(alias).is_some()
+                || p.signatures.contains_key(alias)
+                || p.classes.id(alias).is_some()
+                || p.interfaces.contains(alias)
+                || p.contracts.aliases.contains_key(alias)
+                || p.bundled.insert(alias, import.namespace).is_some()
+            {
+                return Err(at.coded("K4003", format!("duplicate import binding '{alias}'")));
+            }
+            let at = p.peek();
+            program.declarations.push(super::Declaration {
+                kind: "import",
+                name: alias.into(),
+                exported: false,
+                offset: at.offset,
+                line: at.line,
+                column: at.column,
+                end_line: at.line,
+                end_column: at.column + at.text.len(),
+            });
+            p.cursor = import.end;
+            continue;
+        } else if p.take("type") {
             let name = p.identifier()?;
             p.expect("=")?;
             let _ = p.type_name()?;
@@ -163,7 +214,7 @@ pub(super) fn program<'s>(
             p.result = Some(result);
             p.inferring = inferred.then(|| (name.text, Vec::new()));
             let body = p.block(&mut locals, true, 0)?;
-            if result != Type::Void && !always_returns(&body) {
+            if result != Type::Void && can_fall_through(&body) {
                 return Err(name.error("function requires a return value on every path"));
             }
             if let Some((_, types)) = p.inferring.take() {
@@ -184,14 +235,18 @@ pub(super) fn program<'s>(
             });
         } else {
             program.body.push(p.site());
-            program.body.push(p.statement(&mut globals, false, 0)?);
+            program.body.push(p.statement(&mut main_locals, false, 0)?);
         }
         program
             .body_offsets
-            .resize(program.body.len(), p.tokens[start].start);
+            .resize(program.body.len(), p.tokens[start].offset);
+        let tokens = &p.tokens[start..p.cursor];
+        let first_assignment = tokens[0].kind == "identifier"
+            && matches!(program.body.last(), Some(Stmt::DefineGlobal(..)))
+            && matches!(tokens.get(1).map(|t| t.text), Some("=" | ":"));
         program
             .declarations
-            .push(super::declarations::declaration(&p.tokens[start..p.cursor]));
+            .push(super::declarations::declaration(tokens, first_assignment));
     }
     program.private_scalars = p.private_scalars;
     program.sites = p.sites;
@@ -315,6 +370,10 @@ impl<'s> Parser<'s> {
         Stmt::Site(self.site_id(self.peek()))
     }
 
+    pub(super) fn token_at(&self, index: usize) -> Token<'s> {
+        self.tokens[index]
+    }
+
     pub(super) fn previous(&self) -> Token<'s> {
         self.tokens[self.cursor - 1]
     }
@@ -322,8 +381,8 @@ impl<'s> Parser<'s> {
     pub(super) fn site_id(&mut self, t: Token<'s>) -> usize {
         let site = super::SourceLocation {
             file: "<source>".into(),
-            start: t.start,
-            end: t.start + t.text.len(),
+            start: t.offset,
+            end: t.offset + t.text.len(),
             line: t.line,
             column: t.column,
         };
@@ -383,7 +442,7 @@ impl<'s> Parser<'s> {
         if self.peek().text == "{" {
             return Ok(Stmt::Block(self.block(scope, in_function, depth + 1)?));
         }
-        if self.next_text() == ":" || matches!(self.peek().text, "while" | "loop") {
+        if self.starts_loop_label() || matches!(self.peek().text, "while" | "loop") {
             return self.loop_statement(scope, in_function, depth);
         }
         if matches!(self.peek().text, "break" | "continue") {
@@ -449,8 +508,8 @@ impl<'s> Parser<'s> {
         }
         let statement = if matches!(self.peek().text, "var" | "let" | "const" | "set") {
             self.declaration(scope, in_function, depth)?
-        } else if self.next_text() == "=" {
-            self.assignment(scope)?
+        } else if matches!(self.next_text(), "=" | ":") {
+            self.binding_assignment(scope, !in_function && depth == 0)?
         } else if self.peek().text == "return" {
             let token = self.peek();
             if !in_function {
@@ -478,6 +537,7 @@ impl<'s> Parser<'s> {
         } else if self.peek().text == "print"
             && self.find_binding(scope, "print").is_none()
             && !self.signatures.contains_key("print")
+            && !self.bundled.contains_key("print")
             && self.current_closure != Some("print")
         {
             self.cursor += 1;
@@ -542,6 +602,14 @@ impl<'s> Parser<'s> {
         self.tokens.get(self.cursor + 1).map_or("", |t| t.text)
     }
 
+    pub(super) fn starts_loop_label(&self) -> bool {
+        self.next_text() == ":"
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .is_some_and(|t| matches!(t.text, "loop" | "while"))
+    }
+
     pub(super) fn declaration(
         &mut self,
         scope: &mut Scope<'s>,
@@ -551,9 +619,8 @@ impl<'s> Parser<'s> {
         let mutable = matches!(self.peek().text, "var" | "let");
         self.cursor += 1;
         let name = self.identifier()?;
-        if !in_function && depth == 0 && self.signatures.contains_key(name.text) {
-            return Err(name.error("name already declared"));
-        }
+        let global = !in_function && depth == 0;
+        self.check_declaration_name(name, global)?;
         let annotation = if self.take(":") {
             Some(self.type_name()?)
         } else {
@@ -562,20 +629,42 @@ impl<'s> Parser<'s> {
         let value = if self.take("=") {
             self.statement_expression(scope)?
         } else if annotation == Some(Type::Any) {
-            Value::new(super::Expr::Null, Type::Null)
+            Value::new(Expr::Null, Type::Null)
         } else {
             return Err(name.error("a non-any binding requires an initializer"));
         };
         let ty = annotation.unwrap_or(value.ty);
-        let expr = self.coerce(value, ty, name)?;
-        if !in_function && depth == 0 {
-            let id = self.globals.bind(name, ty, mutable)?;
+        let expr = self.coerce_at_path(value, ty, name, name.text)?;
+        self.define_binding(scope, name, Binding::new(ty, mutable, None), expr, global)
+    }
+
+    fn check_declaration_name(&self, name: Token<'s>, global: bool) -> Result<(), Diagnostic> {
+        if global && self.bundled.contains_key(name.text) {
+            return Err(name.coded("K4003", format!("duplicate module binding '{}'", name.text)));
+        }
+        if global && self.signatures.contains_key(name.text) {
+            return Err(name.error("name already declared"));
+        }
+        Ok(())
+    }
+
+    fn define_binding(
+        &mut self,
+        scope: &mut Scope<'s>,
+        name: Token<'s>,
+        binding: Binding,
+        expr: Expr,
+        global: bool,
+    ) -> Result<Stmt, Diagnostic> {
+        let ty = binding.ty;
+        if global {
+            let id = self.globals.insert(name, binding)?;
             if matches!(
                 ty,
                 Type::Int | Type::Bool | Type::Float | Type::Char | Type::Func(_)
             ) {
                 let fixed_function = match expr {
-                    super::Expr::Function(id) => Some(id),
+                    Expr::Function(id) => Some(id),
                     _ => None,
                 };
                 self.private_scalars
@@ -583,9 +672,9 @@ impl<'s> Parser<'s> {
             }
             Ok(Stmt::DefineGlobal(id, Value::new(expr, ty).boxed()))
         } else {
-            let slot = scope.bind(name, ty, mutable)?;
+            let slot = scope.insert(name, binding)?;
             Ok(match (ty, expr) {
-                (Type::List(id), super::Expr::Array(entries))
+                (Type::List(id), Expr::Array(entries))
                     if matches!(self.contracts.elements[id], Type::Int | Type::Float) =>
                 {
                     Stmt::LetScalarArray(slot, self.contracts.elements[id], entries)
@@ -595,11 +684,64 @@ impl<'s> Parser<'s> {
         }
     }
 
+    pub(super) fn binding_assignment(
+        &mut self,
+        scope: &mut Scope<'s>,
+        global: bool,
+    ) -> Result<Stmt, Diagnostic> {
+        let origin = self.cursor;
+        let name = self.identifier()?;
+        let annotated = self.take(":");
+        if !annotated {
+            if let Some((binding, global)) = self.find_binding(scope, name.text) {
+                return self.assign_binding(scope, name, binding, global);
+            }
+            if self.bundled.contains_key(name.text) || self.function_id(name.text).is_some() {
+                return Err(self.assignment_target_error(name));
+            }
+        }
+        self.check_declaration_name(name, global)?;
+        let annotation = if annotated {
+            Some(self.type_name()?)
+        } else {
+            None
+        };
+        self.expect("=")?;
+        let rhs = self.statement_expression(scope)?;
+        let ty = annotation.unwrap_or(rhs.ty);
+        let value = self.coerce_at_path(rhs, ty, name, name.text)?;
+        self.define_binding(
+            scope,
+            name,
+            Binding::new(ty, true, Some(origin)),
+            value,
+            global,
+        )
+    }
+
     pub(super) fn assignment(&mut self, scope: &mut Scope<'s>) -> Result<Stmt, Diagnostic> {
         let name = self.identifier()?;
         let (binding, global) = self
             .find_binding(scope, name.text)
-            .ok_or_else(|| name.error("unknown binding"))?;
+            .ok_or_else(|| self.assignment_target_error(name))?;
+        self.assign_binding(scope, name, binding, global)
+    }
+
+    fn assignment_target_error(&self, name: Token<'s>) -> Diagnostic {
+        if self.bundled.contains_key(name.text) {
+            name.coded("K4003", "cannot assign to an imported binding")
+        } else {
+            name.error("unknown binding")
+        }
+    }
+
+    fn assign_binding(
+        &mut self,
+        scope: &mut Scope<'s>,
+        name: Token<'s>,
+        binding: Binding,
+        global: bool,
+    ) -> Result<Stmt, Diagnostic> {
         if !binding.mutable {
             return Err(name.error(format!(
                 "cannot assign to immutable binding '{}'",
@@ -609,12 +751,18 @@ impl<'s> Parser<'s> {
         self.expect("=")?;
         let rhs = self.statement_expression(scope)?;
         let actual = rhs.ty;
-        let value = self.coerce(rhs, binding.ty, name).map_err(|mut error| {
-            if error.code == "KSEM1505" {
-                error.message = format!("cannot assign {actual} to {}", binding.ty);
-            }
-            error
-        })?;
+        let value = self
+            .coerce_at_path(rhs, binding.ty, name, name.text)
+            .map_err(|mut error| {
+                // Preserve the assignment wording for errors on the binding itself.
+                if error.code == "KSEM1505" && error.start == name.offset {
+                    error.message = format!("cannot assign {actual} to {}", binding.ty);
+                }
+                error.binding_origin = binding
+                    .origin
+                    .map(|at| Box::new(self.tokens[at].location()));
+                error
+            })?;
         Ok(if global {
             if let Some(private) = self.private_scalars.get_mut(&binding.slot) {
                 private.fixed_function = None;
@@ -647,6 +795,33 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn coerce(
+        &self,
+        value: Value,
+        expected: Type,
+        at: Token<'s>,
+    ) -> Result<super::Expr, Diagnostic> {
+        self.coerce_at_path(value, expected, at, "")
+    }
+
+    fn coerce_at_path(
+        &self,
+        mut value: Value,
+        expected: Type,
+        at: Token<'s>,
+        path: &str,
+    ) -> Result<super::Expr, Diagnostic> {
+        let literal = value.literal.take();
+        self.coerce_value(value, expected, at).map_err(|error| {
+            match literal
+                .and_then(|literal| literal.mismatch(self, expected, &mut path.to_owned(), false))
+            {
+                Some(detail) => detail.with_code(error.code),
+                None => error,
+            }
+        })
+    }
+
+    fn coerce_value(
         &self,
         value: Value,
         expected: Type,
@@ -687,9 +862,18 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn call_builtin(
-        &self,
+        &mut self,
+        name: Token<'s>,
+        args: Vec<Value>,
+    ) -> Result<Value, Diagnostic> {
+        self.call_builtin_at(name, args, name)
+    }
+
+    pub(super) fn call_builtin_at(
+        &mut self,
         name: Token<'s>,
         mut args: Vec<Value>,
+        at: Token<'s>,
     ) -> Result<Value, Diagnostic> {
         let value_index = match name.text {
             "push" | "enqueue" | "@array.push" => Some(1),
@@ -700,16 +884,119 @@ impl<'s> Parser<'s> {
             if index < args.len() {
                 let value = args.remove(index);
                 let element = self.contracts.elements[id];
-                args.insert(
-                    index,
-                    Value::new(self.coerce(value, element, name)?, element),
-                );
+                args.insert(index, Value::new(self.coerce(value, element, at)?, element));
             }
         }
-        super::builtins::call(name, args)
+        if matches!(
+            name.text,
+            "map" | "filter" | "reduce" | "sort" | "bubbleSort"
+        ) && super::builtins::signature(name.text, args.len())
+            .is_some_and(|(_, params, _)| params.len() == args.len())
+        {
+            let result = self.collection_result(name, &args)?;
+            let mut call = super::builtins::call(name, args, at)?;
+            if name.text == "reduce"
+                && (!result.dynamic() || matches!(result, Type::Num | Type::Optional(_)))
+            {
+                call.expr = Expr::UnboxValue(result, Box::new(call.expr));
+            }
+            call.ty = result;
+            return Ok(call);
+        }
+        super::builtins::call(name, args, at)
     }
 
-    pub(super) fn call(&self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
+    fn collection_result(&mut self, name: Token<'s>, args: &[Value]) -> Result<Type, Diagnostic> {
+        let array = args[0].ty;
+        let element = match array {
+            Type::List(id) => self.contracts.elements[id],
+            Type::Array | Type::Any => Type::Any,
+            _ => return Err(name.coded("KSEM1205", format!("expected array, found {array}"))),
+        };
+        let array_result = if array == Type::Any {
+            Type::Array
+        } else {
+            array
+        };
+        let Some(callback) = args.get(1) else {
+            return Ok(array_result);
+        };
+        let (parameters, indexed, expected_result, fallback): (&[Type], _, _, _) = match name.text {
+            "map" => (&[element, Type::Int], true, None, Type::Array),
+            "filter" => (&[element, Type::Int], true, Some(Type::Bool), array_result),
+            "reduce" => (
+                &[args[2].ty, element, Type::Int],
+                true,
+                Some(args[2].ty),
+                args[2].ty,
+            ),
+            _ => (&[element, element], false, None, array_result),
+        };
+        let at = self.tokens[callback.tokens.start];
+        let invalid = |message| at.coded("KSEM1205", format!("{} callback {message}", name.text));
+        let (actual, result) = match callback.ty {
+            Type::Any | Type::Func(usize::MAX) => return Ok(fallback),
+            Type::Func(id) => &self.contracts.signatures[id],
+            _ => return Err(invalid("must be callable".to_owned())),
+        };
+        let required = parameters.len() - usize::from(indexed);
+        if !(required..=parameters.len()).contains(&actual.len()) {
+            let count = if indexed {
+                format!("{required} or {}", parameters.len())
+            } else {
+                required.to_string()
+            };
+            return Err(invalid(format!("must accept {count} arguments")));
+        }
+        for (index, (&supplied, &parameter)) in parameters.iter().zip(actual).enumerate() {
+            if !self.callback_type_fits(supplied, parameter) {
+                let supplied = self.literal_type_name(supplied);
+                let parameter = self.literal_type_name(parameter);
+                return Err(invalid(format!(
+                    "argument {} receives {supplied}, but the parameter expects {parameter}",
+                    index + 1
+                )));
+            }
+        }
+        if matches!(name.text, "map" | "reduce") && *result == Type::Void {
+            return Err(invalid("must return a value, found void".to_owned()));
+        }
+        if let Some(expected) = expected_result {
+            if !self.callback_type_fits(*result, expected) {
+                let result = self.literal_type_name(*result);
+                let expected = self.literal_type_name(expected);
+                return Err(invalid(format!("must return {expected}, found {result}")));
+            }
+        }
+        Ok(if name.text == "map" {
+            self.contracts.list(*result)
+        } else {
+            fallback
+        })
+    }
+
+    fn callback_type_fits(&self, actual: Type, expected: Type) -> bool {
+        match (actual, expected) {
+            (Type::Union(id), _) => self.contracts.unions[id]
+                .iter()
+                .all(|&ty| self.callback_type_fits(ty, expected)),
+            (_, Type::Union(id)) => self.contracts.unions[id]
+                .iter()
+                .any(|&ty| self.callback_type_fits(actual, ty)),
+            (Type::Record(actual), Type::Record(expected)) => self.record_fits(actual, expected),
+            (Type::Class(actual), Type::Record(expected)) => {
+                self.classes
+                    .conforms(actual, &self.interfaces.records[expected], &self.contracts)
+            }
+            (Type::Class(actual), Type::Class(expected)) => {
+                self.classes.is_subclass(actual, expected)
+            }
+            (Type::Class(_) | Type::Record(_), Type::Object) => true,
+            _ => self.contracts.fits(actual, expected),
+        }
+    }
+
+    pub(super) fn call(&mut self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
                 .inferring
@@ -751,35 +1038,6 @@ impl<'s> Parser<'s> {
             self.call_builtin(name, args)
         }
     }
-}
-
-pub(super) fn always_returns(body: &[Stmt]) -> bool {
-    body.iter().any(|s| match s {
-        Stmt::Return(_) | Stmt::ReturnVoid | Stmt::Throw(_) => true,
-        Stmt::Try {
-            body,
-            catch,
-            finally,
-        } => {
-            always_returns(finally)
-                || always_returns(body)
-                    && catch
-                        .as_ref()
-                        .is_none_or(|(_, handler)| always_returns(handler))
-        }
-        // A lowered switch has a single-pass loop ending with its own break.
-        Stmt::Loop {
-            id,
-            condition: None,
-            body,
-            ..
-        } if matches!(body.last(),Some(Stmt::Break(target)) if target==id) => {
-            always_returns(&body[..body.len() - 1])
-        }
-        Stmt::Block(stmts) => always_returns(stmts),
-        Stmt::If(_, yes, no) => always_returns(yes) && always_returns(no),
-        _ => false,
-    })
 }
 
 pub(super) fn is_keyword(word: &str) -> bool {

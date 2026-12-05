@@ -1,15 +1,16 @@
 use super::{
     cache::{self, Edit, Pending},
-    canonical,
     imports::{self, Import, Imported},
     issue,
-    package::Package,
+    package::{Package, Part},
+    resolution,
     source_map::Sources,
-    ModuleError, ModuleOptions,
+    ModuleOptions, ModuleReport,
 };
 use crate::{tokenize, SourceToken};
+use kyna_compiler::source::bundled_import;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -26,6 +27,7 @@ enum Name {
 }
 pub(super) struct Loader<'a> {
     options: &'a ModuleOptions,
+    package_roots: &'a HashMap<String, Option<PathBuf>>,
     stack: Vec<PathBuf>,
     directories: HashMap<PathBuf, Package>,
     siblings: HashMap<PathBuf, HashMap<PathBuf, Exports>>,
@@ -38,9 +40,13 @@ pub(super) struct Loader<'a> {
 }
 
 impl<'a> Loader<'a> {
-    pub(super) fn new(options: &'a ModuleOptions) -> Self {
+    pub(super) fn new(
+        options: &'a ModuleOptions,
+        package_roots: &'a HashMap<String, Option<PathBuf>>,
+    ) -> Self {
         Self {
             options,
+            package_roots,
             stack: Vec::new(),
             directories: HashMap::new(),
             siblings: HashMap::new(),
@@ -67,13 +73,18 @@ impl<'a> Loader<'a> {
             .get(path)
             .map_or(path, |p| p.at(offset).path.as_path())
     }
-    pub(super) fn remap(&self, error: ModuleError) -> ModuleError {
+    pub(super) fn remap(&self, mut error: ModuleReport) -> ModuleReport {
+        if let Some(binding) = &mut error.diagnostic.binding_origin {
+            if let Some(package) = self.directories.get(Path::new(&binding.file)) {
+                package.remap_location(binding);
+            }
+        }
         match self.directories.get(&error.file) {
             Some(p) => p.remap(error),
             None => error,
         }
     }
-    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleError> {
+    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleReport> {
         let (package, source) = Package::read(path, self.options)?;
         let prefix = if self.output.files.is_empty() {
             "0".to_owned()
@@ -107,61 +118,20 @@ impl<'a> Loader<'a> {
         result
     }
 
-    fn resolve(&self, file: &Path, request: &str) -> Option<PathBuf> {
-        let (name, member) = request.split_once('/').unwrap_or((request, ""));
-        if let Some(package) = self.options.packages.get(name) {
-            let root = package.canonicalize().ok()?;
-            let path = if member.is_empty() {
-                let text = fs::read_to_string(root.join("kyna.toml")).ok()?;
-                let table = text.parse::<toml::Table>().ok()?;
-                root.join(table.get("project")?.get("entry")?.as_str()?)
-            } else {
-                root.join(member)
-            };
-            for candidate in
-                std::iter::once(path.clone()).chain(["kyna", "ky"].map(|x| path.with_extension(x)))
-            {
-                let candidate = canonical(&candidate);
-                if candidate.starts_with(&root)
-                    && (candidate.is_file() || self.options.overlays.contains_key(&candidate))
-                {
-                    return Some(candidate);
-                }
-            }
-            return None;
-        }
-        let dir = if file.is_dir() {
-            file
-        } else {
-            file.parent().unwrap_or(Path::new("."))
-        };
-        for root in std::iter::once(dir).chain(self.options.paths.iter().map(PathBuf::as_path)) {
-            let base = root.join(request);
-            let mut candidates = vec![base.clone()];
-            if base.extension().is_none() {
-                for suffix in ["kyna.d", "kyna", "d.ky", "ky.d", "ky"] {
-                    candidates.push(base.with_extension(suffix));
-                }
-            }
-            for path in candidates {
-                let path = canonical(&path);
-                if path.exists() || self.options.overlays.contains_key(&path) {
-                    return Some(path);
-                }
-            }
-        }
-        None
-    }
     fn dependency(
         &mut self,
         file: &Path,
         token: SourceToken<'_>,
         import: &Import<'_>,
-    ) -> Result<Exports, ModuleError> {
+    ) -> Result<Exports, ModuleReport> {
         let error = |code, message| issue(file, token, code, message);
-        let path = self
-            .resolve(file, import.path)
-            .ok_or_else(|| error("K4001", format!("cannot resolve module '{}'", import.path)))?;
+        let path = resolution::resolve(
+            self.source_path(file, import.path.offset),
+            import.request(),
+            self.options,
+            self.package_roots,
+        )
+        .map_err(|(code, message)| issue(file, import.path, code, message))?;
         if let Some(exports) = self
             .siblings
             .get(file)
@@ -190,7 +160,10 @@ impl<'a> Loader<'a> {
             {
                 return Err(error(
                     "KSEM1042",
-                    format!("use of internal package '{}' is not allowed", import.path),
+                    format!(
+                        "use of internal package '{}' is not allowed",
+                        import.request()
+                    ),
                 ));
             }
         }
@@ -220,7 +193,7 @@ impl<'a> Loader<'a> {
         self.visit(&path, &code)
     }
 
-    pub(super) fn visit(&mut self, path: &Path, code: &str) -> Result<Exports, ModuleError> {
+    pub(super) fn visit(&mut self, path: &Path, code: &str) -> Result<Exports, ModuleReport> {
         let id = self.output.files.len();
         self.output.files.push(path.to_owned());
         self.stack.push(path.to_owned());
@@ -234,6 +207,8 @@ impl<'a> Loader<'a> {
         let mut aliases = HashSet::new();
         let mut exports = Exports::new();
         let mut explicit_exports = Vec::new();
+        let mut first_assignments = Vec::new();
+        let mut bundled = BTreeMap::new();
         let mut skip = HashMap::new();
         let mut depth = 0usize;
         let mut parens = 0usize;
@@ -251,10 +226,31 @@ impl<'a> Loader<'a> {
                 ));
             }
             match t.text {
+                "use" if depth == 0 && parens == 0 => {
+                    let parsed = bundled_import(&tokens, i).map_err(|d| {
+                        let at = tokens.partition_point(|t| t.offset < d.start);
+                        issue(path, tokens[at], d.code, d.primary.message)
+                    })?;
+                    if let Some(import) = parsed {
+                        let alias = import.alias;
+                        if alias.text.starts_with("__ky_module_") {
+                            return Err(issue(
+                                path,
+                                alias,
+                                "KNATIVE1000",
+                                "reserved native module identifier",
+                            ));
+                        }
+                        let end = import.end;
+                        bundled.insert(i, import);
+                        i = end;
+                        continue;
+                    }
+                }
                 "import" if depth == 0 => {
                     let import = imports::parse(&tokens, i).map_err(|msg| err("K2000", msg))?;
                     let dep = self.dependency(path, t, &import)?;
-                    let mut bind = |local: &str, target: Name| -> Result<(), ModuleError> {
+                    let mut bind = |local: &str, target: Name| -> Result<(), ModuleReport> {
                         if names.insert(local.to_owned(), target).is_some() {
                             return Err(err(
                                 "K4003",
@@ -351,6 +347,9 @@ impl<'a> Loader<'a> {
                         }
                     }
                 }
+                _ if depth == 0 && parens == 0 && binding_start(&tokens, i) => {
+                    first_assignments.push((t, tokens[i + 1].text == ":"));
+                }
                 "(" | "[" => parens += 1,
                 ")" | "]" => parens = parens.saturating_sub(1),
                 "{" => depth += 1,
@@ -370,6 +369,43 @@ impl<'a> Loader<'a> {
                 "K2000",
                 "expected '}'",
             ));
+        }
+        // Ordinary names are rewritten below. Check for collisions before their
+        // original spellings disappear from the linked source.
+        for import in bundled.values() {
+            let alias = import.alias;
+            if names.contains_key(alias.text) {
+                return Err(issue(
+                    path,
+                    alias,
+                    "K4003",
+                    format!("duplicate import binding '{}'", alias.text),
+                ));
+            }
+        }
+        for (name, annotated) in first_assignments {
+            let alias = aliases.contains(name.text)
+                || bundled
+                    .values()
+                    .any(|import| import.alias.text == name.text);
+            if alias {
+                if annotated {
+                    return Err(issue(
+                        path,
+                        name,
+                        "K4003",
+                        format!("duplicate module binding '{}'", name.text),
+                    ));
+                }
+                // Leave writes to imports for the regular import diagnostics.
+                continue;
+            }
+            names.entry(name.text.into()).or_insert_with(|| {
+                Name::Value(Export {
+                    symbol: format!("__ky_module_{prefix}_{}", name.text),
+                    is_type: false,
+                })
+            });
         }
         for (name, type_list) in explicit_exports {
             let Some(Name::Value(target)) = names.get(name.text) else {
@@ -405,6 +441,9 @@ impl<'a> Loader<'a> {
         } else {
             None
         };
+        let first_origin = self.output.origin_count();
+        let parts: &[Part] = self.directories.get(path).map_or(&[], |p| &p.parts);
+        let file_offsets = || std::iter::once(0).chain(parts.iter().skip(1).map(|p| p.start));
         if let Some(edits) = cache_path
             .as_deref()
             .and_then(|p| cache::read(p, stamp, tokens.len()))
@@ -422,6 +461,7 @@ impl<'a> Loader<'a> {
             for token in &tokens[at..] {
                 self.output.token(id, *token, token.text);
             }
+            self.output.mark_files(first_origin, file_offsets());
             self.stack.pop();
             self.loaded.insert(path.to_owned(), exports.clone());
             return Ok(exports);
@@ -439,6 +479,13 @@ impl<'a> Loader<'a> {
                     spelling: None,
                 });
                 i = next;
+                continue;
+            }
+            if let Some(import) = bundled.get(&i) {
+                for token in &tokens[i..import.end] {
+                    self.output.token(id, *token, token.text);
+                }
+                i = import.end;
                 continue;
             }
             let t = tokens[i];
@@ -516,6 +563,7 @@ impl<'a> Loader<'a> {
             self.output.token(id, t, spelling);
             i += 1;
         }
+        self.output.mark_files(first_origin, file_offsets());
         if let Some(path) = cache_path {
             self.pending.push(Pending::new(path, stamp, edits));
         }
@@ -525,6 +573,16 @@ impl<'a> Loader<'a> {
     }
 }
 
+fn binding_start(tokens: &[SourceToken<'_>], i: usize) -> bool {
+    tokens[i].kind == "identifier"
+        && (i == 0 || matches!(tokens[i - 1].text, ";" | "}"))
+        && (tokens[i + 1].text == "="
+            || tokens[i + 1].text == ":"
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| !matches!(t.text, "loop" | "while")))
+}
+
 /// Register sibling exports before resolving package imports. All files share one namespace.
 fn sibling_exports(source: &str, prefix: &str) -> Exports {
     let tokens = tokenize(source);
@@ -532,6 +590,7 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
     let mut declarations = Exports::new();
     let mut lists = Vec::new();
     let mut depth = 0usize;
+    let mut parens = 0usize;
     for (i, t) in tokens.iter().enumerate() {
         if t.text == "{" {
             depth += 1;
@@ -541,6 +600,11 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             depth = depth.saturating_sub(1);
             continue;
         }
+        match t.text {
+            "(" | "[" => parens += 1,
+            ")" | "]" => parens = parens.saturating_sub(1),
+            _ => {}
+        }
         if depth != 0 {
             continue;
         }
@@ -548,6 +612,14 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             if let Ok((_, items)) = imports::export_list(&tokens, i) {
                 lists.extend(items.into_iter().map(|x| x.text));
             }
+        }
+        if parens == 0 && binding_start(&tokens, i) {
+            declarations
+                .entry(t.text.to_owned())
+                .or_insert_with(|| Export {
+                    symbol: format!("__ky_module_{prefix}_{}", t.text),
+                    is_type: false,
+                });
         }
         if matches!(t.kind, "fn" | "var" | "const" | "class" | "intf" | "type") {
             let Some(name) = tokens.get(i + 1).filter(|name| name.kind == "identifier") else {

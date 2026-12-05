@@ -1,5 +1,5 @@
-use super::ModuleError;
-use crate::{Diagnostic, SourceToken};
+use super::ModuleReport;
+use crate::{DiagnosticReport, SourceToken};
 use std::path::PathBuf;
 
 struct Origin {
@@ -15,9 +15,24 @@ pub(super) struct Sources {
     pub(super) code: String,
     pub(super) files: Vec<PathBuf>,
     origins: Vec<Origin>,
+    pub(super) file_starts: Vec<usize>,
 }
 
 impl Sources {
+    pub(super) fn origin_count(&self) -> usize {
+        self.origins.len()
+    }
+
+    pub(super) fn mark_files(&mut self, first: usize, offsets: impl Iterator<Item = usize>) {
+        let origins = &self.origins[first..];
+        for start in offsets {
+            let index = origins.partition_point(|origin| origin.start < start);
+            if let Some(origin) = origins.get(index) {
+                self.file_starts.push(origin.offset);
+            }
+        }
+    }
+
     pub(super) fn token(&mut self, module: usize, t: SourceToken<'_>, spelling: &str) {
         self.origins.push(Origin {
             offset: self.code.len(),
@@ -37,25 +52,34 @@ impl Sources {
             .saturating_sub(1);
         (&self.files[self.origins[i].module], self.origins[i].start)
     }
-    pub(super) fn map(&self, d: Diagnostic) -> ModuleError {
+    fn origin_at(&self, offset: usize) -> &Origin {
         let i = self
             .origins
-            .partition_point(|origin| origin.offset <= d.start)
+            .partition_point(|origin| origin.offset <= offset)
             .saturating_sub(1);
-        let at = &self.origins[i];
-        ModuleError {
+        &self.origins[i]
+    }
+
+    pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
+        let at = self.origin_at(d.start);
+        if let Some(binding) = &mut d.binding_origin {
+            let at = self.origin_at(binding.start);
+            binding.file = self.files[at.module].to_string_lossy().into_owned();
+            binding.start = at.start;
+            binding.end = at.end;
+            binding.line = at.line;
+            binding.column = at.column;
+        }
+        d.start = at.start;
+        d.end = at.end;
+        d.line = at.line;
+        d.column = at.column;
+        ModuleReport {
             file: self.files[at.module].clone(),
             code: d.code,
             end_line: at.line,
             end_column: at.column + at.end - at.start,
-            diagnostic: Box::new(Diagnostic {
-                code: d.code,
-                message: d.message,
-                start: at.start,
-                end: at.end,
-                line: at.line,
-                column: at.column,
-            }),
+            diagnostic: Box::new(d),
         }
     }
 }

@@ -18,7 +18,7 @@ impl<'s> Parser<'s> {
                 .iter()
                 .any(|(label, _, _)| *label == Some(name.text))
             {
-                return Err(name.error("loop label already active"));
+                return Err(name.coded("KSEM1303", "loop label already active"));
             }
             Some(name.text)
         } else {
@@ -48,6 +48,8 @@ impl<'s> Parser<'s> {
             init.push(
                 if matches!(self.peek().text, "var" | "let" | "const" | "set") {
                     self.declaration(scope, in_function, depth + 1)?
+                } else if matches!(self.next_text(), "=" | ":") {
+                    self.binding_assignment(scope, false)?
                 } else {
                     self.loop_clause(scope)?
                 },

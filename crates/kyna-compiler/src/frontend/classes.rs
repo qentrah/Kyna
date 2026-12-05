@@ -1,7 +1,8 @@
 //! Nominal class declarations, constructor lowering, and virtual/super method calls.
 use super::expressions::Value;
+use super::flow::can_fall_through;
 use super::lexer::Token;
-use super::parser::{always_returns, Parser};
+use super::parser::Parser;
 use super::scope::Scope;
 use super::{Diagnostic, Expr, Function, Stmt, Type};
 use std::collections::{BTreeMap, HashMap};
@@ -32,7 +33,23 @@ struct Field {
     global: Option<usize>,
     owner: usize,
     ty: Type,
+    inferred: bool,
     access: Access,
+}
+
+impl Field {
+    fn value(&self, expr: Expr) -> Value {
+        // Annotated fields keep the existing dynamic read, including a null default.
+        let ty = if self.inferred { self.ty } else { Type::Any };
+        let expr = if ty.dynamic() {
+            expr
+        } else {
+            Expr::UnboxValue(ty, Box::new(expr))
+        };
+        let mut value = Value::new(expr, ty);
+        value.field_type = Some(self.ty);
+        value
+    }
 }
 
 #[derive(Clone, Default)]
@@ -168,17 +185,47 @@ impl<'s> Parser<'s> {
         self.expect("{")?;
         while !self.take("}") {
             let mut access = Access::Private;
+            let mut first_visibility: Option<Token<'s>> = None;
             let mut overriding = false;
             let mut abstract_method = false;
             let mut final_method = false;
             let mut static_method = false;
+            let mut method_only_modifier = None;
             loop {
-                match self.peek().text {
-                    "public" => access = Access::Public,
-                    "private" => access = Access::Private,
-                    "protected" => access = Access::Protected,
-                    "override" => overriding = true,
-                    "abstract" => abstract_method = true,
+                let modifier = self.peek();
+                match modifier.text {
+                    "public" | "private" | "protected" => {
+                        if let Some(first) = first_visibility {
+                            let kind = if modifier.text == first.text {
+                                "duplicate"
+                            } else {
+                                "conflicting"
+                            };
+                            let first_line = match modifier.line - first.line {
+                                0 => String::new(),
+                                1 => ", one line above".into(),
+                                lines => format!(", {lines} lines above"),
+                            };
+                            return Err(modifier.error(format!(
+                                "{kind} visibility modifier `{}` (first modifier `{}` at column {}{first_line})",
+                                modifier.text, first.text, first.column
+                            )));
+                        }
+                        first_visibility = Some(modifier);
+                        access = match modifier.text {
+                            "public" => Access::Public,
+                            "private" => Access::Private,
+                            _ => Access::Protected,
+                        };
+                    }
+                    "override" => {
+                        overriding = true;
+                        method_only_modifier.get_or_insert(modifier);
+                    }
+                    "abstract" => {
+                        abstract_method = true;
+                        method_only_modifier.get_or_insert(modifier);
+                    }
                     "final" => final_method = true,
                     "static" => static_method = true,
                     _ => break,
@@ -271,13 +318,38 @@ impl<'s> Parser<'s> {
                 );
             } else {
                 let field = self.identifier()?;
-                self.expect(":")?;
-                let ty = self.type_name()?;
-                let initial = if self.take("=") {
+                let annotated = self.peek().text != "=";
+                if annotated {
+                    self.expect(":")?;
+                }
+                if let Some(modifier) = method_only_modifier {
+                    return Err(modifier.error(format!(
+                        "`{}` cannot be applied to a class field",
+                        modifier.text
+                    )));
+                }
+                let annotation = annotated.then(|| self.type_name()).transpose()?;
+                let (ty, initial) = if self.take("=") {
+                    let at = self.peek();
                     let value = self.statement_expression(&mut Scope::default())?;
-                    Value::new(self.coerce(value, ty, field)?, ty).boxed()
+                    if let Some(ty) = annotation {
+                        (ty, Value::new(self.coerce(value, ty, field)?, ty).boxed())
+                    } else if matches!(value.ty, Type::Null | Type::Any | Type::Void) {
+                        return Err(at.coded(
+                            "KSEM1508",
+                            format!(
+                                "field initializer of type {} requires a type annotation",
+                                value.ty
+                            ),
+                        ));
+                    } else {
+                        (value.ty, value.boxed())
+                    }
                 } else {
-                    Value::new(Expr::Null, Type::Null).boxed()
+                    (
+                        annotation.expect("field without initializer has an annotation"),
+                        Value::new(Expr::Null, Type::Null).boxed(),
+                    )
                 };
                 self.expect(";")?;
                 let global = if static_method {
@@ -296,6 +368,7 @@ impl<'s> Parser<'s> {
                             Field {
                                 owner: id,
                                 ty,
+                                inferred: !annotated,
                                 access,
                                 initial,
                                 global,
@@ -342,7 +415,7 @@ impl<'s> Parser<'s> {
                 locals.bind(*param, *ty, false)?;
             }
             let body = self.block(&mut locals, true, 0)?;
-            if method.result != Type::Void && !always_returns(&body) {
+            if method.result != Type::Void && can_fall_through(&body) {
                 return Err(name.error("method requires a return value on every path"));
             }
             let params = (!method.static_method)
@@ -475,10 +548,7 @@ impl<'s> Parser<'s> {
             if !self.can_access(field.owner, field.access) {
                 return Err(name.error("inaccessible field"));
             }
-            // Preserve the null value of an uninitialized field at runtime.
-            let mut value = Value::new(member, Type::Any);
-            value.field_type = Some(field.ty);
-            return Ok(value);
+            return Ok(field.value(member));
         }
         let method = class
             .methods
@@ -528,9 +598,7 @@ impl<'s> Parser<'s> {
             if !self.can_access(f.owner, f.access) {
                 return Err(name.error("inaccessible static field"));
             }
-            let mut v = Value::new(Expr::Global(id), Type::Any);
-            v.field_type = Some(f.ty);
-            return Ok(v);
+            return Ok(f.value(Expr::Global(id)));
         }
         let m = class
             .methods

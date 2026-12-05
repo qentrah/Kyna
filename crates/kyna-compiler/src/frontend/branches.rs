@@ -71,7 +71,7 @@ impl<'s> Parser<'s> {
                     | "fn"
                     | "func"
                     | "print"
-            ) || self.next_text() == "="
+            ) || matches!(self.next_text(), "=" | ":")
             {
                 stmts.push(self.statement(scope, self.result.is_some(), self.operand_depth)?);
                 continue;
@@ -111,6 +111,12 @@ impl<'s> Parser<'s> {
                 return Err(at.coded("KSEM1402", "match arm follows the wildcard"));
             }
             let condition = if self.take("_") {
+                if exhaustive_arm.is_some() {
+                    return Err(at.coded(
+                        "KSEM1402",
+                        "match wildcard is unreachable after both boolean literals",
+                    ));
+                }
                 None
             } else {
                 let mark = self.cursor;
@@ -120,9 +126,15 @@ impl<'s> Parser<'s> {
                 {
                     return Err(at.coded("KSEM1404", "match pattern does not fit the subject type"));
                 }
-                if self.cursor == mark + 1 && CaseKey::literal(&pattern.expr).is_some() {
-                    if !patterns.insert(at.text) {
-                        return Err(at.coded("KSEM1403", "duplicate literal match pattern"));
+                if let Some(key) = CaseKey::literal(&pattern.expr).filter(|_| {
+                    self.cursor - mark == 1 || self.cursor - mark == 2 && at.text == "-"
+                }) {
+                    if !patterns.insert(key) {
+                        let last = self.previous();
+                        let mut diagnostic =
+                            at.coded("KSEM1403", "duplicate literal match pattern");
+                        diagnostic.end = last.offset + last.text.len();
+                        return Err(diagnostic);
                     }
                     if let Expr::Bool(value) = &pattern.expr {
                         booleans[usize::from(*value)] = true;
@@ -153,7 +165,7 @@ impl<'s> Parser<'s> {
                 default = Some(result);
             }
         }
-        if let Some(last) = exhaustive_arm.filter(|_| default.is_none()) {
+        if let Some(last) = exhaustive_arm {
             let (_, fallback) = arms.remove(last);
             // All subsequent patterns are unreachable once both literals occur.
             arms.truncate(last);

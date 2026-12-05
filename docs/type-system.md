@@ -1,12 +1,78 @@
 # Type system
 
-The analyzer uses a polymorphic type graph (`kyna::types::Type`, Universe singletons for primitives, signatures, named types, unions, and nullability). Parser annotations remain `TypeRef` values and are converted at check time. Compatibility is directional: `int` and `float` fit `num`; `any` bypasses static compatibility only where explicitly written; a value fits a union if it fits one arm; `null` fits nullable types. Unrelated inferred types do not widen to `any`.
+## Implemented source types
+
+Save the examples in order to a `.kyna` file for `ky check` and `ky run`, or
+enter them in order in `ky repl`. For interfaces and aliases, the examples
+exercise a value through the declared contract. The REPL examples use local
+declarations.
+
+| Family | Source spelling and example | Check | Native | REPL |
+| --- | --- | --- | --- | --- |
+| Signed 64-bit integer | `const count: int = 2147483648; print(count);` | Yes | Yes | Yes |
+| 64-bit floating point | `const ratio: float = 1.5; print(ratio);` | Yes | Yes | Yes |
+| Numeric supertype | `amount: num = 1; amount = 2.5; print(amount);` | Yes | Yes | Yes |
+| Boolean | `const enabled: bool = true; print(enabled);` | Yes | Yes | Yes |
+| Text | `const title: str = "Kyna"; const caption: string = title; print(caption);` | Yes | Yes | Yes |
+| Unicode scalar | `const letter: char = 'é'; print(letter);` | Yes | Yes | Yes |
+| Null | `const missing: null = null; print(missing);` | Yes | Yes | Yes |
+| No function result | `fn announce(): void { print("ready"); } announce();` | Yes | Yes | Yes |
+| Dynamic values | `current: any = 1; current = "ready"; print(current);` | Yes | Yes | Yes |
+| Dynamic arrays | `const scores: array<int> = [3, 5]; const mixed: array = [3, "five"]; print(scores[1], len(mixed));` | Yes | Yes | Yes |
+| Array slicing | `const first = scores.slice(0, 1); print(first[0]);` | Yes | Yes | Yes |
+| Plain objects and inferred shapes | `const item: object = { name: "Notebook" }; print(item.name);` | Yes | Yes | Yes |
+| Classes | `class Item { public name: str; public init(name: str) { self.name = name; } } const notebook: Item = new Item("Notebook"); print(notebook.name);` | Yes | Yes | Yes |
+| Structural interfaces | `intf Named { name: str; } const named: Named = { name: "Notebook" }; print(named.name);` | Yes | Yes | Yes |
+| Function values | `fn twice(n: int): int { return n * 2; } const double: fn(int): int = twice; print(double(3));` | Yes | Yes | Yes |
+| Type aliases | `type Count = int; const total: Count = 4; print(total);` | Yes | Yes | Yes |
+| Unions | `var identifier: int \| str = 1; identifier = "one"; print(identifier);` | Yes | Yes | Yes |
+| Nullability | `var label: str? = null; label = "ready"; print(label);` | Yes | Yes | Yes |
+| Generic interfaces | `intf Box<T> { value: T; } const boxed: Box<int> = { value: 6 }; print(boxed.value);` | Yes | Yes | Yes |
+
+`.slice(start, end)` returns a new array with a shallow copy of the selected
+elements. See the [arrays and rows guide](arrays.md) for nested rows and typed
+indexing. Kyna can infer field shapes from literals such as
+`const item = { name: "Notebook" };`. Class fields can also take their type from
+an initializer such as `count = 0;`. See the
+[field types and initialization guide](object-model.md#field-types-and-initialization).
+
+## Library values
+
+Library operations use the source types above. For example, `map([1, 2], twice)`
+transforms an array with the `twice` function from the table, `unique([1, 1, 2])`
+returns an array with duplicate elements removed, and `createQueue()` returns
+an array that can be used with `enqueue` and `dequeue`. `readFile` returns `str`
+and `writeFile` takes `str` content. An `array<int>` can hold byte values for a
+protocol prototype, with range validation supplied by the program.
+
+## Proposed and undecided families
+
+These families have no current source spelling. The order below prioritizes
+concrete use cases for future work.
+
+| Priority | Family | Status | Use case |
+| --- | --- | --- | --- |
+| 1 | Explicit numeric widths and binary data | Proposed. See the [fixed-width numeric and bytes design](fixed-width-numerics.md) for the selected types, conversions, and runnable boundary examples. | Decode and write binary file headers with checked byte ranges and field widths. |
+| 2 | Maps and sets | Proposed. See [typed collections](typed-collections.md#proposed-forms). | Count words by keys discovered at runtime and track distinct words. |
+| 3 | Fixed arrays and a separate slice type | [Fixed arrays proposed](typed-collections.md#fixed-size-vector). A borrowed slice type is undecided. | Require exactly three coordinates in a geometry API and pass views over portions of large buffers. |
+| 4 | Named data-only records and tuples | [Tuples proposed](typed-collections.md#two-value-return). A separate record declaration is undecided. Closed objects and structural interfaces are available today. | Declare reusable data layouts or return a parsed string and the next input offset as a fixed-length pair. |
+| 5 | Generic functions, classes, aliases, and type constraints | Undecided. Generic interfaces and the built-in `array<T>` are supported. | Implement a reusable container or algorithm while preserving element types at call sites. |
+| 6 | Explicit pointers and references | Undecided. Arrays and objects already have shared reference semantics. | Share or borrow host buffers in a native extension. |
+| 7 | Channels | Undecided. | Send typed results between concurrent workers when a concurrency model is available. |
+
+## Compatibility and inference
+
+`int` and `float` both fit `num`. A value fits a union if it fits one arm.
+Types are non-nullable by default, and `T?` accepts `T` or `null`. `any` is
+an explicit escape hatch from static compatibility. Unrelated inferred types
+do not widen to `any`. See the [inference discussion (#20)](https://github.com/qentrah/Kyna/issues/20).
 
 A nullable scalar such as `int?` accepts its scalar type or `null`. A `num?` accepts integers, floating-point values, and `null`. Kyna checks an `any` value when it enters a `num` or nullable binding, return, or function parameter. Typed indexing also checks numeric and nullable elements, including elements written through untyped aliases. Incompatible values report `KRT2200`.
 
-The semantic type module also represents the complete Go-inspired family needed by later language phases: fixed arrays, dynamic slices, maps, pointers, structs, structural interfaces, tuples, directional channels, constrained type parameters, and aliases. These representations do not by themselves make every corresponding construct part of Kyna's source grammar or runtime; the existing Kyna `array<T>` spelling maps to slice semantics, and array literal element types are preserved through indexed access.
-
-Binding mutability is independent of type. The analyzer records `var`/`const` mutability and rejects assignments to `const`, while runtime cells repeat the check as a safety boundary. Members are similarly separate from bindings, allowing a mutable field through an immutable object reference.
+First assignment and `var` introduce mutable bindings with fixed types.
+The analyzer rejects reassignment of `const` bindings. Object fields have
+their own mutability, so a mutable field can be assigned through an immutable
+object reference.
 
 Function parameter types and explicit return contracts are checked. An omitted return annotation is inferred from checked return statements; recursive inference requires an explicit return annotation. Explicit annotations remain strict. `void` and `null` are distinct.
 

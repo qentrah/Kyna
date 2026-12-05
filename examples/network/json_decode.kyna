@@ -1,0 +1,66 @@
+use std::http;
+use std::json;
+
+const usersResponse = {
+    "type": "object",
+    fields: {
+        users: {
+            "type": "array",
+            items: {
+                "type": "object",
+                fields: {
+                    name: { "type": "str" },
+                    alias: { "type": "str", nullable: true },
+                    handle: { "type": "str", optional: true },
+                    nickname: { "type": "str", optional: true, nullable: true }
+                }
+            }
+        }
+    }
+};
+
+fn describe(decoded: object): void {
+    if (! decoded.ok) {
+        const error = decoded.error;
+        if (error.kind == "malformed_json") {
+            print(error.operation, error.kind, error.line, error.column);
+        } else if (error.kind == "invalid_shape") {
+            print(error.operation, error.kind, error.path);
+        } else {
+            print(error.operation, error.kind, error.path, error.expected, error.actual);
+        }
+        return;
+    }
+    const user = decoded.value.users[0];
+    print("decoded", user.name, user.alias == null, keys(user).contains("handle"),
+        keys(user).contains("nickname"));
+    if (keys(user).contains("nickname")) {
+        print("nickname is null", user.nickname == null);
+    }
+}
+
+const url = processEnv("KYNA_DECODE_URL");
+if (url != null) {
+    const request = http.request(url);
+    if (! request.ok) {
+        print("transport", request.error.code);
+    } else {
+        const response = request.value;
+        print("HTTP", response.status);
+        if (response.ok) {
+            describe(json.decode(response.text(), usersResponse));
+        }
+    }
+} else {
+    describe(json.decode("{\n  \"users\": ]\n}", usersResponse));
+    describe(json.decode("[]", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null,\"name\":7}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null,\"name\":null}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"name\":\"Ada\"}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null,\"handle\":null,\"name\":\"Ada\"}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null,\"name\":\"Ada\"}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null,\"name\":\"Ada\",\"nickname\":null}]}", usersResponse));
+    describe(json.decode("{\"users\":[{\"alias\":null,\"name\":\"Ada\",\"nickname\":7}]}", usersResponse));
+    describe(json.decode("[]", { "type": "array", items: { "type": "unknown" } }));
+}

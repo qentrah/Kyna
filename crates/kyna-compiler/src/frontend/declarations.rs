@@ -13,7 +13,7 @@ pub struct Declaration {
     pub end_column: usize,
 }
 
-pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
+pub(super) fn declaration(tokens: &[Token<'_>], first_assignment: bool) -> Declaration {
     let first = tokens[0];
     let second = tokens.get(1).copied().unwrap_or(first);
     let (kind, name, at) = match first.text {
@@ -30,6 +30,7 @@ pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
         "switch" => ("switch", "", first),
         "throw" => ("throw", "", first),
         "try" => ("try", "", first),
+        _ if first_assignment => ("var", first.text, first),
         _ if second.text == ":" => {
             let at = tokens[2];
             (if at.text == "while" { "while" } else { "loop" }, "", at)
@@ -55,7 +56,7 @@ pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
         kind,
         name: name.to_owned(),
         exported: false,
-        offset: at.start,
+        offset: at.offset,
         line: at.line,
         column: at.column,
         end_line: at.line,

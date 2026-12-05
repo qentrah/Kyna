@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Contracts<'s> {
     pub signatures: Vec<(Vec<Type>, Type)>,
     pub elements: Vec<Type>,
-    unions: Vec<Vec<Type>>,
+    pub(super) unions: Vec<Vec<Type>>,
     pub aliases: HashMap<&'s str, Type>,
     alias_offsets: HashMap<&'s str, usize>,
     resolving: HashSet<&'s str>,

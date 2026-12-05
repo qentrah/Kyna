@@ -1,6 +1,7 @@
 //! Nested functions retain each referenced outer binding in a shared cell.
+use super::flow::can_fall_through;
 use super::lexer::Token;
-use super::parser::{always_returns, Parser};
+use super::parser::Parser;
 use super::scope::Scope;
 use super::{Diagnostic, Expr, Function, Stmt, Type};
 use std::collections::HashSet;
@@ -80,7 +81,7 @@ impl<'s> Parser<'s> {
         }
         let mut captures = Vec::new();
         for (key, binding) in visible {
-            let inner = locals.bind(Token { text: key, ..name }, binding.ty, binding.mutable)?;
+            let inner = locals.insert(Token { text: key, ..name }, binding)?;
             self.cells.insert(binding.slot);
             captures.push((binding.slot, inner));
         }
@@ -95,7 +96,7 @@ impl<'s> Parser<'s> {
         self.loops = loops;
         self.result = enclosing_result;
         self.current_closure = enclosing_closure;
-        if result != Type::Void && !always_returns(&body) {
+        if result != Type::Void && can_fall_through(&body) {
             return Err(name.error("nested function requires a return value on every path"));
         }
         let function = Function {

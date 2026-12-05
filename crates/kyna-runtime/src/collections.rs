@@ -256,12 +256,20 @@ pub fn unique(a: Array) -> Array {
 }
 pub fn sorted(a: Array) -> Array {
     let mut v = a.0.borrow().clone();
-    v.sort_by(|a, b| match (a, b) {
+    let strings = matches!(v.first(), Some(Value::Text(_)));
+    if !v.iter().all(|value| match value {
+        Value::Text(_) => strings,
+        Value::Int(_) | Value::Float(_) => !strings,
+        _ => false,
+    }) {
+        fail("KCOL1007", "sort supports only numbers or strings");
+    }
+    v.sort_by(|left, right| match (left, right) {
         (Value::Text(x), Value::Text(y)) => x.cmp(y),
-        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
-            a.partial_cmp(b).unwrap_or(Ordering::Equal)
-        }
-        _ => fail("KCOL1007", "sort supports only numbers or strings"),
+        _ => left.partial_cmp(right).unwrap_or_else(|| {
+            let is_nan = |value: &Value| matches!(value, Value::Float(x) if x.0.is_nan());
+            is_nan(left).cmp(&is_nan(right))
+        }),
     });
     array(v)
 }

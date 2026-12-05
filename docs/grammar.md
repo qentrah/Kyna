@@ -9,15 +9,17 @@ import-list   ::= "import" "{" import-specifier ("," import-specifier)* "}" "fro
 import-specifier ::= IDENT ("as" IDENT)? ;
 import-default   ::= "import" IDENT "from" STRING ";" ;
 import-namespace ::= "import" "*" "as" IDENT "from" STRING ";" ;
-declaration   ::= "export"? modifiers* ( variable | function | class | interface ) | statement ;
+declaration   ::= "export"? ( variable | function | class | interface )
+                | ("abstract" | "final") class | name-assignment | statement ;
 export-list   ::= "export" "{" IDENT ("," IDENT)* "}" ";" ;
 export-default-var ::= "export" "default" (variable | function | class | interface) ;
 variable      ::= ("var" | "const") IDENT (":" type)? ("=" expression)? ";" ;
+name-assignment ::= IDENT (":" type)? "=" expression ";" ;
 function      ::= "fn" IDENT "(" parameters? ")" (":" type)? block ;
 parameters    ::= IDENT ":" type ("," IDENT ":" type)* ;
 class         ::= "class" IDENT ("extends" IDENT)? ("implements" type-arg ("," type-arg)*)? "{" class-member* "}" ;
 class-member  ::= modifiers* ("init" | "fn" IDENT) "(" parameters? ")" (":" type)? (block | ";")
-                | modifiers* IDENT ":" type ("=" expression)? ";" ;
+                | modifiers* IDENT (":" type ("=" expression)? | "=" expression) ";" ;
 interface     ::= "intf" IDENT ("<" type-param ("," type-param)* ">")?
                   ("extends" type-arg ("," type-arg)*)? "{" interface-member* "}" ;
 interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"
@@ -28,8 +30,30 @@ interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"
 type-param    ::= IDENT ;
 type          ::= IDENT ("<" type ("," type)* ">")? ("?")? ("|" type)* ;
 switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block | "default" ":" block )+ "}" ;
+match-expr    ::= "match" "(" expression ")" "{" match-arm+ "}" ;
+match-arm     ::= ("_" | expression) "=>" expression ";" ;
 await-expr    ::= "await" unary ;
 ```
+
+Use `export class` to make a class available to other modules. A declaration
+such as `public class Item {}` is a syntax error. The visibility modifiers
+`public`, `protected`, and `private` apply to class members. See
+[Exporting classes](modules.md#exporting-classes).
+
+A `name-assignment` is also valid inside a block. With an annotation it
+declares a mutable binding in the current scope. Without one it assigns to
+the nearest visible binding or introduces a mutable binding if the name is
+new. A loop label precedes `loop` or `while` after the colon.
+
+In the `variable` production, both `var` and `const` may omit the
+initializer only with the explicit annotation `: any`.
+The compiler accepts `var value: any;` and rejects `var value: int;`.
+An unannotated declaration such as `var value;` needs an initializer to
+infer its type. See [Bindings and types](language-spec.md#bindings-and-types).
+
+In a `match` arm, `0`, `1 + 1`, and `candidate()` are all expression
+patterns. The checker requires a compatible subject and pattern type and
+applies the [match exhaustiveness rules](language-spec.md#match-expressions).
 
 The legacy spellings `let` (§ mutability), `set` (immutability), and `func`
 (function) are accepted as aliases of `var`, `const`, and `fn`. See

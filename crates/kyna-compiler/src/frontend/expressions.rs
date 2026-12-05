@@ -1,13 +1,17 @@
 use super::lexer::{decode_string, Token};
+use super::literals::{Literal, LiteralValue};
 use super::parser::Parser;
 use super::scope::{Scope, Type};
 use super::{BinaryOp, Comparison, Diagnostic, Expr};
+use std::ops::Range;
 
 pub(super) struct Value {
     pub expr: Expr,
     pub ty: Type,
     pub field_type: Option<Type>,
     pub method: bool,
+    pub literal: Option<Literal>,
+    pub(super) tokens: Range<usize>,
 }
 
 impl Value {
@@ -17,6 +21,16 @@ impl Value {
             ty,
             field_type: None,
             method: false,
+            literal: None,
+            tokens: 0..0,
+        }
+    }
+
+    fn literal_value(&mut self) -> LiteralValue {
+        LiteralValue {
+            ty: self.ty,
+            tokens: self.tokens.clone(),
+            literal: self.literal.take(),
         }
     }
 
@@ -212,6 +226,7 @@ impl<'s> Parser<'s> {
         scope: &mut Scope<'s>,
         minimum: u8,
     ) -> Result<Value, Diagnostic> {
+        let start = self.cursor;
         let mut value = self.operand(scope)?;
         loop {
             let op = self.peek();
@@ -231,6 +246,10 @@ impl<'s> Parser<'s> {
             value = value
                 .binary(op, self.expression(scope, precedence + 1)?)?
                 .at(self.site_id(op));
+        }
+        // A parenthesized value already has the inner expression's range.
+        if value.tokens.is_empty() {
+            value.tokens = start..self.cursor;
         }
         Ok(value)
     }
@@ -342,14 +361,25 @@ impl<'s> Parser<'s> {
                 .filter(|ty| items.iter().all(|item| item.ty == *ty))
                 .map(|t| self.contracts.list(t))
                 .unwrap_or(Type::Array);
-            let values = items.into_iter().map(Value::boxed).collect();
-            return Ok(Value::new(Expr::Array(values), ty));
+            let mut elements = Vec::with_capacity(items.len());
+            let values = items
+                .into_iter()
+                .map(|mut item| {
+                    elements.push(item.literal_value());
+                    item.boxed()
+                })
+                .collect();
+            let mut value = Value::new(Expr::Array(values), ty);
+            value.literal = Some(Literal::Array(elements));
+            return Ok(value);
         }
         if self.take("{") {
             let mut shape = super::interfaces::Record::default();
             let mut fields = Vec::new();
+            let mut members = Vec::new();
             if !self.take("}") {
                 loop {
+                    let key = self.cursor;
                     let token = self.peek();
                     let name = if token.text.starts_with('"') {
                         self.cursor += 1;
@@ -358,7 +388,7 @@ impl<'s> Parser<'s> {
                         self.identifier()?.text.to_owned()
                     };
                     self.expect(":")?;
-                    let field = self.expression(scope, 0)?;
+                    let mut field = self.expression(scope, 0)?;
                     if shape
                         .fields
                         .insert(name.clone(), (field.ty, false))
@@ -366,6 +396,7 @@ impl<'s> Parser<'s> {
                     {
                         return Err(token.error("duplicate object field"));
                     }
+                    members.push((key, field.literal_value()));
                     fields.push((name, field.boxed()));
                     if self.take("}") {
                         break;
@@ -373,10 +404,9 @@ impl<'s> Parser<'s> {
                     self.expect(",")?;
                 }
             }
-            return Ok(Value::new(
-                Expr::Object(fields),
-                self.interfaces.literal(shape),
-            ));
+            let mut value = Value::new(Expr::Object(fields), self.interfaces.literal(shape));
+            value.literal = Some(Literal::Object(members));
+            return Ok(value);
         }
         if token.text.starts_with('\'') {
             self.cursor += 1;
@@ -443,7 +473,32 @@ impl<'s> Parser<'s> {
         if self.current_closure == Some(name.text) {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
-        if self.peek().text == "." {
+        let bundled = self.bundled.get(name.text).copied();
+        let mut builtin_at = name;
+        if let Some(namespace) = bundled {
+            if !self.take(".") {
+                return Err(name.coded("K4004", "expected a bundled namespace member"));
+            }
+            let member = self.identifier()?;
+            let canonical =
+                super::builtins::bundled_member(namespace, member.text).ok_or_else(|| {
+                    member.coded(
+                        "KSEM2404",
+                        format!(
+                            "bundled library 'std::{namespace}' has no member '{}'",
+                            member.text
+                        ),
+                    )
+                })?;
+            if self.peek().text == "=" {
+                return Err(member.coded("K4003", "cannot assign to an imported binding"));
+            }
+            builtin_at = member;
+            name = Token {
+                text: canonical,
+                ..member
+            };
+        } else if self.peek().text == "." {
             self.cursor += 1;
             let member = self.identifier()?;
             if let Some(id) = self.classes.id(name.text) {
@@ -455,10 +510,14 @@ impl<'s> Parser<'s> {
         }
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
-            let call = self.call(name, args)?;
+            let call = if bundled.is_some() {
+                self.call_builtin_at(name, args, builtin_at)?
+            } else {
+                self.call(name, args)?
+            };
             return Ok(call.at(self.site_id(self.previous())));
         }
-        if let Some((id, signature)) = self.function_id(name.text) {
+        if let Some((id, signature)) = self.function_id(name.text).filter(|_| bundled.is_none()) {
             return Ok(Value::new(Expr::Function(id), Type::Func(signature)));
         }
         if let Some((id, sig)) = self.builtin_values.get(name.text).copied() {
@@ -470,9 +529,8 @@ impl<'s> Parser<'s> {
             if (1..=4).any(|arity| {
                 super::builtins::signature(name.text, arity) != Some((runtime, params, result))
             }) {
-                return Err(
-                    name.error("overloaded builtin value requires an explicit function wrapper")
-                );
+                return Err(if bundled.is_some() { builtin_at } else { name }
+                    .error("overloaded builtin value requires an explicit function wrapper"));
             }
             let body = Expr::Builtin(
                 super::Builtin { runtime },
@@ -524,24 +582,12 @@ impl<'s> Parser<'s> {
             .ok_or_else(|| member.error("unknown array method"))?;
         let receiver_ty = receiver.ty;
         let mut values = vec![receiver];
-        let mut result_ty = None;
-        for (index, arg) in args.into_iter().enumerate() {
-            if index == 0 && member.text == "map" {
-                if let Type::Func(id) = arg.ty {
-                    if let Some((_, result)) = self.contracts.signatures.get(id) {
-                        result_ty = Some(self.contracts.list(*result));
-                    }
-                }
-            }
-            values.push(arg);
-        }
-        if matches!(
+        values.extend(args);
+        let preserves_receiver = matches!(
             member.text,
-            "push" | "setAt" | "reverse" | "clear" | "filter" | "slice"
-        ) || member.text == "concat" && values.iter().all(|value| value.ty == receiver_ty)
-        {
-            result_ty = Some(receiver_ty);
-        }
+            "push" | "setAt" | "reverse" | "clear" | "slice"
+        ) || member.text == "concat"
+            && values.iter().all(|value| value.ty == receiver_ty);
         let mut call = self.call_builtin(
             Token {
                 text: canonical,
@@ -549,8 +595,8 @@ impl<'s> Parser<'s> {
             },
             values,
         )?;
-        if let Some(ty) = result_ty {
-            call.ty = ty;
+        if preserves_receiver {
+            call.ty = receiver_ty;
         }
         Ok(call)
     }

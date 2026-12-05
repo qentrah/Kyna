@@ -68,12 +68,9 @@ impl Drop for Application {
 fn compile(root: &Path, executable: &Path) -> Result<Command, String> {
     let entry = project::entry(root)?;
     let text = fs::read_to_string(&entry).map_err(|e| e.to_string())?;
-    let options = ModuleOptions {
-        packages: dependencies::packages(&entry)?,
-        ..Default::default()
-    };
+    let packages = dependencies::packages(&entry)?;
     let config = project::server_options(&entry, None, None)?;
-    ModuleProgram::check(&entry, &text, &options)
+    ModuleProgram::check_with_package_roots(&entry, &text, &ModuleOptions::default(), &packages)
         .map_err(|e| e.to_string())?
         .build(executable)?;
     let mut command = Command::new(executable);

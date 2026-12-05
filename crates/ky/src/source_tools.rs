@@ -59,11 +59,13 @@ fn inspect(command: &str, args: &[OsString]) -> Result<(), String> {
     if matches!(command, "ast" | "hir" | "mir") {
         let options = kyna_sdk::modules::ModuleOptions {
             paths,
-            packages: crate::dependencies::packages(&path)?,
             ..Default::default()
         };
-        let program = kyna_sdk::modules::ModuleProgram::check(&path, src, &options)
-            .map_err(|e| e.to_string())?;
+        let packages = crate::dependencies::packages(&path)?;
+        let program = kyna_sdk::modules::ModuleProgram::check_with_package_roots(
+            &path, src, &options, &packages,
+        )
+        .map_err(|e| e.to_string())?;
         if command == "ast" {
             let declarations = program.declarations();
             if json_output {

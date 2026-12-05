@@ -92,16 +92,36 @@ impl<'a> LocalNames<'a> {
             let Some(&(open, end)) = scopes.last() else {
                 continue;
             };
-            if token.kind != "identifier" || !mapped(token.text) {
+            if token.kind != "identifier" {
                 continue;
             }
-            if in_class && (text(i + 1) == Some(":") || i > 0 && tokens[i - 1].kind == "fn") {
+            let annotated = !in_class
+                && text(i + 1) == Some(":")
+                && (matches!(prev, Some("{" | "}" | ";"))
+                    || i == open + 1 && text(open) == Some("("))
+                && annotation_end(tokens, i + 2).is_some_and(|j| text(j) == Some("="));
+            if annotated {
+                result.annotation(tokens, i + 2);
+            }
+            if !mapped(token.text) {
+                continue;
+            }
+            let inferred_field = text(i + 1) == Some("=")
+                && matches!(
+                    prev,
+                    Some("{" | "}" | ";" | "static" | "public" | "protected" | "private" | "final")
+                );
+            if in_class
+                && (inferred_field
+                    || text(i + 1) == Some(":")
+                    || i > 0 && tokens[i - 1].kind == "fn")
+            {
                 result.bind(token.text, i..i + 1);
                 continue;
             }
             match i.checked_sub(1).map(|j| tokens[j].kind) {
                 Some("fn") => result.bind(token.text, open + 1..end),
-                Some("var" | "const") => {
+                previous if annotated || matches!(previous, Some("var" | "const")) => {
                     result.bind(token.text, i..i + 1);
                     // The initializer resolves in the enclosing scope. The new
                     // binding starts at the next statement or loop condition.
@@ -131,22 +151,12 @@ impl<'a> LocalNames<'a> {
 
     // Type references occupy a separate name space from local value bindings.
     fn annotation(&mut self, tokens: &[SourceToken<'_>], start: usize) {
-        let mut nesting = 0usize;
-        for (index, token) in tokens.iter().enumerate().skip(start) {
-            match token.text {
-                "(" | "<" => nesting += 1,
-                ")" | ">" if nesting > 0 => nesting -= 1,
-                "," if nesting > 0 => {}
-                "." | "|" | "?" | ":" => {}
-                _ if token
-                    .text
-                    .starts_with(|c: char| c.is_alphabetic() || c == '_') =>
-                {
-                    self.type_names.insert(index);
-                }
-                _ => break,
-            }
-        }
+        let end = annotation_end(tokens, start).unwrap_or(tokens.len());
+        self.type_names.extend((start..end).filter(|&i| {
+            tokens[i]
+                .text
+                .starts_with(|c: char| c.is_alphabetic() || c == '_')
+        }));
     }
 
     fn bind(&mut self, name: &'a str, scope: Range<usize>) {
@@ -162,6 +172,21 @@ impl<'a> LocalNames<'a> {
                 ranges.get(i).is_some_and(|r| r.contains(&at))
             })
     }
+}
+
+fn annotation_end(tokens: &[SourceToken<'_>], start: usize) -> Option<usize> {
+    let mut nesting = 0usize;
+    for (index, token) in tokens.iter().enumerate().skip(start) {
+        match token.text {
+            "(" | "<" => nesting += 1,
+            ")" | ">" if nesting > 0 => nesting -= 1,
+            "," if nesting > 0 => {}
+            "." | "|" | "?" | ":" => {}
+            word if word.starts_with(|c: char| c.is_alphabetic() || c == '_') => {}
+            _ => return Some(index),
+        }
+    }
+    None
 }
 
 fn next(tokens: &[SourceToken<'_>], close: &[usize], i: usize) -> usize {

@@ -10,8 +10,14 @@ pub(super) struct Import<'a> {
     pub start: usize,
     pub end: usize,
     pub types_only: bool,
-    pub path: &'a str,
+    pub path: SourceToken<'a>,
     pub names: Imported<'a>,
+}
+
+impl<'a> Import<'a> {
+    pub fn request(&self) -> &'a str {
+        &self.path.text[1..self.path.text.len() - 1]
+    }
 }
 
 struct Cursor<'a, 's> {
@@ -42,13 +48,13 @@ impl<'s> Cursor<'_, 's> {
         self.i += 1;
         Ok(name.text)
     }
-    fn path(&mut self) -> Result<&'s str, String> {
+    fn path(&mut self) -> Result<SourceToken<'s>, String> {
         let token = self.peek();
         if token.kind != "string" {
             return Err("expected quoted module path".into());
         }
         self.i += 1;
-        Ok(&token.text[1..token.text.len() - 1])
+        Ok(token)
     }
 }
 

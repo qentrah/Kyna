@@ -42,6 +42,15 @@ fn callback_loop(
     mut accum: Value,
 ) -> Value {
     let callback_arity = function_arity(&f);
+    match op {
+        Operation::Map | Operation::Filter if !matches!(callback_arity, 1 | 2) => {
+            fail("KVM2011", "callback argument count mismatch");
+        }
+        Operation::Reduce if !matches!(callback_arity, 2 | 3) => {
+            fail("KVM2011", "callback argument count mismatch");
+        }
+        _ => {}
+    }
     let result = if matches!(op, Operation::Map | Operation::Filter) {
         Some(array(Vec::new()))
     } else {
@@ -66,14 +75,20 @@ fn callback_loop(
             Operation::Reduce => accum = out,
             Operation::Any if out.truthy() => return true.into(),
             Operation::All if !out.truthy() => return false.into(),
-            Operation::Filter | Operation::Find if out.truthy() => {
-                let current = a.0.borrow().get(i).cloned().unwrap_or_else(|| {
-                    fail("KRT2104", "callback removed the current collection element")
-                });
-                if matches!(op, Operation::Find) {
-                    return current;
+            Operation::Filter | Operation::Find => {
+                let keep = match op {
+                    Operation::Filter => coerce::<bool>(out),
+                    _ => out.truthy(),
+                };
+                if keep {
+                    let current = a.0.borrow().get(i).cloned().unwrap_or_else(|| {
+                        fail("KRT2104", "callback removed the current collection element")
+                    });
+                    if matches!(op, Operation::Find) {
+                        return current;
+                    }
+                    result.as_ref().unwrap().0.borrow_mut().push(current);
                 }
-                result.as_ref().unwrap().0.borrow_mut().push(current);
             }
             _ => {}
         }
@@ -116,9 +131,14 @@ pub fn measure(g: &Globals, d: usize, f: Value) -> Float {
 }
 pub fn sort_with(g: &Globals, d: usize, a: Array, f: Value) -> Array {
     let mut v = a.0.borrow().clone();
-    v.sort_by(|x, y| {
-        if native_callback(g, f.clone(), d + 1, vec![y.clone(), x.clone()]).truthy() {
+    let comes_after = |left: &Value, right: &Value| {
+        native_callback(g, f.clone(), d + 1, vec![left.clone(), right.clone()]).truthy()
+    };
+    v.sort_by(|left, right| {
+        if comes_after(right, left) {
             Ordering::Less
+        } else if comes_after(left, right) {
+            Ordering::Greater
         } else {
             Ordering::Equal
         }

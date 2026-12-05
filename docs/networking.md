@@ -1,70 +1,255 @@
 # HTTP and API programming
 
-Kyna provides `httpGet(url)` for a raw response body and `fetch(url, options?)` for structured HTTP and HTTPS requests. All network operations are fallible and should be protected with `try`/`catch`.
+Use `use std::http;` to call `http.request(url, options?)` for HTTP and
+HTTPS. A request runs synchronously. A completed transfer returns
+`{ ok: true, value: response, error: null }` for any HTTP status, including
+404 and 500. A request failure returns
+`{ ok: false, value: null, error: failure }`.
+
+## GET
 
 ```kyna
-try {
-    const response = fetch("https://api.example.com/v1/items", {
-        method: "POST",
-        body: jsonStringify({ name: "Kyna" }),
-        timeout: 10000,
-        headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json"
-        }
-    });
-    const result = response.json();
-    print(response.status, result);
-} catch (failure) {
-    print(failure.code, failure.message);
+use std::http;
+
+const result = http.request("https://api.example.com/v1/items");
+if (result.ok) {
+    const response = result.value;
+    print(response.status, response.headers["content-type"], response.text());
+} else {
+    print(result.error.kind, result.error.code, result.error.message);
 }
 ```
 
-Request options are:
+## JSON POST
 
-- `method`: HTTP method string; defaults to `GET` and is normalized to uppercase;
-- `body`: request body string, commonly produced by `jsonStringify`;
-- `timeout`: positive timeout in milliseconds;
-- `headers`: object whose values must be strings. Quoted object keys support names such as `Content-Type`, `X-API-Key`, and `X-CSRF-Token`.
+```kyna
+use std::http;
+use std::json;
 
-Responses expose `ok`, `status`, `url`, `method`, `headers`, `text()`, and `json()`. `ok` is true for status codes from 200 through 299. HTTP 4xx and 5xx statuses remain inspectable responses; transport failures throw a catchable `Error`.
+const result = http.request("https://api.example.com/v1/items", {
+    method: "POST",
+    body: json.stringify({ name: "Kyna" }),
+    timeout: 10000,
+    headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json"
+    }
+});
+if (result.ok) {
+    const response = result.value;
+    print(response.status);
+    if (response.ok) {
+        print(response.json());
+    } else {
+        print(response.text());
+    }
+} else {
+    print(result.error.kind, result.error.code, result.error.message);
+}
+```
+
+Responses expose `ok`, `status`, `url`, `method`, `headers`, `text()`,
+and `json()`. Check the outcome's `ok` to see whether a response arrived.
+Check `response.ok` for a 2xx status or apply your own status policy.
+Header names in the response are lowercase. Check key presence before indexing
+an optional header. `text()` returns the body as a string. `json()` parses
+the body and can raise `K5100` for malformed JSON. Use
+[`json.decode`](#decoding-a-json-body-against-a-shape) for a separate structured
+decode outcome.
+
+- `method` defaults to `GET` and is normalized to uppercase.
+- `body` is a string. When it is present and no content type is supplied, Kyna sends `application/json`.
+- `timeout` is a positive integer in milliseconds and defaults to 30000.
+- `headers` is an object with string values. Quote keys such as `Content-Type` and `X-API-Key`.
 
 ## Authentication and cookies
 
-Load secrets from an injected environment or another secure host capability. Never commit production credentials in a `.kyna` file.
+Load secrets from an injected environment or another secure host capability.
+Pass credentials in the `headers` option, such as
+`{ Authorization: "Bearer " + token }`. Cookie and CSRF values can be
+passed as `Cookie` and `"X-CSRF-Token"` headers. Keep credentials out of
+source files, diagnostics, logs, crash bundles, and test snapshots.
 
 ```kyna
-const token = processEnv("KYNA_API_TOKEN");
-const response = fetch("https://api.example.com/v1/profile", {
-    timeout: 10000,
-    headers: { Authorization: "Bearer " + token }
-});
-```
+use std::http;
 
-API keys and cookies are ordinary headers:
-
-```kyna
-const response = fetch("https://api.example.com/v1/session", {
+const result = http.request("https://api.example.com/v1/session", {
     headers: {
         "X-API-Key": processEnv("KYNA_API_KEY"),
         Cookie: "session=" + processEnv("KYNA_SESSION"),
         "X-CSRF-Token": processEnv("KYNA_CSRF_TOKEN")
     }
 });
+if (result.ok) {
+    print(result.value.status);
+} else {
+    print(result.error.kind, result.error.code);
+}
 ```
 
-Authorization and cookie values must be redacted from diagnostics, logs, crash bundles, and test snapshots. Query values are removed from network failure endpoints.
+## Request failures and diagnostics
 
-## Failure model
+The failure object has `operation: "http.request"`, `kind`, `code`, and
+`message`. Return the object intact when a caller needs to handle the failure.
+Branch on `kind` or `code` and use `message` for display.
 
-- `KNET1001`: invalid `fetch` arguments;
-- `KNET1002`: invalid method/body/timeout option;
-- `KNET1003`: invalid header container or non-string header value;
-- `KNET2001`: DNS, connection, TLS, send, receive, timeout, HTTP-transfer, or other transport failure;
-- `KNET2100`: response-only operation used with a non-response value;
-- `K5100`: response or input JSON is malformed.
+| Kind | Meaning |
+| --- | --- |
+| `invalid_request` | Request validation failed. Examples include a nonpositive timeout (`KNET1002`), invalid headers (`KNET1003`), an unsupported URL scheme or malformed HTTP request (`KNET2001`), and request options that cannot be converted to service data (`K5101`). |
+| `timeout` | The request exceeded a transport deadline (`KNET2001`). |
+| `transport` | The transfer failed, for example during DNS resolution, connection, TLS, or body receipt (`KNET2001`). |
 
-Caught errors expose `code`, `message`, and `cause`. Uncaught errors additionally produce a source excerpt and runtime call frames.
+The URL must be a string and the optional second argument must be an object.
+The compiler reports `KSEM1204` for wrong arity and `KSEM1205` for incorrect
+static argument types, with the source span on the member name. Dynamic
+arguments use the normal runtime type checks. A missing bundled import
+produces `KSEM2404` on `request`. Use `use std::http as client;` and
+`client.request(...)` if the file already has a binding named `http`.
+
+The outcome is an ordinary object, like the current JSON decode outcome.
+Check its tag before reading either payload. The language-level typed
+outcome, propagation, and diagnosed discard rules are tracked in the
+[call outcomes decision](call-outcomes.md).
+
+## Moving from injected HTTP to an explicit import
+
+A source file can construct a reply with the injected `http` namespace.
+
+```kyna
+export fn health(request: any): any {
+    return http.json({ status: "ok" }, 200);
+}
+```
+
+To bind the [bundled HTTP library](./stdlib.md#bundled-libraries) explicitly,
+add `use std::http;` at the top of that file.
+
+```kyna
+use std::http;
+
+export fn health(request: any): any {
+    return http.json({ status: "ok" }, 200);
+}
+```
+
+Both forms use the existing JSON reply operation with status 200. In a
+backend project, a separate file that calls `http.server()` adds its own
+`use std::http;` when migrating. Routes and the project's `[server]` settings
+apply as before. The same import exposes `http.request` in client files.
+Existing files can continue using injected `http` and the global HTTP helpers.
+
+## Missing and null JSON fields
+
+`jsonParse(text)` and `response.json()` return dynamic Kyna values. An omitted
+key stays absent, while an explicit JSON `null` becomes a stored Kyna `null`.
+Reading an absent member directly raises `KRT2002`. After checking
+`typeOf(payload) == "object"`, use `keys(payload).contains("name")` before
+reading `payload.name`. Membership checks work without a separate
+`try`/`catch` for each field. JSON has no `undefined` literal, and an
+undeclared identifier in Kyna is a name error.
+
+In a patch request, an omitted `name` can leave the existing name alone,
+while `"name": null` can clear it.
+
+The [offline example](../examples/network/json_field_presence.kyna) applies
+the same expected shape, `intf NamePatch { name?: str?; }`, to each input.
+Run it with `ky run examples/network/json_field_presence.kyna`.
+
+| JSON input | Has key `name` | CLI output |
+| --- | --- | --- |
+| `{}` | No | `name omitted` |
+| `{"name":null}` | Yes | `name is null` |
+| `{"name":"Ada"}` | Yes | `name is Ada` |
+| `{"name":7}` | Yes | `name must be a string or null` |
+
+Membership answers whether a key exists. To validate the example's shape,
+also check for `null` or use `typeOf(name) == "str"` for a string.
+The compiler checks field requirements when assigning known object literals to
+an interface. Assigning a dynamic parsed value to an interface checks only
+that the value is an object. Use `json.decode` to check an entire JSON body
+against a declared shape.
+
+### Contract for typed decoding
+
+The `?` after a field name controls presence. The `?` after the type controls
+whether a present value may be null.
+
+| Interface field | Key omitted | Key set to null | Key set to a string |
+| --- | --- | --- | --- |
+| `name: str` | Reject | Reject | Accept |
+| `name: str?` | Reject | Accept | Accept |
+| `name?: str` | Accept | Reject | Accept |
+| `name?: str?` | Accept | Accept | Accept |
+
+Every form rejects a present value of the wrong type, such as an integer.
+The decoder keeps accepted omissions absent so callers can still check
+membership.
+
+## Decoding a JSON body against a shape
+
+`use std::json;` provides `json.decode(text, shape)`, also available as
+`jsonDecode(text, shape)`. Declare the shape with ordinary objects.
+
+```kyna
+use std::json;
+
+const shape = {
+    "type": "object",
+    fields: {
+        users: {
+            "type": "array",
+            items: {
+                "type": "object",
+                fields: { name: { "type": "str" } }
+            }
+        }
+    }
+};
+const decoded = json.decode("{\"users\":[{\"name\":7}]}", shape);
+if (decoded.ok) {
+    print(decoded.value.users[0].name);
+} else {
+    const error = decoded.error;
+    if (error.kind == "type_mismatch") {
+        print(error.path, error.expected, error.actual);
+    }
+}
+```
+
+Shapes support `object` with a `fields` map, `array` with an `items`
+shape, and the scalar types `str`, `bool`, `int` and `float`. The
+numeric types match the values produced by `jsonParse`. Set `optional: true`
+on a field to allow omission and `nullable: true` on any shape to allow
+explicit null. Both flags default to false. Extra payload keys are kept.
+
+Check `ok` before reading the dynamic `value` or the structured `error`.
+Each error has `operation: "json.decode"` and a stable `kind`. The decoder
+reports the first failure, visiting object fields in key order and array
+elements in index order.
+
+| Kind | Error fields |
+| --- | --- |
+| `malformed_json` | `line`, `column` and `message` from the JSON parser. Locations start at 1. The parser can report column 0 at end of input. |
+| `type_mismatch` | `path`, `expected` and `actual`. For example, `$` with `object` and `array`, or `users[0].name` with `str` and `int`. |
+| `missing_field` | `path`, `expected` and `actual: "missing"`. |
+| `null_not_allowed` | `path`, `expected` and `actual: "null"`. |
+| `invalid_shape` | `path` and `message` describing a problem with the descriptor. |
+
+Array indices start at zero. Keys outside ASCII identifier syntax use quoted
+bracket notation, for example `users[0]["display.name"]`.
+
+Run `ky run examples/network/json_decode.kyna` for local body fixtures.
+The [network verifier](../tests/tooling/verify_network_examples.py) also runs
+the example against a loopback HTTP server. The example checks the request
+outcome and response status before calling `json.decode(response.text(), shape)`.
+A 200 response can produce a separate decode failure with its details intact.
+
+### Future language syntax
+
+A future general-purpose decoder could derive the shape from an interface
+declaration such as `intf User { name: str; }`. The syntax for supplying
+that type and narrowing or propagating a typed outcome remains open. The
+runnable API above takes a runtime descriptor and returns an ordinary object.
 
 ## Examples and deterministic tests
 
@@ -82,27 +267,60 @@ The [`examples/network/`](../examples/network/) directory contains standalone pr
 
 Ordinary CI never requires a public service. The runtime test suite injects a recording network adapter and verifies method, body, timeout, authorization, API-key, cookie, and content-type transport. It also checks 401 responses, invalid response JSON, TLS failures, and timeouts. Public API examples are compiled in CI and can be run separately as opt-in smoke tests.
 
-## Non-throwing requests
+## Migrating existing HTTP clients
 
-Use `http.tryFetch(url, options)` or its global alias `fetchResult(url, options)` when request failure is expected application state and an outer `try`/`catch` would add noise. It always returns an object with:
+[Issue #37](https://github.com/qentrah/Kyna/issues/37) makes `http.request`
+the recommended client operation. The compatibility spellings retain their
+current semantics.
 
-- `ok`: whether the request completed with a 2xx HTTP status;
-- `response`: the normal response object when transport completed, otherwise `null`;
-- `error`: a typed Kyna `Error` for validation, DNS, TLS, connection, or timeout failure, otherwise `null`.
+| Existing spelling | Current behavior and callers | Migration |
+| --- | --- | --- |
+| `fetch`, `http.fetch` | Returns a response on any completed transfer and throws on validation or transport failure. Global callers include the weather and fake API store demos, the network auth and cookie, query, status, POST, checkpoint and error examples, the await lesson, and native diagnostic fixtures. `http.fetch` is also in the bundled and injected catalogs and editor completion. | Check `result.ok`, then use `result.value` as the response. Route `result.error` through the caller's existing failure handling. Keep separate handling for JSON parse errors. |
+| `fetchResult`, `http.tryFetch` | Returns `{ ok, response, error }`, where `ok` means 2xx and an HTTP error status still has a response and a null error. The call outcomes examples, safe-fetch fixture, and recorded native reference cases retain these spellings. The editor completes both spellings and their result members. | Check `result.ok` for a completed transfer, then use `result.value.ok` wherever the old check required 2xx. Read `result.value` in place of `result.response`. |
+| `httpGet`, `http.get` | Returns just the body string for any completed transfer and throws on request failure. Callers include the raw GET demo, native reference cases, and the bundled import CLI and SDK tests. | Call `http.request(url)`, handle failures, then read `result.value.text()`. Keep the old behavior of returning error-status bodies if the caller relies on it. |
 
-HTTP responses such as 401 and 500 remain available in `response`; they do not become transport errors. Use ordinary `fetch` when the caller should catch or propagate failures. See `examples/network/fetch_result.kyna` for both paths.
+The [native reference cases](../tests/rust_native/reference_cases.json) and
+[network verifier](../tests/tooling/verify_network_examples.py) also preserve
+legacy behavior as coverage. The VS Code catalog, result completions, and
+`tryfetch` snippet are migration points for editor tooling. This inventory
+covers tracked repository callers. Downstream use must be checked separately
+before removal. The [safe request lesson](../examples/learning/05_errors_and_network/safe_fetch.kyna)
+and the [JSON decode example](../examples/network/json_decode.kyna) show
+migrated `http.tryFetch` callers.
 
-## Awaiting a network result
+1. Ship the explicit operation and teach it for new code. Migrate callers
+   as they are updated, keeping compatibility fixtures. Existing aliases
+   continue to compile without a diagnostic in this stage.
+2. Once the compiler can emit non-fatal diagnostics in both CLI and SDK,
+   deprecate the global `fetch` first. Follow with `http.fetch`,
+   `fetchResult`, `http.tryFetch`, `httpGet`, and `http.get` as their
+   remaining maintained callers migrate. Warn only when a call resolves to
+   the legacy builtin, with the span on the callee or namespace member.
+   Suggested message is
+   “`fetch` is deprecated. Import `std::http` and call `http.request`.
+   Check the outcome before reading `value`.” Tailor the hint to mention
+   `value.ok` for the safe aliases and `value.text()` for the body-only
+   aliases. A rename-only fix would change control flow and result shape.
+3. Remove each alias only in an announced breaking release after at least
+   one stable release with its warning, once the maintained examples,
+   templates, and tooling use the new operation and tracked downstream
+   consumers have migrated. Keep native and REPL coverage for the new
+   operation and confirm that callers can preserve their status, body, and
+   failure behavior. Retain an actionable diagnostic for the removed
+   builtin spelling on unresolved calls. Calls to project-defined
+   functions or methods with the same name keep ordinary name resolution.
 
-`await expr` is a unary prefix operator that binds the result of a call before the program continues. It reads naturally around network processing such as `fetch(...).json()`, where the response must arrive and be decoded before the value is bound:
+## Offline request verification
 
-```kyna
-try {
-    const users = await fetch("https://api.example.com/v1/users").json();
-    print(len(users), users[0].name);
-} catch (failure) {
-    print(failure.code, failure.message);
-}
+The [request example](../examples/network/http_request.kyna) performs a
+loopback GET and JSON POST, inspects 200, 201, 404, and 503 responses, and
+handles validation, timeout, and an interrupted transfer. The verifier checks
+request headers and the body on the server and runs the same source through
+a `ky build` executable and through `ky repl --no-interactive`.
+
+```sh
+python3 tests/tooling/verify_network_examples.py "$(command -v ky)" examples/network
 ```
 
-`await` currently passes synchronous results through, so `await fetch(...)` code compiles as native code. An event loop is tracked separately in `docs/implementation-status.md`. See `examples/language/await_and_network.kyna` for a deterministic `await` computation and `await fetch(...).json()` pair.
+Ordinary calls already wait for completion. The [call outcomes decision](call-outcomes.md)
+describes the current synchronous `await` behavior and follow-up concurrency work.
