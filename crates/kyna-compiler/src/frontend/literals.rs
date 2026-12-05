@@ -101,7 +101,7 @@ impl LiteralValue {
 }
 
 impl Parser<'_> {
-    fn literal_type_name(&self, ty: Type) -> String {
+    pub(super) fn literal_type_name(&self, ty: Type) -> String {
         match ty {
             Type::List(id) => {
                 format!(

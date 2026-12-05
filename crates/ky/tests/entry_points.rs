@@ -517,6 +517,205 @@ print(label(5));
 }
 
 #[test]
+fn check_collection_callback_types() {
+    let declarations = r#"
+fn wrongElement(value: str): bool { return true; }
+fn wrongIndex(value: int, position: str): int { return value; }
+fn wrongPredicate(value: int): int { return value; }
+fn noValue(value: int): void {}
+fn keep(value: int): bool { return true; }
+fn stringify(value: int): str { return toString(value); }
+fn wrongAccumulator(total: int, value: int): str { return ""; }
+fn fold(total: str, value: int): str { return total + toString(value); }
+fn wrongFoldElement(total: int, value: str): int { return total; }
+fn wrongFoldIndex(total: int, value: int, index: str): int { return total; }
+fn wrongComparator(left: int, right: str): bool { return true; }
+fn wrongRow(row: array<str>): bool { return true; }
+var xs: array<int> = [1, 2];
+var rows: array<array<int>> = [[1], [2]];
+"#;
+    for (statement, token, message) in [
+        (
+            "filter(xs, wrongElement);",
+            "wrongElement",
+            "argument 1 receives int",
+        ),
+        (
+            "xs.map(wrongIndex);",
+            "wrongIndex",
+            "argument 2 receives int",
+        ),
+        (
+            "xs.filter(wrongPredicate);",
+            "wrongPredicate",
+            "must return bool",
+        ),
+        ("map(xs, noValue);", "noValue", "must return a value"),
+        ("map(xs, 42);", "42", "must be callable"),
+        (
+            "xs.reduce(keep, 0);",
+            "keep",
+            "must accept 2 or 3 arguments",
+        ),
+        ("reduce(xs, fold, 0);", "fold", "argument 1 receives int"),
+        (
+            "reduce(xs, wrongFoldElement, 0);",
+            "wrongFoldElement",
+            "argument 2 receives int",
+        ),
+        (
+            "xs.reduce(wrongFoldIndex, 0);",
+            "wrongFoldIndex",
+            "argument 3 receives int",
+        ),
+        (
+            "reduce(xs, wrongAccumulator, 0);",
+            "wrongAccumulator",
+            "must return int",
+        ),
+        ("sort(xs, keep);", "keep", "must accept 2 arguments"),
+        (
+            "collections.sort(xs, wrongComparator);",
+            "wrongComparator",
+            "argument 2 receives int",
+        ),
+        ("filter(rows, wrongRow);", "wrongRow", "receives array<int>"),
+    ] {
+        let source = format!("{declarations}{statement}");
+        let start = declarations.len() + statement.rfind(token).unwrap();
+        let output = check_stdin_json(&source);
+        assert_eq!(output.status.code(), Some(1), "{statement}: {output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostic = &payload["diagnostics"][0];
+        assert_eq!(diagnostic["code"], "KSEM1205", "{statement}");
+        assert!(
+            diagnostic["message"].as_str().unwrap().contains(message),
+            "{diagnostic}"
+        );
+        assert_eq!(
+            diagnostic["range"]["bytes"],
+            serde_json::json!({"start": start, "end": start + token.len()}),
+        );
+    }
+    for (ty, result) in [
+        ("str", "filter(xs, keep)[0]"),
+        ("str", "xs.filter(keep)[0]"),
+        ("int", "map(xs, stringify)[0]"),
+        ("int", "xs.map(stringify)[0]"),
+        ("int", "reduce(xs, fold, \"\")"),
+        ("int", "xs.reduce(fold, \"\")"),
+        ("str", "sort(xs)[0]"),
+        ("str", "bubbleSort(xs)[0]"),
+    ] {
+        let output = check_stdin_json(&format!("{declarations}var bad: {ty} = {result};"));
+        assert_eq!(output.status.code(), Some(1), "{result}: {output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(payload["diagnostics"][0]["code"], "KSEM1505", "{result}");
+    }
+}
+
+#[test]
+fn collection_callbacks_preserve_types_in_native_and_repl() {
+    let source = r#"
+intf Item { n: int; }
+fn label(value: int, index: int): str { return toString(value) + toString(index); }
+fn keepItem(value: Item, index: int): bool { return value.n > index; }
+fn itemValue(value: Item): int { return value.n; }
+fn keepRow(row: array<int>): bool { return row[0] > 1; }
+fn rowValue(row: array<int>): int { return row[0]; }
+fn beforeRow(a: array<int>, b: array<int>): int {
+    if (a[0] < b[0]) { return 1; }
+    return 0;
+}
+fn beforeItem(a: Item, b: Item): bool { return a.n < b.n; }
+fn sumRow(total: int, row: array<int>, index: int): int { return total + row[0] + index; }
+fn sumItem(total: Item, item: Item): Item { return { n: total.n + item.n }; }
+fn dynamicPredicate(value: int): any { return 7; }
+fn dynamicFold(total: int, value: int): any { return ""; }
+fn makeSuffix(suffix: str): fn(str, int): str {
+    fn append(total: str, value: int): str { return total + toString(value) + suffix; }
+    return append;
+}
+const xs = [3, 1, 2];
+const items: array<Item> = [{n: 2}, {n: 1}];
+const rows: array<array<int>> = [[3], [1], [2]];
+const empty: array<int> = [];
+const seed: Item = {n: 10};
+const labels: array<str> = map(xs, label);
+const methodLabels: array<str> = xs.map(label);
+const filtered: array<Item> = filter(items, keepItem);
+const methodFiltered: array<Item> = items.filter(keepItem);
+const selectedRows: array<array<int>> = rows.filter(keepRow);
+const mappedRows: array<int> = map(rows, rowValue);
+const mappedItems: array<int> = items.map(itemValue);
+const ordered: array<int> = sort(xs);
+const orderedRows: array<array<int>> = sort(rows, beforeRow);
+const orderedItems: array<Item> = collections.sort(items, beforeItem);
+const reduced: str = reduce(xs, makeSuffix("!"), "");
+const methodReduced: str = xs.reduce(makeSuffix("?"), "");
+const total: int = rows.reduce(sumRow, 10);
+const totalItem: Item = reduce(items, sumItem, seed);
+const emptyLabels: array<str> = empty.map(label);
+const emptyItems: array<Item> = [];
+const emptyFiltered: array<Item> = filter(emptyItems, keepItem);
+const emptyOrdered: array<Item> = bubbleSort(emptyItems, beforeItem);
+const emptyReduced: str = reduce(empty, makeSuffix("!"), "seed");
+const emptyItem: Item = emptyItems.reduce(sumItem, seed);
+print(labels, methodLabels);
+print(filtered[0].n, methodFiltered[0].n, selectedRows[1][0], mappedRows, mappedItems);
+print(ordered, orderedRows[0][0], orderedItems[0].n, xs[0], rows[0][0], items[0].n);
+print(reduced, methodReduced, total, totalItem.n);
+print(emptyLabels, emptyFiltered, emptyOrdered, emptyReduced, emptyItem.n);
+try { filter(xs, dynamicPredicate); } catch (failure) { print(failure.code); }
+try { reduce([1], dynamicFold, 0); } catch (failure) { print(failure.code); }
+"#;
+    let checked = check_stdin_json(source);
+    assert!(checked.status.success(), "{checked:?}");
+
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("collection-callbacks.ky");
+    fs::write(&file, source).unwrap();
+    let cli = env!("CARGO_BIN_EXE_ky");
+    let native = Command::new(cli).arg(&file).output().unwrap();
+    assert!(
+        native.status.success() && native.stderr.is_empty(),
+        "{native:?}"
+    );
+    let stdout = String::from_utf8(native.stdout).unwrap();
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        [
+            "[30, 11, 22] [30, 11, 22]",
+            "2 2 2 [3, 1, 2] [2, 1]",
+            "[1, 2, 3] 1 1 3 3 2",
+            "3!1!2! 3?1?2? 19 13",
+            "[] [] [] seed 10",
+            "KRT2200",
+            "KRT2200",
+        ]
+    );
+    let mut repl = Command::new(cli)
+        .args(["repl", "--no-interactive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let submission = source.replace('\n', " ");
+    writeln!(repl.stdin.take().unwrap(), "{submission}\n:quit").unwrap();
+    let output = repl.wait_with_output().unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let transcript = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        transcript.split_once('\n').unwrap().1,
+        format!(">> {stdout}>> ")
+    );
+}
+
+#[test]
 fn sorting_is_stable_and_nonmutating_in_native_and_repl() {
     let source = concat!(
         include_str!("../../../examples/standard_library/sorting.kyna"),

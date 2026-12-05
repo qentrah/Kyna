@@ -28,6 +28,22 @@ Kyna includes the following standard-library functions.
 
 Collection callbacks and comparators share the active runtime heap and preserve mutable captures. The host services crate implements HTTP with ureq and rustls, PostgreSQL with the postgres driver, and TOML, XML and JSON with Rust libraries. Format parsing and serialization return ordinary Kyna values. See the [networking guide](networking.md), [database guide](database.md) and [examples](../examples/language/) for usage.
 
+### Mapping, filtering, and reducing arrays
+
+- `map(values, transform)` and `values.map(transform)` call
+  `transform(value[, index])` and return an array of the callback's result type.
+- `filter(values, keep)` and `values.filter(keep)` call `keep(value[, index])`.
+  The predicate returns a `bool`. The result contains the retained elements
+  in input order and preserves the input element type.
+- `reduce(values, combine, initial)` and `values.reduce(combine, initial)` call
+  `combine(accumulator, value[, index])`. The callback receives the accumulated
+  value before the current element and returns the next accumulator. Both the
+  callback result and the reduction result have the initial accumulator's type.
+
+The optional index is a zero-based `int`. Known callback signatures are checked
+against the supplied arguments. For an empty array, no callback runs. Mapping
+and filtering return a new empty array, and reducing returns the initial value.
+
 ### Sorting
 
 `sort(values)` sorts numbers in ascending numeric order and strings in
@@ -45,8 +61,10 @@ can order objects by a typed field or handle mixed element types. It may be
 called in either direction and multiple times. Keep ordering keys fixed while
 sorting.
 
-Both forms are stable. Values that tie keep their input order. The result is
-a new outer array, and sorting leaves the input array's order unchanged.
+Both forms preserve the input element type and are stable. Values that tie
+keep their input order. The result is a new outer array, and sorting leaves
+the input array's order unchanged. An empty array returns a new empty array
+without invoking a comparator.
 Nested arrays and objects are shared with the input. `bubbleSort` is a
 compatibility alias for both forms of `sort`, with no algorithm guarantee.
 

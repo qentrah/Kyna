@@ -11,7 +11,7 @@ pub(super) struct Value {
     pub field_type: Option<Type>,
     pub method: bool,
     pub literal: Option<Literal>,
-    tokens: Range<usize>,
+    pub(super) tokens: Range<usize>,
 }
 
 impl Value {
@@ -554,24 +554,12 @@ impl<'s> Parser<'s> {
             .ok_or_else(|| member.error("unknown array method"))?;
         let receiver_ty = receiver.ty;
         let mut values = vec![receiver];
-        let mut result_ty = None;
-        for (index, arg) in args.into_iter().enumerate() {
-            if index == 0 && member.text == "map" {
-                if let Type::Func(id) = arg.ty {
-                    if let Some((_, result)) = self.contracts.signatures.get(id) {
-                        result_ty = Some(self.contracts.list(*result));
-                    }
-                }
-            }
-            values.push(arg);
-        }
-        if matches!(
+        values.extend(args);
+        let preserves_receiver = matches!(
             member.text,
-            "push" | "setAt" | "reverse" | "clear" | "filter" | "slice"
-        ) || member.text == "concat" && values.iter().all(|value| value.ty == receiver_ty)
-        {
-            result_ty = Some(receiver_ty);
-        }
+            "push" | "setAt" | "reverse" | "clear" | "slice"
+        ) || member.text == "concat"
+            && values.iter().all(|value| value.ty == receiver_ty);
         let mut call = self.call_builtin(
             Token {
                 text: canonical,
@@ -579,8 +567,8 @@ impl<'s> Parser<'s> {
             },
             values,
         )?;
-        if let Some(ty) = result_ty {
-            call.ty = ty;
+        if preserves_receiver {
+            call.ty = receiver_ty;
         }
         Ok(call)
     }
