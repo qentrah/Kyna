@@ -284,6 +284,51 @@ fn check_stdin_json(source: &str) -> std::process::Output {
 }
 
 #[test]
+fn check_stdin_reports_duplicate_match_literal_values() {
+    for (first, duplicate) in [
+        ("1", "1"),
+        ("-1", "-1"),
+        ("-01", "- 1"),
+        ("-1.25", "-1.250"),
+        ("-2.0", "-2"),
+        ("0", "-0.0"),
+        ("-9223372036854775808", "-9223372036854775808.0"),
+    ] {
+        let source = format!(
+            "print(match ({first}) {{\n    {first} => 1;\n    {duplicate} => 2;\n    _ => 3;\n}});"
+        );
+        let output = check_stdin_json(&source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{payload}");
+        let error = &diagnostics[0];
+        assert_eq!(error["code"], "KSEM1403");
+        assert_eq!(error["message"], "duplicate literal match pattern");
+        let start = source.rfind(duplicate).unwrap();
+        assert_eq!(
+            error["range"],
+            serde_json::json!({
+                "bytes": {"start": start, "end": start + duplicate.len()},
+                "start": {"line": 3, "column": 5},
+                "end": {"line": 3, "column": 5 + duplicate.len()},
+            })
+        );
+    }
+}
+
+#[test]
+fn check_stdin_accepts_distinct_negative_match_patterns() {
+    let output = check_stdin_json(
+        "print(match (-2) { -1 => 1; -2 => 2; _ => 3; });\n\
+         print(match (-1.26) { -1.25 => 1; -1.26 => 2; _ => 3; });\n\
+         print(match (-9007199254740993) { -9007199254740992.0 => 1; -9007199254740993 => 2; _ => 3; });\n\
+         print(match (-1) { -1 => 1; 0 - 1 => 2; _ => 3; });",
+    );
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 fn check_stdin_rejects_method_only_field_modifiers() {
     for (source, modifier) in [
         ("class User { override name: str; }", "override"),

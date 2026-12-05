@@ -120,9 +120,15 @@ impl<'s> Parser<'s> {
                 {
                     return Err(at.coded("KSEM1404", "match pattern does not fit the subject type"));
                 }
-                if self.cursor == mark + 1 && CaseKey::literal(&pattern.expr).is_some() {
-                    if !patterns.insert(at.text) {
-                        return Err(at.coded("KSEM1403", "duplicate literal match pattern"));
+                if let Some(key) = CaseKey::literal(&pattern.expr).filter(|_| {
+                    self.cursor - mark == 1 || self.cursor - mark == 2 && at.text == "-"
+                }) {
+                    if !patterns.insert(key) {
+                        let last = self.previous();
+                        let mut diagnostic =
+                            at.coded("KSEM1403", "duplicate literal match pattern");
+                        diagnostic.end = last.start + last.text.len();
+                        return Err(diagnostic);
                     }
                     if let Expr::Bool(value) = &pattern.expr {
                         booleans[usize::from(*value)] = true;
