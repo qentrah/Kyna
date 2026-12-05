@@ -31,6 +31,8 @@ export { sub, someValue };
 
 Imports must precede other top-level declarations. Only named top-level declarations can be exported. Namespace reads are live, namespace writes are forbidden, and private declarations are not visible. Resolution canonicalizes the importer-relative candidate before checking repeated `--module-path` roots. Cycles report the full filename chain. Dependencies initialize once in postorder.
 
+A declared dependency key such as `shared` selects the library's `project.entry` module. Use `import { answer } from "shared";` to bind an export from that entry, or use an explicit path such as `"./shared.ky"` to load a local file. See [Importing a project dependency](./package-imports.md) to install and run the same library from a local directory and a pinned Git revision.
+
 A directory passed to `ky check` or `ky run` is a **package**: every `*.kyna` file in that folder (except `*_test.kyna`) shares one namespace without sibling imports. Packages nested under an `internal/` directory may only be imported from the parent tree of that `internal` folder (diagnostic `KSEM1042`).
 
 Source files may use the `.kyna`/`.ky` extension for program modules and `.kyna.d`/`.d.ky`/`.ky.d` for ambient type-definition files. Type-definition files contribute compile-time interfaces only and are never executed.

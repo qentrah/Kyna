@@ -230,9 +230,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     };
     let mut modules = kyna_sdk::modules::ModuleOptions {
         paths: options.module_paths,
-        packages: dependencies::packages(&name)?,
         ..Default::default()
     };
+    let packages = dependencies::packages(&name)?;
     if let Some(overlay) = options.overlay {
         match project::overlays(&overlay) {
             Ok(map) => modules.overlays = map,
@@ -276,7 +276,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     }
     let mut metrics = Metrics::new(options.metrics.as_deref());
-    let checked = kyna_sdk::modules::ModuleProgram::check(&name, &code, &modules);
+    let checked = kyna_sdk::modules::ModuleProgram::check_with_package_roots(
+        &name, &code, &modules, &packages,
+    );
     metrics.record("check");
     metrics.save(false)?;
     let program = checked.map_err(|e| {

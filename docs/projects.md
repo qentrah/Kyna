@@ -49,4 +49,4 @@ ky generate route user-detail --path /teams/:team/users/:user
 
 Named segments are available in `request.params`; query-string values are available separately in `request.query`. Generated route modules carry a `# ky:route` identity header so editor tooling can identify the method, path, and exported handler without guessing from the filename.
 
-`ky add` supports Git URLs pinned by `--rev` and local paths. `ky install` resolves exact Git commits into `kyna.lock`; `--locked` fails if the current manifest would produce different lock data. Git checkouts use the platform cache. Kyna never executes dependency-provided installation scripts.
+`ky add` supports Git URLs pinned by `--rev` and local paths. `ky install` resolves exact Git commits into `kyna.lock`; `--locked` fails if the current manifest would produce different lock data. Git checkouts are stored under the project's `.kyna/git` directory. Kyna never executes dependency-provided installation scripts. See [Importing a project dependency](./package-imports.md) for a runnable example of both source kinds.

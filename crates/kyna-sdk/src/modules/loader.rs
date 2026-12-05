@@ -26,6 +26,7 @@ enum Name {
 }
 pub(super) struct Loader<'a> {
     options: &'a ModuleOptions,
+    package_roots: &'a HashMap<String, Option<PathBuf>>,
     stack: Vec<PathBuf>,
     directories: HashMap<PathBuf, Package>,
     siblings: HashMap<PathBuf, HashMap<PathBuf, Exports>>,
@@ -38,9 +39,13 @@ pub(super) struct Loader<'a> {
 }
 
 impl<'a> Loader<'a> {
-    pub(super) fn new(options: &'a ModuleOptions) -> Self {
+    pub(super) fn new(
+        options: &'a ModuleOptions,
+        package_roots: &'a HashMap<String, Option<PathBuf>>,
+    ) -> Self {
         Self {
             options,
+            package_roots,
             stack: Vec::new(),
             directories: HashMap::new(),
             siblings: HashMap::new(),
@@ -107,14 +112,37 @@ impl<'a> Loader<'a> {
         result
     }
 
-    fn resolve(&self, file: &Path, request: &str) -> Option<PathBuf> {
+    fn resolve(&self, file: &Path, request: &str) -> Result<PathBuf, (&'static str, String)> {
+        let unresolved = || ("K4001", format!("cannot resolve module '{request}'"));
         let (name, member) = request.split_once('/').unwrap_or((request, ""));
-        if let Some(package) = self.options.packages.get(name) {
-            let root = package.canonicalize().ok()?;
+        let package = self
+            .options
+            .packages
+            .get(name)
+            .map(Some)
+            .or_else(|| self.package_roots.get(name).map(Option::as_ref));
+        if let Some(package) = package {
+            let root = package
+                .and_then(|path| path.canonicalize().ok())
+                .filter(|path| path.is_dir())
+                .ok_or_else(|| {
+                    (
+                        "K4005",
+                        format!("package '{name}' is not installed; run 'ky install'"),
+                    )
+                })?;
             let path = if member.is_empty() {
-                let text = fs::read_to_string(root.join("kyna.toml")).ok()?;
-                let table = text.parse::<toml::Table>().ok()?;
-                root.join(table.get("project")?.get("entry")?.as_str()?)
+                let manifest = fs::read_to_string(root.join("kyna.toml"))
+                    .ok()
+                    .and_then(|text| text.parse::<toml::Table>().ok());
+                let entry = manifest
+                    .as_ref()
+                    .and_then(|table| table.get("project"))
+                    .and_then(|project| project.get("entry"))
+                    .and_then(|entry| entry.as_str())
+                    .filter(|entry| !entry.is_empty())
+                    .ok_or_else(unresolved)?;
+                root.join(entry)
             } else {
                 root.join(member)
             };
@@ -125,10 +153,10 @@ impl<'a> Loader<'a> {
                 if candidate.starts_with(&root)
                     && (candidate.is_file() || self.options.overlays.contains_key(&candidate))
                 {
-                    return Some(candidate);
+                    return Ok(candidate);
                 }
             }
-            return None;
+            return Err(unresolved());
         }
         let dir = if file.is_dir() {
             file
@@ -146,11 +174,28 @@ impl<'a> Loader<'a> {
             for path in candidates {
                 let path = canonical(&path);
                 if path.exists() || self.options.overlays.contains_key(&path) {
-                    return Some(path);
+                    return Ok(path);
                 }
             }
         }
-        None
+        if request == name
+            && !request.is_empty()
+            && !request.starts_with('-')
+            && request != "."
+            && request != ".."
+            && request
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+            && ![".kyna", ".ky", ".kyna.d", ".ky.d"]
+                .iter()
+                .any(|suffix| request.ends_with(suffix))
+        {
+            return Err((
+                "K4001",
+                format!("package '{name}' is not declared in [dependencies]"),
+            ));
+        }
+        Err(unresolved())
     }
     fn dependency(
         &mut self,
@@ -161,7 +206,7 @@ impl<'a> Loader<'a> {
         let error = |code, message| issue(file, token, code, message);
         let path = self
             .resolve(file, import.path)
-            .ok_or_else(|| error("K4001", format!("cannot resolve module '{}'", import.path)))?;
+            .map_err(|(code, message)| error(code, message))?;
         if let Some(exports) = self
             .siblings
             .get(file)

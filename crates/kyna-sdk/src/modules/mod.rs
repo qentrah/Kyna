@@ -79,6 +79,18 @@ pub struct ModuleProgram {
 impl ModuleProgram {
     /// Check the supplied entry text, resolving its imports relative to the named file.
     pub fn check(file: &Path, text: &str, options: &ModuleOptions) -> Result<Self, ModuleError> {
+        Self::check_with_package_roots(file, text, options, &HashMap::new())
+    }
+
+    /// Check an entry with its project's declared dependency roots.
+    /// A root of `None` means the dependency is declared but has no resolved installation.
+    /// Explicit package roots in `options` take precedence.
+    pub fn check_with_package_roots(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+        package_roots: &HashMap<String, Option<PathBuf>>,
+    ) -> Result<Self, ModuleError> {
         let has_modules = (text.contains("import") || text.contains("export"))
             && crate::tokenize(text)
                 .iter()
@@ -106,7 +118,7 @@ impl ModuleProgram {
                 entry_declarations: None,
             });
         }
-        let mut loader = Loader::new(options);
+        let mut loader = Loader::new(options, package_roots);
         if file.is_dir() {
             loader.directory(&canonical(file))?;
         } else {
