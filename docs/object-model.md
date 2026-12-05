@@ -25,6 +25,36 @@ Fields support `public`, `protected`, or `private` visibility and can use
 rejects `override` and `abstract` on fields. The parser also accepts `final` on
 fields, where it has no effect.
 
+## Field types and initialization
+
+```kyna
+class Counter {
+    public count = 0;
+    public start: int;
+    public value: any = 0;
+    public label: str? = null;
+
+    public init(start: int) {
+        print(self.start); # null
+        self.start = start;
+        self.count = start + 1;
+    }
+}
+
+counter = new Counter(4);
+counter.value = "ready";
+print(counter.start, counter.count, counter.value, counter.label); # 4 5 ready null
+```
+
+`count` takes its type from `0`, so a later write of
+`counter.count = "five";` is rejected with `expected int, found str`.
+`start` takes its type from the annotation, and the assignment in
+`init` must supply an `int`. Reading `start` before that assignment
+returns `null`. An explicit `any` annotation lets `value` accept both
+integers and strings. A field initialized with `null` needs an annotation
+such as `str?` or `any`. Each field uses the same type rule whether it
+is public, protected, or private.
+
 ## Member visibility
 
 Visibility applies to fields, methods, and declared constructors. An unmarked

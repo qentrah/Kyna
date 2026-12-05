@@ -1550,3 +1550,162 @@ fn first_assignment_preserves_scope_and_existing_assignment_errors() {
         assert!(error.contains(message), "{source}: {error}");
     }
 }
+
+#[test]
+fn inferred_class_fields_run_in_native_and_repl() {
+    let source = r#"
+intf Counted { count: int; }
+class Base {
+    public count = 1 + 1;
+    public static total = 0;
+    hidden = 3;
+    public fn readHidden(): int { return self.hidden; }
+}
+class Counter extends Base implements Counted {
+    public start: int;
+    public pending: int;
+    public label: str? = null;
+    public value: any = 0;
+    public init(start: int) { print(self.start); self.start = start; self.count = start + 1; }
+}
+counter = new Counter(4);
+other = new Counter(9);
+view: Counted = counter;
+print(view.count, counter.start, counter.pending, counter.label, counter.readHidden());
+counter.count = counter.count + 1;
+counter.value = "ready";
+counter.pending = 8;
+Counter.total = counter.count;
+print(counter.count, other.count, counter.value, counter.pending, Counter.total);
+"#;
+    let invalid = [
+        ("counter.count = \"bad\";", "expected int, found str"),
+        ("counter.start = \"bad\";", "expected int, found str"),
+        ("Counter.total = \"bad\";", "expected int, found str"),
+    ];
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("class-fields.ky");
+    fs::write(&file, source).unwrap();
+    let cli = env!("CARGO_BIN_EXE_ky");
+    let native = Command::new(cli).arg(&file).output().unwrap();
+    assert!(native.status.success(), "{native:?}");
+    let expected = ["null", "null", "5 4 null null 3", "6 10 ready 8 6"];
+    assert_eq!(
+        String::from_utf8(native.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        expected
+    );
+    for (write, message) in invalid {
+        let output = check_stdin_json(&format!("{source}{write}"));
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let error = &payload["diagnostics"][0];
+        assert_eq!(error["code"], "KSEM1505");
+        assert_eq!(error["message"], message);
+        let start = source.len() + write.find('"').unwrap();
+        assert_eq!(
+            error["range"]["bytes"],
+            serde_json::json!({"start": start, "end": start + 5})
+        );
+    }
+
+    let mut repl = Command::new(cli)
+        .args(["repl", "--no-interactive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = repl.stdin.take().unwrap();
+    write!(input, "{source}").unwrap();
+    for (write, _) in invalid {
+        writeln!(input, "{write}").unwrap();
+    }
+    writeln!(
+        input,
+        "print(counter.count, counter.start, Counter.total)\n:quit"
+    )
+    .unwrap();
+    drop(input);
+    let output = repl.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), invalid.len(), "{stderr}");
+    assert_eq!(
+        stderr.matches("expected int, found str").count(),
+        invalid.len()
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (_, transcript) = stdout.split_once('\n').unwrap();
+    let transcript = transcript.replace(">> ", "").replace(".. ", "");
+    assert_eq!(
+        transcript
+            .lines()
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>(),
+        expected.into_iter().chain(["6 4 6"]).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn inferred_class_fields_require_a_usable_type_and_keep_member_checks() {
+    for (source, code, message) in [
+        (
+            "class C { value = null; }",
+            "KSEM1508",
+            "field initializer of type null requires a type annotation",
+        ),
+        (
+            "fn dynamic(): any { return 0; } class C { value = dynamic(); }",
+            "KSEM1508",
+            "field initializer of type any requires a type annotation",
+        ),
+        (
+            "fn noop(): void {} class C { value = noop(); }",
+            "KSEM1508",
+            "field initializer of type void requires a type annotation",
+        ),
+        ("class C { value; }", "K0000", "expected ':'"),
+        (
+            "intf Required { value: str; } class C implements Required { public value = 0; }",
+            "KSEM1506",
+            "class does not implement interface contract",
+        ),
+        (
+            "class Base { value = 0; } class C extends Base { value = 1; }",
+            "K0000",
+            "duplicate class member",
+        ),
+        (
+            "class C { value = 0; } c = new C(); print(c.value);",
+            "K0000",
+            "inaccessible field",
+        ),
+        (
+            "class C { value: int; public init() { self.value = \"bad\"; } }",
+            "KSEM1505",
+            "expected int, found str",
+        ),
+        (
+            "class C { public count = 0; public label = \"bad\"; } c = new C(); c.count = c.label;",
+            "KSEM1505",
+            "expected int, found str",
+        ),
+    ] {
+        let output = check_stdin_json(source);
+        assert_eq!(output.status.code(), Some(1), "{source}\n{output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let error = &payload["diagnostics"][0];
+        assert_eq!(error["code"], code, "{source}");
+        assert_eq!(error["message"], message, "{source}");
+        if source.contains("= null") {
+            let start = source.find("null").unwrap();
+            assert_eq!(
+                error["range"]["bytes"],
+                serde_json::json!({"start": start, "end": start + 4})
+            );
+        }
+    }
+}

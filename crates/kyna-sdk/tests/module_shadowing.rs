@@ -158,3 +158,44 @@ fn first_assignment_origin_maps_across_package_files() {
         (2, 1, 8, 13)
     );
 }
+
+#[test]
+fn inferred_class_field_names_are_local_to_the_member() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("values.ky"),
+        "export var count = 7; export var total = 9;",
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("counter.ky"),
+        r#"
+        import { count } from "./values.ky";
+        import * as total from "./values.ky";
+        export class Counter {
+            public count = count;
+            public static total = total.total;
+            public fn initial(): int { return count; }
+        }
+        "#,
+    )
+    .unwrap();
+    let entry = root.path().join("main.ky");
+    let source = r#"
+        import { Counter } from "./counter.ky";
+        counter = new Counter();
+        print(counter.count, Counter.total, counter.initial());
+    "#;
+    fs::write(&entry, source).unwrap();
+    for _ in 0..2 {
+        let program = ModuleProgram::check(&entry, source, &ModuleOptions::default()).unwrap();
+        program
+            .with_executable(|path| {
+                let output = Command::new(path).output().unwrap();
+                assert!(output.status.success(), "{output:?}");
+                assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "7 9 7");
+                Ok(())
+            })
+            .unwrap();
+    }
+}

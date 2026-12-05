@@ -138,4 +138,19 @@ checked against a named interface, see the
 
 Class inheritance is single-parent. Constructors are named `init`, construction uses `new`, and instance access requires explicit `self`. `super.member` resolves a parent member. Unmodified members are private. `protected` is visible to subclasses and `public` is visible everywhere. Static and instance access are distinct. Overrides require `override`, cannot narrow visibility, and must preserve parameter and return contracts. Final classes/methods cannot be extended/overridden. Abstract signatures end in `;`; concrete classes must resolve all abstract methods.
 
+An instance or static field declared as `name = expression;` takes its type
+from the initializer's checked type, as with first-assignment bindings.
+Initializers of type `null`, `any`, or `void` require an explicit annotation,
+and the initializer must fit that annotation. The field type is fixed at
+declaration and checked on constructor assignments and later writes. It
+also participates in inherited member and interface checking.
+Visibility is independent of the type.
+
+An annotated field can omit its initializer. It holds `null` until a
+successful assignment, even if its declared write type is non-nullable.
+The constructor can read that value before assigning the field, and an
+accessible field can still read as `null` after construction if it was
+never assigned. Annotated class field reads are dynamic. A use that
+requires conversion of `null` to a non-nullable type can fail at runtime.
+
 `intf` declares a structural shape. Classes opt in with `implements A, B`; closed object values are checked structurally when used as interface values. Imports create immutable namespaces and expose only declarations explicitly marked `export`. Nested functions are lexical closures: captured bindings remain alive after their declaring call returns, mutable captures are shared by cell, and separate closure factories produce independent state. Traits, generics, richer patterns, and streaming/async networking remain future work.

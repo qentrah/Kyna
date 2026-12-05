@@ -106,7 +106,16 @@ impl<'a> LocalNames<'a> {
             if !mapped(token.text) {
                 continue;
             }
-            if in_class && (text(i + 1) == Some(":") || i > 0 && tokens[i - 1].kind == "fn") {
+            let inferred_field = text(i + 1) == Some("=")
+                && matches!(
+                    prev,
+                    Some("{" | "}" | ";" | "static" | "public" | "protected" | "private" | "final")
+                );
+            if in_class
+                && (inferred_field
+                    || text(i + 1) == Some(":")
+                    || i > 0 && tokens[i - 1].kind == "fn")
+            {
                 result.bind(token.text, i..i + 1);
                 continue;
             }

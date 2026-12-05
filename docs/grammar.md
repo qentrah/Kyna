@@ -19,7 +19,7 @@ function      ::= "fn" IDENT "(" parameters? ")" (":" type)? block ;
 parameters    ::= IDENT ":" type ("," IDENT ":" type)* ;
 class         ::= "class" IDENT ("extends" IDENT)? ("implements" type-arg ("," type-arg)*)? "{" class-member* "}" ;
 class-member  ::= modifiers* ("init" | "fn" IDENT) "(" parameters? ")" (":" type)? (block | ";")
-                | modifiers* IDENT ":" type ("=" expression)? ";" ;
+                | modifiers* IDENT (":" type ("=" expression)? | "=" expression) ";" ;
 interface     ::= "intf" IDENT ("<" type-param ("," type-param)* ">")?
                   ("extends" type-arg ("," type-arg)*)? "{" interface-member* "}" ;
 interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"

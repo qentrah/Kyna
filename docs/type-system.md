@@ -32,8 +32,9 @@ declarations.
 `.slice(start, end)` returns a new array with a shallow copy of the selected
 elements. See the [arrays and rows guide](arrays.md) for nested rows and typed
 indexing. Kyna can infer field shapes from literals such as
-`const item = { name: "Notebook" };`. See the [object model guide](object-model.md)
-and the [field declaration discussion (#24)](https://github.com/qentrah/Kyna/issues/24).
+`const item = { name: "Notebook" };`. Class fields can also take their type from
+an initializer such as `count = 0;`. See the
+[field types and initialization guide](object-model.md#field-types-and-initialization).
 
 ## Library values
 
