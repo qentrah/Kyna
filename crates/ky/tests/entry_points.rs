@@ -966,6 +966,152 @@ print(c.value(), C.label());
 }
 
 #[test]
+fn class_member_visibility_allows_access_in_scope() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("visibility.kyna");
+    fs::write(
+        &source,
+        r#"
+class Counter {
+    public p: int;
+    pub: int = 2;
+    private increment: int = 3;
+    protected bonus: int = 4;
+
+    protected init(value: int): void { self.p = value; }
+    fn subtotal(): int { return self.p + self.pub + self.increment; }
+    protected fn extra(): int { return self.bonus; }
+    public fn total(): int { return self.subtotal() + self.extra(); }
+}
+class Child extends Counter {
+    public init(value: int): void {
+        const counter = new Counter(value);
+        self.p = counter.p;
+    }
+    public override fn total(): int { return super.total() + self.bonus + self.extra(); }
+}
+class Factory {
+    init(): void {}
+    public static fn make(): Factory { return new Factory(); }
+    public fn p(): str { return self.pub(); }
+    private fn pub(): str { return "factory"; }
+}
+const child = new Child(1);
+const factory = Factory.make();
+print(child.p, child.total(), factory.p());
+"#,
+    )
+    .unwrap();
+    for command in ["check", "run"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ky"))
+            .arg(command)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if command == "run" {
+            assert_eq!(output.stdout, b"1 18 factory\n");
+        }
+    }
+}
+
+#[test]
+fn check_stdin_rejects_class_member_access_out_of_scope() {
+    let base = r#"
+class Base {
+    p: int = 1;
+    private pub: int = 2;
+    protected score: int = 3;
+    protected init(): void {}
+    fn hidden(): int { return self.p; }
+    protected fn extra(): int { return self.score; }
+    public fn value(): int { return self.pub + self.hidden() + self.extra(); }
+}
+"#;
+    for (usage, message) in [
+        (
+            "fn read(b: Base): int { return b.p; }",
+            "inaccessible field",
+        ),
+        (
+            "fn read(b: Base): int { return b.score; }",
+            "inaccessible field",
+        ),
+        (
+            "fn read(b: Base): int { return b.extra(); }",
+            "inaccessible method",
+        ),
+        ("const b = new Base();", "inaccessible constructor"),
+        (
+            "class Child extends Base { public fn read(): int { return self.pub; } }",
+            "inaccessible field",
+        ),
+        (
+            "class Child extends Base { public fn read(): int { return self.hidden(); } }",
+            "inaccessible method",
+        ),
+        (
+            "class Child extends Base { protected override fn value(): int { return 0; } }",
+            "override conflicts with inherited method modifiers",
+        ),
+        (
+            "class Factory { init(): void {} } const f = new Factory();",
+            "inaccessible constructor",
+        ),
+        (
+            "class Factory { private init(): void {} }
+             class Child extends Factory {
+                 public static fn make(): Factory { return new Factory(); }
+             }",
+            "inaccessible constructor",
+        ),
+    ] {
+        let output = check_stdin_json(&format!("{base}{usage}"));
+        assert_eq!(output.status.code(), Some(1), "{usage}: {output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = report["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{usage}: {report}");
+        assert_eq!(diagnostics[0]["message"], message, "{usage}: {report}");
+    }
+}
+
+#[test]
+fn check_stdin_rejects_proposed_public_member_markers() {
+    let base = "class Base { public fn label(): str { return \"Base\"; } }";
+    for marker in ["p", "pub"] {
+        for (declaration, next_token) in [
+            ("name: str;", "name"),
+            ("init(): void {}", "init"),
+            ("override fn label(): str { return \"Child\"; }", "override"),
+        ] {
+            let prefix = format!("{base} class Child extends Base {{ {marker} ");
+            let source = format!("{prefix}{declaration} }}");
+            let output = check_stdin_json(&source);
+            assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+            let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+            let diagnostics = report["diagnostics"].as_array().unwrap();
+            assert_eq!(diagnostics.len(), 1, "{source}: {report}");
+            assert_eq!(
+                diagnostics[0]["message"], "expected ':'",
+                "{source}: {report}"
+            );
+            assert_eq!(
+                diagnostics[0]["range"]["bytes"],
+                serde_json::json!({
+                    "start": prefix.len(),
+                    "end": prefix.len() + next_token.len(),
+                }),
+                "{source}: {report}"
+            );
+        }
+    }
+}
+
+#[test]
 fn class_exports_are_independent_of_member_visibility() {
     let root = tempfile::tempdir().unwrap();
     let item = root.path().join("item.kyna");

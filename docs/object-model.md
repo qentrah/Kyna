@@ -25,6 +25,52 @@ Fields support `public`, `protected`, or `private` visibility and can use
 rejects `override` and `abstract` on fields. The parser also accepts `final` on
 fields, where it has no effect.
 
+## Member visibility
+
+Visibility applies to fields, methods, and declared constructors. An unmarked
+member is private, including an unmarked `init`. A class with no declared or
+inherited `init` can be constructed with no arguments.
+
+| Declaration | Declaring class | Subclass | Outside either class |
+| --- | --- | --- | --- |
+| `public` | Allowed | Allowed | Allowed |
+| `protected` | Allowed | Allowed | Rejected |
+| `private` or no modifier | Allowed | Rejected | Rejected |
+
+For example, a class can read its own private field with `self.secret` and
+call its private constructor from a factory method. A subclass can read an
+inherited protected field with `self.score` and call a protected constructor
+with `new Base(...)` from a subclass method. Outside code can read a public
+field, call a public method, or construct an instance through a public
+`init`. An override may keep or widen the base method's visibility.
+
+### Proposed short public marker
+
+Prefer `pub` for a future alias of `public`. The one-letter `p` saves five
+characters and could suggest any of the three visibility modifiers. `pub`
+saves three characters and makes the meaning clear alongside `override`.
+Both candidate spellings in the table are proposed syntax. The current
+`ky check` rejects all six candidate declarations.
+
+| Member | Accepted today | `p` candidate | Preferred `pub` candidate |
+| --- | --- | --- | --- |
+| Field | `public name: str;` | `p name: str;` | `pub name: str;` |
+| Constructor | `public init(): void {}` | `p init(): void {}` | `pub init(): void {}` |
+| Override of a public base method | `public override fn label(): str { return "Item"; }` | `p override fn label(): str { return "Item"; }` | `pub override fn label(): str { return "Item"; }` |
+
+If adopted, `pub` would be recognized only in the modifier list before a
+class member declaration. Existing names such as `p: str;`, `pub: str;`,
+`fn pub(): str { ... }`, and member references such as `self.pub` would
+keep their meaning. Both `p` and `pub` work as member names today.
+
+Keep `public`, `private`, and `protected` valid with their existing meanings
+and modifier order. Count `pub` as the same visibility as `public` for duplicate
+and conflicting modifier checks. Keep the unmarked private default and use
+`private` when an explicit marker helps. Use `protected` for subclass access.
+These two modifiers keep their full spellings. Use `export class` under the
+separate module rule.
+[Class exports](modules.md#exporting-classes) · [Visibility issue #23](https://github.com/qentrah/Kyna/issues/23)
+
 ## The same data as a plain object
 
 ```kyna
