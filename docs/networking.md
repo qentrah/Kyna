@@ -66,6 +66,34 @@ Authorization and cookie values must be redacted from diagnostics, logs, crash b
 
 Caught errors expose `code`, `message`, and `cause`. Uncaught errors additionally produce a source excerpt and runtime call frames.
 
+## Moving from injected HTTP to an explicit import
+
+Today a source file can construct a reply with the injected `http` namespace.
+
+```kyna
+export fn health(request: any): any {
+    return http.json({ status: "ok" }, 200);
+}
+```
+
+With the [bundled library design](./stdlib.md#bundled-library-names-for-issue-27)
+from issue #27, add `use std::http;` at the top of that file.
+
+```kyna
+use std::http;
+
+export fn health(request: any): any {
+    return http.json({ status: "ok" }, 200);
+}
+```
+
+Both forms use the existing JSON reply operation with status 200. In a
+backend project, a separate file that calls `http.server()` adds its own
+`use std::http;` when migrating. Routes and the project's `[server]` settings
+apply as before. The same import makes `http.fetch` and `http.tryFetch`
+explicit in client code, with the same request options and response objects.
+Existing files can continue using injected `http` and the global HTTP helpers.
+
 ## Missing and null JSON fields
 
 `jsonParse(text)` and `response.json()` return dynamic Kyna values. An omitted

@@ -49,6 +49,29 @@ A directory passed to `ky check` or `ky run` is a **package**: every `*.kyna` fi
 
 Source files may use the `.kyna`/`.ky` extension for program modules and `.kyna.d`/`.d.ky`/`.ky.d` for ambient type-definition files. Type-definition files contribute compile-time interfaces only and are never executed.
 
+## Bundled libraries and colliding names
+
+[Issue #27](https://github.com/qentrah/Kyna/issues/27) will add
+`use std::http;` for the [bundled HTTP namespace](./stdlib.md#bundled-library-names-for-issue-27).
+Project files and installed dependencies keep using `import`. If the project
+has a file called `http.kyna` and an installed dependency declared as `http`
+in `kyna.toml`, give each a distinct binding.
+
+```kyna
+use std::http;
+import "./http.kyna" as localHttp;
+import "http" as packageHttp;
+```
+
+`http` refers to the bundled library, `localHttp` to the file next to the
+importing file, and `packageHttp` to the dependency's entry module. To keep
+`http` for the local module, use `use std::http as bundledHttp;` and
+`import "./http.kyna" as http;`.
+
+Both quoted imports already work today. Omit the proposed `use` line to call
+the current injected `http` alongside `localHttp` and `packageHttp`. See
+[Importing a project dependency](./package-imports.md) for setup.
+
 ## Exporting classes
 
 `export class Item` makes the name `Item` available to importing modules.

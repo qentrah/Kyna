@@ -1,5 +1,86 @@
 # Standard library
 
+## Bundled library names for issue #27
+
+The design below specifies the source API for [issue #27](https://github.com/qentrah/Kyna/issues/27).
+Until that implementation lands, use the current spellings listed here and in
+the [built-in reference](#current-built-ins).
+
+```kyna
+use std::io;
+
+io.write("message.txt", "Hello, Kyna");
+print(io.read("message.txt"));
+```
+
+Today the same calls are `fs.write` and `fs.read`. The
+[file-edit example](../examples/standard_library/environment_and_file_edit.kyna)
+also exercises JSON I/O and directory operations through `fs`.
+
+`use std::<name>;` binds a bundled namespace to its final path component in the
+importing file. Place it with the file's imports, before other top-level
+declarations. `use std::<name> as <alias>;` binds the namespace under an explicit
+name. The compiler resolves `std::` paths against the catalog below, independent
+of the filesystem, module search paths, and project dependencies. Bundled
+namespaces are available without installation and have no module initializer.
+
+### Namespace catalog
+
+The middle column names the existing compiler operations, using their
+current source spellings. The runtime column gives the corresponding dispatch
+targets in the same order. A slash separates targets selected by argument
+count, from fewest to most. Explicit namespace imports preserve each
+operation's current signatures, overloads, results, errors and host capabilities.
+
+| Bundled path | Member → existing operation | Runtime dispatch |
+| --- | --- | --- |
+| `std::io` | `read` → `readFile`, `write` → `writeFile`, `readJson` → `readJsonFile`, `writeJson` → `writeJsonFile`, `copy` → `copyFile`, `createDirectory` → `createDirectory`, `exists` → `fileExists`, `remove` → `removePath`, `list` → `listDirectory` | `read_file`, `write_file`, `service_read_json`, `service_write_json`, `copy_file`, `create_directory`, `file_exists`, `remove_path`, `list_directory` |
+| `std::http` | `get` → `httpGet`, `fetch` → `fetch`, `tryFetch` → `fetchResult`, `server` → `httpServer`, `response` → `httpResponse`, `json` → `httpJson`, `redirect` → `httpRedirect` | `service_http_get`, `service_fetch_url` / `service_fetch`, `service_try_url` / `service_try_fetch`, `service_server` / `service_server_options`, `service_reply` / `service_reply_options`, `service_reply_json` / `service_reply_json_status`, `service_redirect` / `service_redirect_status` |
+| `std::collections` | `sort` → `sort`, `unique` → `unique` | `sorted` / `sort_with`, `unique` |
+| `std::console` | `log` → `log` | `log` |
+| `std::crypto` | `sha256` → `cryptoSha256` | `service_sha256` |
+| `std::db` | `query`, `execute` → `dbQuery` | `service_db` / `service_db_params` for both |
+| `std::gui` | `window` → `guiWindow`, `row` → `guiRow`, `column` → `guiColumn`, `text` → `guiText`, `input` → `guiInput`, `read` → `guiRead`, `button` → `guiButton`, `after` → `guiAfter`, `run` → `guiRun`, `quit` → `guiQuit`, `icon` → `guiIcon`, `onLifecycle` → `guiOnLifecycle`, `unsubscribe` → `guiUnsubscribe`, `draw` → `guiDraw` | `gui_window`, `gui_row`, `gui_column`, `gui_text`, `gui_input`, `gui_read`, `gui_button`, `gui_after`, `gui_run`, `gui_quit`, `gui_icon`, `gui_on_lifecycle`, `gui_unsubscribe`, `gui_draw` |
+| `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify` | `service_json_parse`, `service_json_stringify` |
+| `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
+| `std::os` | `name` → `osName`, `architecture` → `osArchitecture`, `cwd` → `osWorkingDirectory` | `os_name`, `os_architecture`, `working_directory` |
+| `std::process` | `env` → `processEnv`, `run` → `processRun`, `json` → `jsonParse`, `stringify` → `jsonStringify` | `process_env`, `process_run`, `service_json_parse`, `service_json_stringify` |
+| `std::slog` | `info` → `slogInfo`, `warn` → `slogWarn`, `error` → `slogError` | `service_info` / `service_info_fields`, `service_warn` / `service_warn_fields`, `service_error` / `service_error_fields` |
+| `std::terminal` | `interactive` → `terminalIsInteractive`, `supportsColor` → `terminalSupportsColor` | `terminal_interactive`, `terminal_color` |
+| `std::toml` | `parse` → `tomlParse`, `stringify` → `tomlStringify` | `service_toml_parse`, `service_toml_stringify` |
+| `std::xml` | `parse` → `xmlParse`, `stringify` → `xmlStringify` | `service_xml_parse`, `service_xml_stringify` |
+
+The compiler's [core](../crates/kyna-compiler/src/frontend/builtins.rs),
+[service](../crates/kyna-compiler/src/frontend/service_builtins.rs), and
+[additional](../crates/kyna-compiler/src/frontend/extra_builtins.rs) builtin
+tables define the current signatures and dispatch. The proposed stable
+surface is the path and member spelling in this catalog. The remaining
+global built-ins keep their current spellings.
+
+### Compatibility
+
+The existing injected namespaces remain available as fallback names when
+ordinary name lookup finds no binding. That includes `fs` for existing
+filesystem code and `http` for existing client and server code. Their current
+members and the global built-ins remain available without a `use` declaration.
+`std::io` is the explicit path for filesystem operations. Its `copy` and
+`std::http`'s `get` expose the existing global `copyFile` and `httpGet`
+operations respectively.
+
+An explicit `use` binds a read-only namespace in the same scope as an
+`import`. Two explicit imports in the same file must bind distinct names.
+An explicit binding can take the same name as an injected fallback.
+An unknown `std::` path or a member missing from an explicitly imported
+bundled namespace is a compile-time error at that path or member. See
+[colliding names](./modules.md#bundled-libraries-and-colliding-names) for
+examples.
+
+Resolve explicit members to the compiler's existing builtin operations so
+that native execution and the interactive evaluator use the same dispatch.
+An alias only changes the source binding.
+
+## Current built-ins
+
 Kyna includes the following standard-library functions.
 
 - `print(value, ...)`, `log(value, ...)`, `console.log(value, ...)`, `logColor(color, message)`, and `typeOf(value)`

@@ -36,9 +36,11 @@ src/
     └── health.kyna
 ```
 
-`main.kyna` imports the application factory, `app.kyna` composes the official injected `http` runtime with middleware and routes, and `routes/index.kyna` registers individual route modules. The `[server]` section of `kyna.toml` is authoritative for `ky run`, `ky serve`, and `ky dev`; backend source does not duplicate the port. Generate another route and wire it into the registry automatically:
+`main.kyna` imports the application factory, `app.kyna` composes the injected `http` runtime with middleware and routes, and `routes/index.kyna` registers individual route modules. The `[server]` section of `kyna.toml` supplies the address for `ky run`, `ky serve`, and `ky dev`. See the [HTTP migration example](./networking.md#moving-from-injected-http-to-an-explicit-import) for the proposed `use std::http;` form.
 
 Use `ky dev` for the save-and-restart workflow. `ky run dev` is accepted as a compatibility spelling. The watcher checks changed source before restarting and keeps the last good server running when a check fails.
+
+`ky generate route` creates a route and wires it into the registry.
 
 ```sh
 ky generate route users
