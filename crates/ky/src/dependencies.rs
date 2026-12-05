@@ -254,7 +254,10 @@ fn resolve(command: &str, mut args: Vec<String>) -> Result<()> {
         }
     }
     if locked {
-        if previous.as_ref() != Some(&lock) {
+        if previous
+            .as_deref()
+            .is_none_or(|text| text.replace("\r\n", "\n") != lock)
+        {
             return Err("kyna.toml and kyna.lock disagree".into());
         }
         return Ok(());

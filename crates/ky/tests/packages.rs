@@ -162,7 +162,10 @@ fn declared_package_imports_work_from_path_and_pinned_git() {
         git(&app, &["init", "-q"]);
         commit_all(&app);
         let restored = format!("{kind}-restored");
-        git(root, &["clone", "-q", kind, &restored]);
+        git(
+            root,
+            &["-c", "core.autocrlf=true", "clone", "-q", kind, &restored],
+        );
         let restored = root.join(restored);
         assert!(!restored.join(".kyna").exists());
         if kind == "git" {
@@ -172,8 +175,20 @@ fn declared_package_imports_work_from_path_and_pinned_git() {
                 "package 'shared' is not installed; run 'ky install'",
             );
         }
+        // Git on Windows can check out the lockfile with CRLF line endings.
+        let checked_out_lock = fs::read(restored.join("kyna.lock")).unwrap();
+        assert_eq!(
+            checked_out_lock,
+            std::str::from_utf8(&lock)
+                .unwrap()
+                .replace('\n', "\r\n")
+                .into_bytes()
+        );
         successful(ky(&restored, &["install", "--locked"]));
-        assert_eq!(fs::read(restored.join("kyna.lock")).unwrap(), lock);
+        assert_eq!(
+            fs::read(restored.join("kyna.lock")).unwrap(),
+            checked_out_lock
+        );
         // A declared package takes precedence over an implicit lookup of a local file.
         fs::write(
             restored.join("shared.ky"),
