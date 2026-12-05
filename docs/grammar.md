@@ -31,6 +31,12 @@ switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block 
 await-expr    ::= "await" unary ;
 ```
 
+In the `variable` production, both `var` and `const` may omit the
+initializer only with the explicit annotation `: any`.
+The compiler accepts `var value: any;` and rejects `var value: int;`.
+An unannotated declaration such as `var value;` needs an initializer to
+infer its type. See [Bindings and types](language-spec.md#bindings-and-types).
+
 The legacy spellings `let` (§ mutability), `set` (immutability), and `func`
 (function) are accepted as aliases of `var`, `const`, and `fn`. See
 `examples/language/syntax_overview.kyna` for a tour of the current syntax.

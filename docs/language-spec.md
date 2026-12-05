@@ -6,12 +6,33 @@ UTF-8 source is tracked with byte-accurate spans; whitespace and indentation hav
 
 ## Bindings and types
 
-`var` creates a mutable, type-locked binding. `const` creates an immutable binding. A type is inferred from an initializer unless written after `:`. `any` is the explicit dynamic escape hatch. The built-ins are `int`, `float`, `num`, `str`, `char`, `bool`, `null`, `void`, and `any`; `int` and `float` are distinct and both are compatible with `num`. Types are non-nullable by default; `T?` is sugar for `T | null`. The legacy spellings `let`, `set`, and `func` remain accepted as aliases of `var`, `const`, and `fn`.
+`var` creates a mutable, type-locked binding. `const` creates an immutable binding. `any` is the explicit dynamic escape hatch. The built-ins are `int`, `float`, `num`, `str`, `char`, `bool`, `null`, `void`, and `any`; `int` and `float` are distinct and both are compatible with `num`. Types are non-nullable by default; `T?` is sugar for `T | null`. The legacy spellings `let`, `set`, and `func` remain accepted as aliases of `var`, `const`, and `fn`.
+
+For both `var` and `const`, the compiler infers the binding type from the
+initializer when the annotation is omitted. When a type is written after
+`:`, the initializer must be compatible with that type. Only an explicit
+`: any` annotation allows the initializer to be omitted. In that case, the
+initial value is `null`, and the usual mutability rules apply.
 
 ```kyna
 var count: int = 1;
 const title = "Kyna";
 var maybe: str? = null;
+var current: any;
+const empty: any;
+```
+
+Each of these declarations is rejected with
+`a non-any binding requires an initializer`. Annotations such as `int`,
+`str`, and `str?` require an initializer. The unannotated declarations
+have no initializer to infer a type from.
+
+```kyna
+var count: int;
+const title: str;
+var maybe: str?;
+var current;
+const empty;
 ```
 
 Objects are closed: an assignment to a field not present in the object/class shape is rejected by the runtime. Arrays use `[a, b]`, zero-based integer indexing, and are mutable reference values; `len`, `push`, and `pop` are standard-library operations. `null` is a value and `void` describes absence of a function result.
