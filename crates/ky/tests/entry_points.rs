@@ -9,6 +9,49 @@ const RECURSIVE: &str = include_str!("../../../examples/language/recursive_funct
 const MANIFEST: &str = include_str!("../../../templates/minimal/kyna.toml");
 
 #[test]
+fn numeric_byte_boundary_example_checks_and_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("numeric_byte_boundaries.kyna");
+    fs::write(
+        &source,
+        include_str!("../../../examples/language/numeric_byte_boundaries.kyna"),
+    )
+    .unwrap();
+    let invoke = |command| {
+        let result = Command::new(env!("CARGO_BIN_EXE_ky"))
+            .current_dir(root.path())
+            .arg(command)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        result.stdout
+    };
+
+    invoke("check");
+    assert_eq!(
+        String::from_utf8(invoke("run"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "largest byte 255",
+            "above largest byte rejected",
+            "negative to unsigned rejected",
+            "UTF-8 round trip é🙂",
+        ]
+    );
+    assert_eq!(
+        fs::read(root.path().join("numeric-byte-boundaries.txt")).unwrap(),
+        [0xc3, 0xa9, 0xf0, 0x9f, 0x99, 0x82]
+    );
+}
+
+#[test]
 fn subcommand_help_works_without_a_project() {
     let root = tempfile::tempdir().unwrap();
     let invoke = |args: &[&str]| {

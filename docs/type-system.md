@@ -51,7 +51,7 @@ concrete use cases for future work.
 
 | Priority | Family | Status | Use case |
 | --- | --- | --- | --- |
-| 1 | Explicit numeric widths and binary data | Proposed. Spellings such as `u8` and `i32` are design candidates. [Numeric widths and bytes (#30)](https://github.com/qentrah/Kyna/issues/30) | Decode and write binary file headers with checked byte ranges and field widths. |
+| 1 | Explicit numeric widths and binary data | Proposed. See the [fixed-width numeric and bytes design](fixed-width-numerics.md) for the selected types, conversions, and runnable boundary examples. | Decode and write binary file headers with checked byte ranges and field widths. |
 | 2 | Maps and sets | Undecided. | Count words by keys discovered at runtime and track distinct words. |
 | 3 | Fixed arrays and a separate slice type | Undecided. | Require exactly three coordinates in a geometry API and pass views over portions of large buffers. |
 | 4 | Named data-only records and tuples | Undecided. Closed object literals and structural interface contracts are available today. | Declare reusable data layouts or return a parsed string and the next input offset as a fixed-length pair. |
