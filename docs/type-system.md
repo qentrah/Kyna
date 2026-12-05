@@ -52,9 +52,9 @@ concrete use cases for future work.
 | Priority | Family | Status | Use case |
 | --- | --- | --- | --- |
 | 1 | Explicit numeric widths and binary data | Proposed. See the [fixed-width numeric and bytes design](fixed-width-numerics.md) for the selected types, conversions, and runnable boundary examples. | Decode and write binary file headers with checked byte ranges and field widths. |
-| 2 | Maps and sets | Undecided. | Count words by keys discovered at runtime and track distinct words. |
-| 3 | Fixed arrays and a separate slice type | Undecided. | Require exactly three coordinates in a geometry API and pass views over portions of large buffers. |
-| 4 | Named data-only records and tuples | Undecided. Closed object literals and structural interface contracts are available today. | Declare reusable data layouts or return a parsed string and the next input offset as a fixed-length pair. |
+| 2 | Maps and sets | Proposed. See [typed collections](typed-collections.md#proposed-forms). | Count words by keys discovered at runtime and track distinct words. |
+| 3 | Fixed arrays and a separate slice type | [Fixed arrays proposed](typed-collections.md#fixed-size-vector). A borrowed slice type is undecided. | Require exactly three coordinates in a geometry API and pass views over portions of large buffers. |
+| 4 | Named data-only records and tuples | [Tuples proposed](typed-collections.md#two-value-return). A separate record declaration is undecided. Closed objects and structural interfaces are available today. | Declare reusable data layouts or return a parsed string and the next input offset as a fixed-length pair. |
 | 5 | Generic functions, classes, aliases, and type constraints | Undecided. Generic interfaces and the built-in `array<T>` are supported. | Implement a reusable container or algorithm while preserving element types at call sites. |
 | 6 | Explicit pointers and references | Undecided. Arrays and objects already have shared reference semantics. | Share or borrow host buffers in a native extension. |
 | 7 | Channels | Undecided. | Send typed results between concurrent workers when a concurrency model is available. |

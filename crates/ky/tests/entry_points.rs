@@ -331,6 +331,44 @@ fn check_stdin(source: &str, format: &str) -> std::process::Output {
 }
 
 #[test]
+fn typed_collection_example_checks_and_runs() {
+    let source = include_str!("../../../examples/language/typed_collections.kyna");
+    let checked = check_stdin_json(source);
+    assert!(checked.status.success(), "{checked:?}");
+
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("typed_collections.kyna");
+    fs::write(&file, source).unwrap();
+    let native = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("run")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(native.status.success(), "{native:?}");
+    let stdout = String::from_utf8(native.stdout).unwrap();
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        [
+            "vector 1 5 3",
+            "list 3 15 30 99",
+            "dictionary 1 1 2 2",
+            "set true false true 1",
+            "return a 2",
+        ]
+    );
+
+    for invalid in [r#"scores[0] = "fifteen";"#, r#"result.next = "two";"#] {
+        let rejected = check_stdin_json(&format!("{source}\n{invalid}"));
+        assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&rejected.stderr).unwrap();
+        let diagnostics = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{payload}");
+        assert_eq!(diagnostics[0]["code"], "KSEM1505");
+        assert_eq!(diagnostics[0]["message"], "expected int, found str");
+    }
+}
+
+#[test]
 fn check_stdin_reports_typed_array_literal_elements() {
     for (source, literal, line, message) in [
         (
