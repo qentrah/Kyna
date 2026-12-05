@@ -62,10 +62,16 @@ fn package_error(root: &Path, code: &str, message: &str) {
         .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&failed.stderr)));
     let diagnostic = &data["diagnostics"][0];
     assert_eq!(diagnostic["code"], code);
-    assert_eq!(diagnostic["message"], message);
+    let actual = diagnostic["message"].as_str().unwrap();
+    if code == "K4004" {
+        assert_eq!(actual, message);
+    } else {
+        assert!(actual.starts_with(message), "{actual}");
+    }
     assert!(diagnostic["file"].as_str().unwrap().ends_with("main.ky"));
     assert_eq!(diagnostic["range"]["start"]["line"], 1);
-    assert_eq!(diagnostic["range"]["start"]["column"], 1);
+    let column = if code == "K4004" { 1 } else { 24 };
+    assert_eq!(diagnostic["range"]["start"]["column"], column);
 }
 
 #[test]

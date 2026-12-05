@@ -25,13 +25,25 @@ export { sub, someValue };
 - `import "path" as name` loads and caches a module, analyzes it once, then exposes only exports;
 - successful checks can reuse resolution edits for dependency modules. Set `KYNA_DISABLE_EXPORT_CACHE` to disable the local cache or set `KYNA_EXPORT_CACHE_DIR` to an absolute cache directory;
 - JavaScript-style imports bind each imported name (or the whole namespace for `import * as`) to the module's exported symbols;
-- resolution uses the importing file's directory first, followed by configured library roots;
 - cycles are diagnosed with an import stack;
 - module initialization runs once and in dependency order.
 
-Imports must precede other top-level declarations. Only named top-level declarations can be exported. Namespace reads are live, namespace writes are forbidden, and private declarations are not visible. Resolution canonicalizes the importer-relative candidate before checking repeated `--module-path` roots. Cycles report the full filename chain. Dependencies initialize once in postorder.
+Imports must precede other top-level declarations. Only named top-level declarations can be exported. Namespace reads are live, namespace writes are forbidden, and private declarations are not visible. Cycles report the full filename chain. Dependencies initialize once in postorder.
 
-A declared dependency key such as `shared` selects the library's `project.entry` module. Use `import { answer } from "shared";` to bind an export from that entry, or use an explicit path such as `"./shared.ky"` to load a local file. See [Importing a project dependency](./package-imports.md) to install and run the same library from a local directory and a pinned Git revision.
+## Resolving imports
+
+| Spelling | Candidates |
+| --- | --- |
+| `"shared"` for a declared dependency | The dependency's `[project].entry` in its installed package. |
+| `"shared/helpers.ky"` for a declared dependency | The specified file under that dependency's root. An extensionless member or entry also checks `.kyna` and `.ky`. |
+| `"./shared.ky"`, `"../lib/shared.ky"`, or an absolute path | The specified filesystem path. Relative paths start at the importing file's directory. |
+| `"shared.ky"` or any other filesystem spelling without an explicit path prefix | The importing file's directory and each `--module-path` root, including subpaths in the request. The SDK uses `ModuleOptions::paths` for the same roots. |
+
+An extensionless filesystem spelling also checks `.kyna.d`, `.kyna`, `.d.ky`, `.ky.d`, and `.ky`. A matching directory can supply a package namespace. Canonically identical paths count as one candidate, including paths reached through repeated roots or symlinks. Multiple distinct matches produce `K4006` regardless of root order.
+
+For example, if the importing directory and two search roots each contain `shared.ky`, then `"shared.ky"` reports all three matches. A declared `"shared"` still selects the dependency's entry. Use `"./shared.ky"` for the local file or a parent-relative or absolute path to choose a specific search-root file. Include the extension to choose among files with the same stem in one directory.
+
+Unresolved imports report `K4001` with the requested name and attempted paths, or the package manifest when its entry is missing. `K4005` indicates a declared dependency with a missing installation. These diagnostics and `K4006` mark the quoted module path. The CLI exposes the range in `ky check --json` and `ky run --json`. See [Importing a project dependency](./package-imports.md) for installation examples.
 
 A directory passed to `ky check` or `ky run` is a **package**: every `*.kyna` file in that folder (except `*_test.kyna`) shares one namespace without sibling imports. Packages nested under an `internal/` directory may only be imported from the parent tree of that `internal` folder (diagnostic `KSEM1042`).
 

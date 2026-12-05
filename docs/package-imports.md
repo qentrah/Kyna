@@ -1,6 +1,6 @@
 # Importing a project dependency
 
-The key under the application's `[dependencies]` table is the import name. A bare import of `"shared"` selects the dependency's `[project].entry` from its `kyna.toml`. That source file is the public entry module, and its exports determine what the application can import. The key can differ from both the checkout directory and the library's `[project].name`. A declared key takes precedence over an implicit local lookup of the same name. Use `./` for an explicit local import.
+The key under the application's `[dependencies]` table is the import name. A bare import of `"shared"` selects the dependency's `[project].entry` from its `kyna.toml`. That source file is the public entry module, and its exports determine what the application can import. The key can differ from both the checkout directory and the library's `[project].name`. A declared key uses the dependency's root exclusively. Use `./` for an explicit local import. See the [module resolution rules](./modules.md#resolving-imports) for search paths and ambiguity diagnostics.
 
 ## Create the library and application
 
@@ -83,6 +83,6 @@ Use `ky check --json` to see the diagnostic code and source range. The first two
 
 | Code | Diagnostic |
 | --- | --- |
-| `K4001` | Package `shared` is undeclared. |
+| `K4001` | The requested module could not be resolved. For an undeclared package, the diagnostic also lists the filesystem paths checked. |
 | `K4005` | Package `shared` is declared but its installation is missing. |
 | `K4004` | The entry module does not export `hidden`. |

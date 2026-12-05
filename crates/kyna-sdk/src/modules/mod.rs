@@ -3,6 +3,7 @@ mod cache;
 mod imports;
 mod loader;
 mod package;
+mod resolution;
 mod scopes;
 mod source_map;
 use crate::{Diagnostic, SourceToken};

@@ -1,9 +1,9 @@
 use super::{
     cache::{self, Edit, Pending},
-    canonical,
     imports::{self, Import, Imported},
     issue,
     package::Package,
+    resolution,
     source_map::Sources,
     ModuleError, ModuleOptions,
 };
@@ -112,91 +112,6 @@ impl<'a> Loader<'a> {
         result
     }
 
-    fn resolve(&self, file: &Path, request: &str) -> Result<PathBuf, (&'static str, String)> {
-        let unresolved = || ("K4001", format!("cannot resolve module '{request}'"));
-        let (name, member) = request.split_once('/').unwrap_or((request, ""));
-        let package = self
-            .options
-            .packages
-            .get(name)
-            .map(Some)
-            .or_else(|| self.package_roots.get(name).map(Option::as_ref));
-        if let Some(package) = package {
-            let root = package
-                .and_then(|path| path.canonicalize().ok())
-                .filter(|path| path.is_dir())
-                .ok_or_else(|| {
-                    (
-                        "K4005",
-                        format!("package '{name}' is not installed; run 'ky install'"),
-                    )
-                })?;
-            let path = if member.is_empty() {
-                let manifest = fs::read_to_string(root.join("kyna.toml"))
-                    .ok()
-                    .and_then(|text| text.parse::<toml::Table>().ok());
-                let entry = manifest
-                    .as_ref()
-                    .and_then(|table| table.get("project"))
-                    .and_then(|project| project.get("entry"))
-                    .and_then(|entry| entry.as_str())
-                    .filter(|entry| !entry.is_empty())
-                    .ok_or_else(unresolved)?;
-                root.join(entry)
-            } else {
-                root.join(member)
-            };
-            for candidate in
-                std::iter::once(path.clone()).chain(["kyna", "ky"].map(|x| path.with_extension(x)))
-            {
-                let candidate = canonical(&candidate);
-                if candidate.starts_with(&root)
-                    && (candidate.is_file() || self.options.overlays.contains_key(&candidate))
-                {
-                    return Ok(candidate);
-                }
-            }
-            return Err(unresolved());
-        }
-        let dir = if file.is_dir() {
-            file
-        } else {
-            file.parent().unwrap_or(Path::new("."))
-        };
-        for root in std::iter::once(dir).chain(self.options.paths.iter().map(PathBuf::as_path)) {
-            let base = root.join(request);
-            let mut candidates = vec![base.clone()];
-            if base.extension().is_none() {
-                for suffix in ["kyna.d", "kyna", "d.ky", "ky.d", "ky"] {
-                    candidates.push(base.with_extension(suffix));
-                }
-            }
-            for path in candidates {
-                let path = canonical(&path);
-                if path.exists() || self.options.overlays.contains_key(&path) {
-                    return Ok(path);
-                }
-            }
-        }
-        if request == name
-            && !request.is_empty()
-            && !request.starts_with('-')
-            && request != "."
-            && request != ".."
-            && request
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
-            && ![".kyna", ".ky", ".kyna.d", ".ky.d"]
-                .iter()
-                .any(|suffix| request.ends_with(suffix))
-        {
-            return Err((
-                "K4001",
-                format!("package '{name}' is not declared in [dependencies]"),
-            ));
-        }
-        Err(unresolved())
-    }
     fn dependency(
         &mut self,
         file: &Path,
@@ -204,9 +119,13 @@ impl<'a> Loader<'a> {
         import: &Import<'_>,
     ) -> Result<Exports, ModuleError> {
         let error = |code, message| issue(file, token, code, message);
-        let path = self
-            .resolve(file, import.path)
-            .map_err(|(code, message)| error(code, message))?;
+        let path = resolution::resolve(
+            self.source_path(file, import.path.offset),
+            import.request(),
+            self.options,
+            self.package_roots,
+        )
+        .map_err(|(code, message)| issue(file, import.path, code, message))?;
         if let Some(exports) = self
             .siblings
             .get(file)
@@ -235,7 +154,10 @@ impl<'a> Loader<'a> {
             {
                 return Err(error(
                     "KSEM1042",
-                    format!("use of internal package '{}' is not allowed", import.path),
+                    format!(
+                        "use of internal package '{}' is not allowed",
+                        import.request()
+                    ),
                 ));
             }
         }
