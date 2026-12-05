@@ -76,3 +76,6 @@ grid[0][0] = "oops";
 Use `int` for the integer elements in these examples. Fixed-width element
 types such as `u8` and `i32` are part of the numeric type design discussion.
 [Fixed-width numeric types and bytes (#30)](https://github.com/qentrah/Kyna/issues/30)
+
+For an array of objects that each contain an array field, see
+[Teams with scores and coaches](object-model.md#teams-with-scores-and-coaches).

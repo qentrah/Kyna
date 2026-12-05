@@ -46,7 +46,8 @@ Parameters always have types and calls always use parentheses. Return annotation
 
 ## Objects and classes
 
-For a minimal class and its object-literal equivalent, see the
+For a minimal class, its object-literal equivalent, and an array of teams
+checked against a named interface, see the
 [object model guide](object-model.md).
 
 Class inheritance is single-parent. Constructors are named `init`, construction uses `new`, and instance access requires explicit `self`. `super.member` resolves a parent member. Unmodified members are private. `protected` is visible to subclasses and `public` is visible everywhere. Static and instance access are distinct. Overrides require `override`, cannot narrow visibility, and must preserve parameter and return contracts. Final classes/methods cannot be extended/overridden. Abstract signatures end in `;`; concrete classes must resolve all abstract methods.

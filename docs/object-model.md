@@ -28,14 +28,108 @@ print(item.name);
 ```
 
 Use an object literal for data you can describe by its fields, such as a small
-configuration value. Use a class when functions need to refer to a specific
-type such as `Item`, or when instances should share initialization logic or
-methods. An object literal with a `name` field has its own shape. An `Item`
-instance has the named class type.
+configuration value. An object literal with a `name` field has its own shape,
+which you can describe with a named interface. Use `new Item(...)` to create
+an instance of the named class and run its initialization logic. Classes can
+also define methods shared by their instances.
 
 An empty declaration such as `class Item {}` is valid Kyna. A separate `struct`
 declaration for data-only records is a possible future design. `ky check`
 rejects `struct Item {}` today.
+
+## Teams with scores and coaches
+
+Start with a plain object. Kyna infers the shape from the literal, including
+`name: str` and `scores: array<int>`.
+
+```kyna
+const team = { name: "Robins", scores: [3, 5] };
+print(team.name, team.scores[0]);
+```
+
+This prints `Robins 3`. See the [arrays and rows guide](arrays.md) for how
+Kyna infers array element types and how to annotate an empty array.
+
+Use `intf Team` to name the fields a team must provide. Declare the nested
+object's contract as `Coach` and refer to it in `coach: Coach`. The
+`teams: array<Team>` annotation applies the same contract to each element,
+including the fields of the nested coach object. The braces create plain
+objects directly. A class constructor would use `new` and call `init`.
+
+Save this program as `teams.kyna`, then run `ky check teams.kyna` and
+`ky run teams.kyna`.
+
+```kyna
+intf Coach {
+    name: str;
+}
+
+intf Team {
+    name: str;
+    scores: array<int>;
+    coach: Coach;
+}
+
+fn totalScores(team: Team): int {
+    var total = 0;
+    loop (var i = 0; i < len(team.scores); i = i + 1) {
+        total = total + team.scores[i];
+    }
+    return total;
+}
+
+const teams: array<Team> = [
+    { name: "Robins", scores: [3, 5], coach: { name: "Mina" } },
+    { name: "Owls", scores: [4, 6, 2], coach: { name: "Sam" } }
+];
+
+var combined = 0;
+loop (var i = 0; i < len(teams); i = i + 1) {
+    const team = teams[i];
+    const total = totalScores(team);
+    print(team.name, team.coach.name, total);
+    combined = combined + total;
+}
+print("Combined", combined);
+```
+
+```text
+Robins Mina 8
+Owls Sam 12
+Combined 20
+```
+
+The function declares `team: Team` and an `int` return type. In the second
+loop, Kyna infers `Team` for `team` from `teams[i]` and `int` for `total`
+from the function's return type.
+
+To see how the checker handles invalid data, put the `Coach` and `Team`
+declarations above each of these snippets in a separate file and run
+`ky check` on it.
+
+Omitting the required `coach` field gives
+`object does not satisfy interface field requirements`.
+
+```kyna
+const team: Team = { name: "Robins", scores: [3, 5] };
+```
+
+A string in `array<Team>` fails the element contract. The current diagnostic
+for this initializer is `expected array, found array`.
+
+```kyna
+const teams: array<Team> = ["Robins"];
+```
+
+Assigning a string to a score gives `expected int, found str` at the
+assignment.
+
+```kyna
+const team: Team = { name: "Robins", scores: [3, 5], coach: { name: "Mina" } };
+team.scores[0] = "five";
+```
+
+See the [source type inventory issue (#29)](https://github.com/qentrah/Kyna/issues/29).
 
 ## Inheritance and interfaces
 
