@@ -4,9 +4,16 @@ fn service_result<T>(result: kyna_services::Result<T>) -> T {
     result.unwrap_or_else(|(code, message)| fail(code, &message))
 }
 fn service_data(value: &Value) -> kyna_services::Result<ServiceData> {
+    encode_service_data(value, true)
+}
+fn encode_service_data(
+    value: &Value,
+    skip_callable_fields: bool,
+) -> kyna_services::Result<ServiceData> {
     fn encode(
         value: &Value,
         active: &mut HashSet<*const ()>,
+        skip_callable_fields: bool,
     ) -> kyna_services::Result<ServiceData> {
         if active.len() > 256 {
             return Err(("K5101", "document nesting exceeds 256 levels".into()));
@@ -29,7 +36,7 @@ fn service_data(value: &Value) -> kyna_services::Result<ServiceData> {
                 let list =
                     a.0.borrow()
                         .iter()
-                        .map(|v| encode(v, active))
+                        .map(|v| encode(v, active, skip_callable_fields))
                         .collect::<Result<Vec<_>, _>>()?;
                 active.remove(&key);
                 ServiceData::Array(list)
@@ -41,12 +48,15 @@ fn service_data(value: &Value) -> kyna_services::Result<ServiceData> {
                 }
                 let mut fields = kyna_services::json!({});
                 for (k, v) in o.0.borrow().iter() {
-                    if !matches!(
-                        v,
-                        Value::Function(..) | Value::Closure(..) | Value::Bound(..)
-                    ) {
-                        fields[&**k] = encode(v, active)?;
+                    if skip_callable_fields
+                        && matches!(
+                            v,
+                            Value::Function(..) | Value::Closure(..) | Value::Bound(..)
+                        )
+                    {
+                        continue;
                     }
+                    fields[&**k] = encode(v, active, skip_callable_fields)?;
                 }
                 active.remove(&key);
                 fields
@@ -62,7 +72,7 @@ fn service_data(value: &Value) -> kyna_services::Result<ServiceData> {
             }
         })
     }
-    encode(value, &mut HashSet::new())
+    encode(value, &mut HashSet::new(), skip_callable_fields)
 }
 fn service_value(data: ServiceData) -> Value {
     match data {
@@ -85,6 +95,22 @@ fn service_value(data: ServiceData) -> Value {
 
 pub fn service_json_parse(s: Text) -> Value {
     service_value(service_result(kyna_services::json_parse(&s)))
+}
+pub fn service_json_decode(s: Text, shape: Object) -> Object {
+    let outcome = match encode_service_data(&shape.into(), false) {
+        Ok(shape) => kyna_services::json_decode(&s, &shape),
+        Err((_, message)) => kyna_services::json!({
+            "ok": false,
+            "value": null,
+            "error": {
+                "kind": "invalid_shape",
+                "operation": "json.decode",
+                "path": "$",
+                "message": message,
+            },
+        }),
+    };
+    Object::from_value(service_value(outcome))
 }
 pub fn service_json_stringify(v: Value) -> Text {
     service_result(service_data(&v)).to_string().into()

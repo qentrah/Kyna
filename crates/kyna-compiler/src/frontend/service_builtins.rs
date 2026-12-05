@@ -3,6 +3,7 @@ use super::Type;
 pub fn namespace(space: &str, member: &str) -> Option<&'static str> {
     Some(match (space, member) {
         ("json", "parse") | ("process", "json") => "jsonParse",
+        ("json", "decode") => "jsonDecode",
         ("json", "stringify") | ("process", "stringify") => "jsonStringify",
         ("fs", "readJson") => "readJsonFile",
         ("fs", "writeJson") => "writeJsonFile",
@@ -25,6 +26,7 @@ pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Ty
     use Type::*;
     Some(match name {
         "jsonParse" => ("service_json_parse", &[Text], Any),
+        "jsonDecode" => ("service_json_decode", &[Text, Object], Object),
         "jsonStringify" => ("service_json_stringify", &[Any], Text),
         "readJsonFile" => ("service_read_json", &[Text], Any),
         "writeJsonFile" => ("service_write_json", &[Text, Any], Bool),

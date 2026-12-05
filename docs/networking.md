@@ -122,7 +122,8 @@ Membership answers whether a key exists. To validate the example's shape,
 also check for `null` or use `typeOf(name) == "str"` for a string.
 The compiler checks field requirements when assigning known object literals to
 an interface. Assigning a dynamic parsed value to an interface checks only
-that the value is an object. Use explicit field checks for parsed data today.
+that the value is an object. Use `json.decode` to check an entire JSON body
+against a declared shape.
 
 ### Contract for typed decoding
 
@@ -137,10 +138,74 @@ whether a present value may be null.
 | `name?: str?` | Accept | Accept | Accept |
 
 Every form rejects a present value of the wrong type, such as an integer.
-Typed decoding should keep accepted omissions absent so callers can still
-check membership. For rejected fields, the decoder should identify the field
-path and distinguish a missing required key, a disallowed null, and a value
-of the wrong type. Structured decoding failures are tracked in [issue #40](https://github.com/qentrah/Kyna/issues/40).
+The decoder keeps accepted omissions absent so callers can still check
+membership.
+
+## Decoding a JSON body against a shape
+
+`use std::json;` provides `json.decode(text, shape)`, also available as
+`jsonDecode(text, shape)`. Declare the shape with ordinary objects.
+
+```kyna
+use std::json;
+
+const shape = {
+    "type": "object",
+    fields: {
+        users: {
+            "type": "array",
+            items: {
+                "type": "object",
+                fields: { name: { "type": "str" } }
+            }
+        }
+    }
+};
+const decoded = json.decode("{\"users\":[{\"name\":7}]}", shape);
+if (decoded.ok) {
+    print(decoded.value.users[0].name);
+} else {
+    const error = decoded.error;
+    if (error.kind == "type_mismatch") {
+        print(error.path, error.expected, error.actual);
+    }
+}
+```
+
+Shapes support `object` with a `fields` map, `array` with an `items`
+shape, and the scalar types `str`, `bool`, `int` and `float`. The
+numeric types match the values produced by `jsonParse`. Set `optional: true`
+on a field to allow omission and `nullable: true` on any shape to allow
+explicit null. Both flags default to false. Extra payload keys are kept.
+
+Check `ok` before reading the dynamic `value` or the structured `error`.
+Each error has `operation: "json.decode"` and a stable `kind`. The decoder
+reports the first failure, visiting object fields in key order and array
+elements in index order.
+
+| Kind | Error fields |
+| --- | --- |
+| `malformed_json` | `line`, `column` and `message` from the JSON parser. Locations start at 1. The parser can report column 0 at end of input. |
+| `type_mismatch` | `path`, `expected` and `actual`. For example, `$` with `object` and `array`, or `users[0].name` with `str` and `int`. |
+| `missing_field` | `path`, `expected` and `actual: "missing"`. |
+| `null_not_allowed` | `path`, `expected` and `actual: "null"`. |
+| `invalid_shape` | `path` and `message` describing a problem with the descriptor. |
+
+Array indices start at zero. Keys outside ASCII identifier syntax use quoted
+bracket notation, for example `users[0]["display.name"]`.
+
+Run `ky run examples/network/json_decode.kyna` for local body fixtures.
+The [network verifier](../tests/tooling/verify_network_examples.py) also runs
+the example against a loopback HTTP server. The example checks the request
+outcome and response status before calling `json.decode(response.text(), shape)`.
+A 200 response can produce a separate decode failure with its details intact.
+
+### Future language syntax
+
+A future general-purpose decoder could derive the shape from an interface
+declaration such as `intf User { name: str; }`. The syntax for supplying
+that type and narrowing or propagating a typed outcome remains open. The
+runnable API above takes a runtime descriptor and returns an ordinary object.
 
 ## Examples and deterministic tests
 

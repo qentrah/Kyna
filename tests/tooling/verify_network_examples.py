@@ -33,6 +33,21 @@ REQUIRED_SNIPPETS = {
     "query_parameters.kyna": ["?latitude=", "timeout", "catch"],
 }
 
+DECODE_OUTPUT = """\
+json.decode malformed_json 2 12
+json.decode type_mismatch $ object array
+json.decode type_mismatch users[0].name str int
+json.decode missing_field users[0].name str missing
+json.decode null_not_allowed users[0].name str null
+json.decode missing_field users[0].alias str missing
+json.decode null_not_allowed users[0].handle str null
+decoded Ada true false false
+decoded Ada true false true
+nickname is null true
+json.decode type_mismatch users[0].nickname str int
+json.decode invalid_shape $[]
+"""
+
 
 def invoke(binary: pathlib.Path, command: str, source: pathlib.Path):
     return subprocess.run(
@@ -44,7 +59,41 @@ def invoke(binary: pathlib.Path, command: str, source: pathlib.Path):
     )
 
 
-def verify_call_outcomes(binary: pathlib.Path, source: pathlib.Path) -> None:
+def verify_json_decode(
+    binary: pathlib.Path, source: pathlib.Path, env: dict[str, str], port: int
+) -> None:
+    env = env.copy()
+    env.pop("KYNA_DECODE_URL", None)
+    cases = [
+        ("local", env, DECODE_OUTPUT),
+        (
+            "HTTP 200",
+            dict(env, KYNA_DECODE_URL=f"http://127.0.0.1:{port}/unusable"),
+            "HTTP 200\njson.decode type_mismatch users[0].name str int\n",
+        ),
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        executable = pathlib.Path(directory) / ("decode.exe" if os.name == "nt" else "decode")
+        subprocess.run(
+            [str(binary), "build", str(source), "-o", str(executable), "--no-color"],
+            check=True,
+            env=env,
+        )
+        for case, case_env, expected in cases:
+            result = subprocess.run(
+                [str(executable)], env=case_env, capture_output=True, text=True, timeout=10
+            )
+            if result.returncode != 0 or result.stdout != expected or result.stderr:
+                raise SystemExit(
+                    f"json.decode {case}: exit {result.returncode}, "
+                    f"expected={expected!r}, stdout={result.stdout!r}, stderr={result.stderr!r}"
+                )
+            print(f"json.decode {case}: verified")
+
+
+def verify_call_outcomes(
+    binary: pathlib.Path, source: pathlib.Path, decode_source: pathlib.Path | None = None
+) -> None:
     release_timeout = threading.Event()
 
     class Fixture(BaseHTTPRequestHandler):
@@ -56,6 +105,7 @@ def verify_call_outcomes(binary: pathlib.Path, source: pathlib.Path) -> None:
                 "/user": (200, b'{"name":"Ada"}'),
                 "/missing": (404, b'{"message":"Not found"}'),
                 "/malformed": (200, b'{"name":'),
+                "/unusable": (200, b'{"users":[{"alias":null,"name":7}]}'),
             }[self.path]
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -123,6 +173,8 @@ def verify_call_outcomes(binary: pathlib.Path, source: pathlib.Path) -> None:
                             f"stdout={result.stdout!r}, stderr={result.stderr!r}"
                         )
                     print(f"{mode} /{path} (exit {result.returncode}): {stdout or diagnostic}")
+                if decode_source is not None:
+                    verify_json_decode(binary, decode_source, env, server.server_port)
             finally:
                 release_timeout.set()
                 server.shutdown()
@@ -180,7 +232,7 @@ def main() -> int:
         f"compiled {len(sources)} network examples through native MIR; "
         f"ran {len(EXPECTED_OUTPUT)} deterministic checkpoints"
     )
-    verify_call_outcomes(binary, examples / "call_outcomes.kyna")
+    verify_call_outcomes(binary, examples / "call_outcomes.kyna", examples / "json_decode.kyna")
     return 0
 
 

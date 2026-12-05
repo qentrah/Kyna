@@ -39,7 +39,7 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::crypto` | `sha256` → `cryptoSha256` | `service_sha256` |
 | `std::db` | `query`, `execute` → `dbQuery` | `service_db` / `service_db_params` for both |
 | `std::gui` | `window` → `guiWindow`, `row` → `guiRow`, `column` → `guiColumn`, `text` → `guiText`, `input` → `guiInput`, `read` → `guiRead`, `button` → `guiButton`, `after` → `guiAfter`, `run` → `guiRun`, `quit` → `guiQuit`, `icon` → `guiIcon`, `onLifecycle` → `guiOnLifecycle`, `unsubscribe` → `guiUnsubscribe`, `draw` → `guiDraw` | `gui_window`, `gui_row`, `gui_column`, `gui_text`, `gui_input`, `gui_read`, `gui_button`, `gui_after`, `gui_run`, `gui_quit`, `gui_icon`, `gui_on_lifecycle`, `gui_unsubscribe`, `gui_draw` |
-| `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify` | `service_json_parse`, `service_json_stringify` |
+| `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify`, `decode` → `jsonDecode` | `service_json_parse`, `service_json_stringify`, `service_json_decode` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
 | `std::os` | `name` → `osName`, `architecture` → `osArchitecture`, `cwd` → `osWorkingDirectory` | `os_name`, `os_architecture`, `working_directory` |
 | `std::process` | `env` → `processEnv`, `run` → `processRun`, `json` → `jsonParse`, `stringify` → `jsonStringify` | `process_env`, `process_run`, `service_json_parse`, `service_json_stringify` |

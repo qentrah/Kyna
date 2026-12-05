@@ -1,5 +1,8 @@
 use crate::{json, Data, Result};
 
+mod decode;
+pub use decode::json_decode;
+
 pub fn json_parse(source: &str) -> Result<Data> {
     serde_json::from_str(source).map_err(|e| ("K5100", format!("invalid JSON: {e}")))
 }

@@ -16,7 +16,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
     #[cfg(feature = "interactive")]
     if name.starts_with("service_") || name.starts_with("geometry_") || name.starts_with("ml_") {
         return functions!(name,args;
-            service_json_parse(s),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
+            service_json_parse(s),service_json_decode(s,o),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
             service_toml_parse(s),service_toml_stringify(o),service_xml_parse(s),service_xml_stringify(o),
             service_fetch_url(s),service_fetch(s,o),service_try_url(s),service_try_fetch(s,o),service_response_text(o),
             service_response_json(o),service_http_get(s),service_parse_ip(s),service_db(s,q),service_db_params(s,q,p),
