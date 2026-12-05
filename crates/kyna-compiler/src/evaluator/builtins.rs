@@ -19,6 +19,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
             service_json_parse(s),service_json_decode(s,o),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
             service_toml_parse(s),service_toml_stringify(o),service_xml_parse(s),service_xml_stringify(o),
             service_fetch_url(s),service_fetch(s,o),service_try_url(s),service_try_fetch(s,o),service_response_text(o),
+            service_request_url(s),service_request(s,o),
             service_response_json(o),service_http_get(s),service_parse_ip(s),service_db(s,q),service_db_params(s,q,p),
             service_sha256(s),service_info(s),service_warn(s),service_error(s),service_info_fields(s,f),
             service_warn_fields(s,f),service_error_fields(s,f),service_reply_options(b,o),service_reply(b),

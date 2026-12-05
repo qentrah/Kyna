@@ -1,13 +1,15 @@
 # Set KYNA_LEARNING_FETCH_URL to try an endpoint that returns a JSON object with a name.
+use std::http;
+
 const endpoint = processEnv("KYNA_LEARNING_FETCH_URL");
 const url = if (endpoint == null) { "invalid://learning-example" } else { endpoint } ;
-const result = http.tryFetch(url, { timeout: 1000 } );
+const result = http.request(url, { timeout: 1000 });
 
-if (result.error != null) {
+if (! result.ok) {
     print("transport error", result.error.code);
-} else if (! result.ok) {
-    print("HTTP error", result.response.status);
+} else if (! result.value.ok) {
+    print("HTTP error", result.value.status);
 } else {
-    const body = result.response.json();
-    print("request", result.response.status, body.name);
+    const body = result.value.json();
+    print("request", result.value.status, body.name);
 }

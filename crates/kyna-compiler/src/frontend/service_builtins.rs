@@ -38,6 +38,8 @@ pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Ty
         "fetch" => ("service_fetch", &[Text, Object], Object),
         "fetchResult" if count == 1 => ("service_try_url", &[Text], Object),
         "fetchResult" => ("service_try_fetch", &[Text, Object], Object),
+        "http.request" if count == 1 => ("service_request_url", &[Text], Object),
+        "http.request" => ("service_request", &[Text, Object], Object),
         "responseText" => ("service_response_text", &[Object], Text),
         "responseJson" => ("service_response_json", &[Object], Any),
         "httpGet" => ("service_http_get", &[Text], Text),

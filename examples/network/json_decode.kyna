@@ -41,11 +41,11 @@ fn describe(decoded: object): void {
 
 const url = processEnv("KYNA_DECODE_URL");
 if (url != null) {
-    const request = http.tryFetch(url);
-    if (request.error != null) {
+    const request = http.request(url);
+    if (! request.ok) {
         print("transport", request.error.code);
     } else {
-        const response = request.response;
+        const response = request.value;
         print("HTTP", response.status);
         if (response.ok) {
             describe(json.decode(response.text(), usersResponse));

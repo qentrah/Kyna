@@ -95,13 +95,14 @@ io.write("message.txt", "hello");
 print(io.copy("message.txt", "copy.txt"), io.read("copy.txt"), fs.read("message.txt"));
 print(http.value(), dependency.value(), value(), shadow(2));
 print(lib.get("{url}"), httpGet("{url}"));
+print(lib.request("mock://kyna/users").value.status);
 "#
     );
     let entry = root.join("main.ky");
     fs::write(&entry, &source).unwrap();
     successful(ky(root, &["add", "http", "--path", "./dependency"]));
     successful(ky(root, &["check"]));
-    let expected = "5 hello hello\n2 4 2 3\nhello local\n";
+    let expected = "5 hello hello\n2 4 2 3\nhello local\n200\n";
     assert_eq!(successful(ky(root, &["run"])), expected);
 
     let options = ModuleOptions {
@@ -169,6 +170,9 @@ fn bundled_import_diagnostics_and_directory_file_scopes() {
         ("use std::missing;", "K4004", "missing"),
         ("use std::io; io.missing();", "KSEM2404", "missing"),
         ("use std::math as http; http.json(0);", "KSEM2404", "json"),
+        ("http.request(\"http://localhost\");", "KSEM2404", "request"),
+        ("use std::http; http.request();", "KSEM1204", "request"),
+        ("use std::http; http.request(42);", "KSEM1205", "request"),
         ("use std::io; use std::math as io;", "K4003", "io"),
         ("use std::io; io.read = 0;", "K4003", "read"),
         ("use std::io; const io = 0;", "K4003", "io"),

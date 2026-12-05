@@ -88,6 +88,7 @@ pub(super) fn bundled_member(namespace: &str, member: &str) -> Option<&'static s
         ("io", "copy") => Some("copyFile"),
         ("io", _) => namespace_builtin("fs", member),
         ("http", "get") => Some("httpGet"),
+        ("http", "request") => Some("http.request"),
         _ => namespace_builtin(namespace, member),
     }
 }
@@ -131,14 +132,14 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
     })
 }
 
-pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnostic> {
+pub(super) fn call(name: Token<'_>, args: Vec<Value>, at: Token<'_>) -> Result<Value, Diagnostic> {
     use Type::{Array, Int, Void};
     if name.text == "argInt" {
         let [arg]: [Value; 1] = args
             .try_into()
-            .map_err(|_| name.error("argInt expects one argument"))?;
+            .map_err(|_| at.error("argInt expects one argument"))?;
         return Ok(Value::new(
-            Expr::ArgInt(Box::new(arg.require(Int, name)?)),
+            Expr::ArgInt(Box::new(arg.require(Int, at)?)),
             Int,
         ));
     }
@@ -162,9 +163,9 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnosti
         ));
     }
     let (runtime, params, result) = signature(name.text, args.len())
-        .ok_or_else(|| name.error(format!("unknown function '{}'", name.text)))?;
+        .ok_or_else(|| at.error(format!("unknown function '{}'", name.text)))?;
     if params.len() != args.len() {
-        return Err(name.coded(
+        return Err(at.coded(
             "KSEM1204",
             format!("incorrect argument count for '{}'", name.text),
         ));
@@ -172,7 +173,7 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnosti
     let operands = args
         .into_iter()
         .zip(params)
-        .map(|(a, t)| a.require(*t, name).map_err(|e| e.with_code("KSEM1205")))
+        .map(|(a, t)| a.require(*t, at).map_err(|e| e.with_code("KSEM1205")))
         .collect::<Result<_, _>>()?;
     Ok(Value::new(
         Expr::Builtin(Builtin { runtime }, operands),

@@ -141,8 +141,8 @@ pub fn service_xml_stringify(o: Object) -> Text {
     service_result(kyna_services::xml_stringify(&data)).into()
 }
 
-fn service_request(url: Text, options: Object) -> kyna_services::Result<Object> {
-    let data = kyna_services::fetch(&url, &service_data(&options.into())?)?;
+fn request_response(url: Text, options: Object) -> Result<Object, kyna_services::RequestError> {
+    let data = kyna_services::request(&url, &service_data(&options.into())?)?;
     let body: Text = data["__kynaResponseBody"].as_str().unwrap().into();
     let response = Object::from_value(service_value(data));
     let text = body.clone();
@@ -162,22 +162,22 @@ pub fn service_fetch_url(url: Text) -> Object {
     service_fetch(url, object(vec![]))
 }
 pub fn service_fetch(url: Text, options: Object) -> Object {
-    service_result(service_request(url, options))
+    request_response(url, options).unwrap_or_else(|error| fail(error.code, &error.message))
 }
 pub fn service_try_url(url: Text) -> Object {
     service_try_fetch(url, object(vec![]))
 }
 pub fn service_try_fetch(url: Text, options: Object) -> Object {
-    let (ok, response, error) = match service_request(url, options) {
+    let (ok, response, error) = match request_response(url, options) {
         Ok(r) => (member(r.clone().into(), "ok"), r.into(), Null.into()),
-        Err((code, msg)) => (
+        Err(error) => (
             false.into(),
             Null.into(),
             instance(
                 "Error",
                 vec![
-                    ("code".into(), Value::Text(code.into())),
-                    ("message".into(), Value::Text(msg.into())),
+                    ("code".into(), Value::Text(error.code.into())),
+                    ("message".into(), Value::Text(error.message.into())),
                     ("cause".into(), Null.into()),
                 ],
                 vec![],
@@ -188,6 +188,30 @@ pub fn service_try_fetch(url: Text, options: Object) -> Object {
     object(vec![
         ("ok".into(), ok),
         ("response".into(), response),
+        ("error".into(), error),
+    ])
+}
+pub fn service_request_url(url: Text) -> Object {
+    service_request(url, object(vec![]))
+}
+pub fn service_request(url: Text, options: Object) -> Object {
+    let (ok, value, error) = match request_response(url, options) {
+        Ok(response) => (true, response.into(), Null.into()),
+        Err(error) => (
+            false,
+            Null.into(),
+            object(vec![
+                ("kind".into(), Value::Text(error.kind.into())),
+                ("operation".into(), Value::Text("http.request".into())),
+                ("code".into(), Value::Text(error.code.into())),
+                ("message".into(), Value::Text(error.message.into())),
+            ])
+            .into(),
+        ),
+    };
+    object(vec![
+        ("ok".into(), ok.into()),
+        ("value".into(), value),
         ("error".into(), error),
     ])
 }

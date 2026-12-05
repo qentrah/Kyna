@@ -864,7 +864,16 @@ impl<'s> Parser<'s> {
     pub(super) fn call_builtin(
         &mut self,
         name: Token<'s>,
+        args: Vec<Value>,
+    ) -> Result<Value, Diagnostic> {
+        self.call_builtin_at(name, args, name)
+    }
+
+    pub(super) fn call_builtin_at(
+        &mut self,
+        name: Token<'s>,
         mut args: Vec<Value>,
+        at: Token<'s>,
     ) -> Result<Value, Diagnostic> {
         let value_index = match name.text {
             "push" | "enqueue" | "@array.push" => Some(1),
@@ -875,10 +884,7 @@ impl<'s> Parser<'s> {
             if index < args.len() {
                 let value = args.remove(index);
                 let element = self.contracts.elements[id];
-                args.insert(
-                    index,
-                    Value::new(self.coerce(value, element, name)?, element),
-                );
+                args.insert(index, Value::new(self.coerce(value, element, at)?, element));
             }
         }
         if matches!(
@@ -888,7 +894,7 @@ impl<'s> Parser<'s> {
             .is_some_and(|(_, params, _)| params.len() == args.len())
         {
             let result = self.collection_result(name, &args)?;
-            let mut call = super::builtins::call(name, args)?;
+            let mut call = super::builtins::call(name, args, at)?;
             if name.text == "reduce"
                 && (!result.dynamic() || matches!(result, Type::Num | Type::Optional(_)))
             {
@@ -897,7 +903,7 @@ impl<'s> Parser<'s> {
             call.ty = result;
             return Ok(call);
         }
-        super::builtins::call(name, args)
+        super::builtins::call(name, args, at)
     }
 
     fn collection_result(&mut self, name: Token<'s>, args: &[Value]) -> Result<Type, Diagnostic> {

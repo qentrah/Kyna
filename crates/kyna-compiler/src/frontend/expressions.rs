@@ -474,6 +474,7 @@ impl<'s> Parser<'s> {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
         let bundled = self.bundled.get(name.text).copied();
+        let mut builtin_at = name;
         if let Some(namespace) = bundled {
             if !self.take(".") {
                 return Err(name.coded("K4004", "expected a bundled namespace member"));
@@ -492,6 +493,7 @@ impl<'s> Parser<'s> {
             if self.peek().text == "=" {
                 return Err(member.coded("K4003", "cannot assign to an imported binding"));
             }
+            builtin_at = member;
             name = Token {
                 text: canonical,
                 ..member
@@ -509,7 +511,7 @@ impl<'s> Parser<'s> {
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
             let call = if bundled.is_some() {
-                self.call_builtin(name, args)?
+                self.call_builtin_at(name, args, builtin_at)?
             } else {
                 self.call(name, args)?
             };
@@ -527,9 +529,8 @@ impl<'s> Parser<'s> {
             if (1..=4).any(|arity| {
                 super::builtins::signature(name.text, arity) != Some((runtime, params, result))
             }) {
-                return Err(
-                    name.error("overloaded builtin value requires an explicit function wrapper")
-                );
+                return Err(if bundled.is_some() { builtin_at } else { name }
+                    .error("overloaded builtin value requires an explicit function wrapper"));
             }
             let body = Expr::Builtin(
                 super::Builtin { runtime },

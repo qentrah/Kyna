@@ -1,0 +1,28 @@
+# Run with the loopback fixture described in docs/networking.md.
+use std::http;
+use std::json;
+
+fn describe(result: object): void {
+    if (result.ok) {
+        const response = result.value;
+        print(response.method, response.status, response.ok,
+            response.headers["content-type"], response.text(), response.json().name,
+            result.error == null);
+    } else {
+        print(result.error.operation, result.error.kind, result.error.code, result.value == null);
+    }
+}
+
+const base: str = processEnv("KYNA_REQUEST_BASE_URL");
+describe(http.request(base + "/user"));
+describe(http.request(base + "/items", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Kyna": "fixture" },
+    body: json.stringify({ name: "Kyna" }),
+    timeout: 5000
+}));
+describe(http.request(base + "/missing-item"));
+describe(http.request(base + "/unavailable"));
+describe(http.request(base + "/timeout", { timeout: 200 }));
+describe(http.request(base + "/closed", { timeout: 5000 }));
+describe(http.request(base + "/user", { headers: { Accept: 42 } }));

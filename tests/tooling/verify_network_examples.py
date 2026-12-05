@@ -91,8 +91,50 @@ def verify_json_decode(
             print(f"json.decode {case}: verified")
 
 
+def verify_http_request(binary: pathlib.Path, source: pathlib.Path, env: dict[str, str]) -> None:
+    expected = (
+        'GET 200 true application/json {"name":"Ada"} Ada true\n'
+        'POST 201 true application/json {"name":"Kyna"} Kyna true\n'
+        'GET 404 false application/json {"name":"missing"} missing true\n'
+        'GET 503 false application/json {"name":"unavailable"} unavailable true\n'
+        'http.request timeout KNET2001 true\n'
+        'http.request transport KNET2001 true\n'
+        'http.request invalid_request KNET1003 true\n'
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        executable = pathlib.Path(directory) / ("request.exe" if os.name == "nt" else "request")
+        subprocess.run(
+            [str(binary), "build", str(source), "-o", str(executable), "--no-color"],
+            check=True,
+            env=env,
+        )
+        for mode, command, feed in (
+            ("native", [str(executable)], None),
+            (
+                "REPL",
+                [str(binary), "repl", "--no-interactive", "--no-color"],
+                source.read_text(encoding="utf-8") + "\n:quit\n",
+            ),
+        ):
+            result = subprocess.run(
+                command, input=feed, env=env, capture_output=True, text=True, timeout=15
+            )
+            stdout = result.stdout
+            if mode == "REPL":
+                stdout = stdout.partition("\n")[2].replace(">> ", "").replace(".. ", "")
+            if result.returncode != 0 or stdout != expected or result.stderr:
+                raise SystemExit(
+                    f"http.request {mode}: exit {result.returncode}, "
+                    f"expected={expected!r}, stdout={result.stdout!r}, stderr={result.stderr!r}"
+                )
+            print(f"http.request {mode}: verified")
+
+
 def verify_call_outcomes(
-    binary: pathlib.Path, source: pathlib.Path, decode_source: pathlib.Path | None = None
+    binary: pathlib.Path,
+    source: pathlib.Path,
+    decode_source: pathlib.Path | None = None,
+    request_source: pathlib.Path | None = None,
 ) -> None:
     release_timeout = threading.Event()
 
@@ -101,12 +143,33 @@ def verify_call_outcomes(
             if self.path == "/timeout":
                 release_timeout.wait()
                 return
+            if self.path == "/closed":
+                return
             status, body = {
                 "/user": (200, b'{"name":"Ada"}'),
                 "/missing": (404, b'{"message":"Not found"}'),
+                "/missing-item": (404, b'{"name":"missing"}'),
+                "/unavailable": (503, b'{"name":"unavailable"}'),
                 "/malformed": (200, b'{"name":'),
                 "/unusable": (200, b'{"users":[{"alias":null,"name":7}]}'),
             }[self.path]
+            self.reply(status, body)
+
+        def do_POST(self):
+            if (
+                self.path != "/items"
+                or self.headers.get("Content-Type") != "application/json"
+                or self.headers.get("X-Kyna") != "fixture"
+            ):
+                self.send_error(400)
+                return
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if body != b'{"name":"Kyna"}':
+                self.send_error(400)
+                return
+            self.reply(201, body)
+
+        def reply(self, status, body):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -175,6 +238,12 @@ def verify_call_outcomes(
                     print(f"{mode} /{path} (exit {result.returncode}): {stdout or diagnostic}")
                 if decode_source is not None:
                     verify_json_decode(binary, decode_source, env, server.server_port)
+                if request_source is not None:
+                    verify_http_request(
+                        binary,
+                        request_source,
+                        dict(env, KYNA_REQUEST_BASE_URL=f"http://127.0.0.1:{server.server_port}"),
+                    )
             finally:
                 release_timeout.set()
                 server.shutdown()
@@ -232,7 +301,12 @@ def main() -> int:
         f"compiled {len(sources)} network examples through native MIR; "
         f"ran {len(EXPECTED_OUTPUT)} deterministic checkpoints"
     )
-    verify_call_outcomes(binary, examples / "call_outcomes.kyna", examples / "json_decode.kyna")
+    verify_call_outcomes(
+        binary,
+        examples / "call_outcomes.kyna",
+        examples / "json_decode.kyna",
+        examples / "http_request.kyna",
+    )
     return 0
 
 

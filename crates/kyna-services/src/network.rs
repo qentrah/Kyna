@@ -2,7 +2,28 @@ use crate::{json, Data, Result};
 use std::time::Duration;
 use ureq::ResponseExt;
 
+#[derive(Debug)]
+pub struct RequestError {
+    pub kind: &'static str,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl From<crate::Error> for RequestError {
+    fn from((code, message): crate::Error) -> Self {
+        Self {
+            kind: "invalid_request",
+            code,
+            message,
+        }
+    }
+}
+
 pub fn fetch(url: &str, options: &Data) -> Result<Data> {
+    request(url, options).map_err(|error| (error.code, error.message))
+}
+
+pub fn request(url: &str, options: &Data) -> std::result::Result<Data, RequestError> {
     let opts = options.as_object().ok_or((
         "KNET1001",
         "fetch expects a URL and optional request-options object".into(),
@@ -51,14 +72,23 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
     let (status, final_url, headers, content) = if url == "mock://kyna/users" {
         (200,url.to_owned(),json!({"content-type":"application/json"}),r#"[{"id":1,"name":"Ada","active":true},{"id":2,"name":"Linus","active":false},{"id":3,"name":"Grace","active":true}]"#.to_owned())
     } else {
-        let failure = |msg: String| {
-            (
-                "KNET2001",
-                format!("{method} request failed during transfer: {msg}"),
-            )
+        let failure = |kind, msg: String| RequestError {
+            kind,
+            code: "KNET2001",
+            message: format!("{method} request failed during transfer: {msg}"),
+        };
+        let transfer_failure = |error: ureq::Error| {
+            let kind = match &error {
+                ureq::Error::BadUri(_) => "invalid_request",
+                ureq::Error::Timeout(_) => "timeout",
+                ureq::Error::Io(error) if error.kind() == std::io::ErrorKind::TimedOut => "timeout",
+                _ => "transport",
+            };
+            failure(kind, error.to_string())
         };
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err(failure(
+                "invalid_request",
                 "unsupported URL scheme; expected http or https".into(),
             ));
         }
@@ -71,10 +101,10 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
             .build();
         let req = builder
             .body(body.unwrap_or_default())
-            .map_err(|e| failure(e.to_string()))?;
+            .map_err(|e| failure("invalid_request", e.to_string()))?;
         let mut res = ureq::Agent::new_with_config(config)
             .run(req)
-            .map_err(|e| failure(e.to_string()))?;
+            .map_err(transfer_failure)?;
         let status = res.status().as_u16();
         let effective = res.get_uri().to_string();
         let mut headers = serde_json::Map::new();
@@ -86,7 +116,7 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
             .with_config()
             .limit(u64::MAX)
             .read_to_string()
-            .map_err(|e| failure(e.to_string()))?;
+            .map_err(transfer_failure)?;
         (status, effective, Data::Object(headers), content)
     };
     Ok(

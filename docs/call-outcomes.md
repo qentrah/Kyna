@@ -39,6 +39,12 @@ The 404 fixture produces a missing-member error when the status check is skipped
 
 `fetch` and `http.fetch` return the full response for completed transfers, including 4xx and 5xx, and raise on request failure. `httpGet` and `http.get` return the body as text and inherit the same request failure behavior. `http.tryFetch` and `fetchResult` return `{ ok, response, error }`, where `ok` means 2xx and a completed 404 has a response and a null error. `response.json()` and `jsonParse` raise `K5100` for malformed JSON. `parseIP` returns a canonical IPv4 string or null for invalid input. A new outcome-based IP parser should return a distinguishable invalid-address error so a caller can tell an IP conversion failure from a failed request or JSON decode.
 
-For [issue #37](https://github.com/qentrah/Kyna/issues/37), the new named HTTP operation should return an outcome containing a response on any completed transfer, including 404. The response preserves status, headers and body. Request validation and transport failures produce typed errors, with timeout distinguishable within transport failures. The application can inspect status and turn it into successful absence or a status error. The public name, migration diagnostics and alias lifecycle belong to #37.
+[Issue #37](https://github.com/qentrah/Kyna/issues/37) introduces
+[`http.request`](networking.md) with an object outcome. Its success case
+contains a response on any completed transfer, including 404. Its failure
+case carries the operation, a stable kind and code, and a message. A timeout
+has a distinct kind. The application can inspect the status and turn it
+into successful absence or a status error. The networking guide records the
+[diagnostics and alias lifecycle](networking.md#migrating-existing-http-clients).
 
 For [issue #40](https://github.com/qentrah/Kyna/issues/40), [`json.decode`](networking.md#decoding-a-json-body-against-a-shape) returns its own outcome. A successful request with status 200 can still be followed by a decode failure. The decode error retains its kind and operation, with a parse location for malformed JSON or a path and expected and actual types for a shape mismatch. Return the error object intact when adding lookup context or propagating it.

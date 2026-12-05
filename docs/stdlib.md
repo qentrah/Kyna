@@ -33,7 +33,7 @@ operation's current signatures, overloads, results, errors and host capabilities
 | Bundled path | Member → existing operation | Runtime dispatch |
 | --- | --- | --- |
 | `std::io` | `read` → `readFile`, `write` → `writeFile`, `readJson` → `readJsonFile`, `writeJson` → `writeJsonFile`, `copy` → `copyFile`, `createDirectory` → `createDirectory`, `exists` → `fileExists`, `remove` → `removePath`, `list` → `listDirectory` | `read_file`, `write_file`, `service_read_json`, `service_write_json`, `copy_file`, `create_directory`, `file_exists`, `remove_path`, `list_directory` |
-| `std::http` | `get` → `httpGet`, `fetch` → `fetch`, `tryFetch` → `fetchResult`, `server` → `httpServer`, `response` → `httpResponse`, `json` → `httpJson`, `redirect` → `httpRedirect` | `service_http_get`, `service_fetch_url` / `service_fetch`, `service_try_url` / `service_try_fetch`, `service_server` / `service_server_options`, `service_reply` / `service_reply_options`, `service_reply_json` / `service_reply_json_status`, `service_redirect` / `service_redirect_status` |
+| `std::http` | `request` → `http.request`, `get` → `httpGet`, `fetch` → `fetch`, `tryFetch` → `fetchResult`, `server` → `httpServer`, `response` → `httpResponse`, `json` → `httpJson`, `redirect` → `httpRedirect` | `service_request_url` / `service_request`, `service_http_get`, `service_fetch_url` / `service_fetch`, `service_try_url` / `service_try_fetch`, `service_server` / `service_server_options`, `service_reply` / `service_reply_options`, `service_reply_json` / `service_reply_json_status`, `service_redirect` / `service_redirect_status` |
 | `std::collections` | `sort` → `sort`, `unique` → `unique` | `sorted` / `sort_with`, `unique` |
 | `std::console` | `log` → `log` | `log` |
 | `std::crypto` | `sha256` → `cryptoSha256` | `service_sha256` |
@@ -91,7 +91,7 @@ Kyna includes the following standard-library functions.
 - `processRun(command)`, `build(command)`, `processEnv(name)`, `sleep(milliseconds)`, `wait(milliseconds)`, and `timeSleep(milliseconds)`
 - `clockMs()` and `timeNow()` for monotonic millisecond and nanosecond timestamps, plus `measure(fn)` and `profileLog(label, value)` for timing code
 - `os.name()`, `os.architecture()`, `os.cwd()`, `terminal.interactive()`, and `terminal.supportsColor()` through the injected host-information capability
-- `httpGet(url)` for a raw response body and `fetch(url)` for a response object with `ok`, `status`, `url`, `text()`, and `json()`
+- `http.request(url, options?)` via `use std::http;` for a [structured HTTP request outcome](networking.md). Existing client aliases follow the [migration guide](networking.md#migrating-existing-http-clients).
 - `parseIP(text)` returns a canonical IPv4 string or `null` when the text is not a valid address
 - `jsonParse`, `jsonStringify`, `process.json`, `process.stringify`, `process.run`, and `process.env`
 - `toml.parse`, `toml.stringify`, `xml.parse`, and `xml.stringify`, with canonical
