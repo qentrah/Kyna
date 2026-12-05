@@ -20,7 +20,7 @@ try {
 
 `db.query(connection, sql, parameters?)` and `db.execute(...)` return an object containing `rows`, `affectedRows`, and `command`. Every row is a closed Kyna object. PostgreSQL null, boolean, integer, floating-point, and text values become their corresponding Kyna values. Decimal/numeric, JSON, UUID, date, time, and unknown PostgreSQL types remain strings so precision or representation is never changed silently; use `json.parse` for JSON columns.
 
-Parameters accept `null`, booleans, numbers, strings, and characters. Values are sent through PostgreSQL parameter binding. Never construct SQL by concatenating untrusted input. The `K2610` lint warns when SQL text is dynamic, and database calls outside `try` produce `K2601`.
+Parameters accept `null`, booleans, numbers, strings, and characters. Values are sent through PostgreSQL parameter binding. Never construct SQL by concatenating untrusted input. The codes for dynamic SQL (`K2610`) and fallible calls outside `try` (`K2601`) are [reserved in the current checker](diagnostics.md#best-practice-warnings).
 
 Database failures use `KDB2001` and include the operation phase, SQLSTATE/native code, retry classification, source span, and runtime call frame. Connection strings are not included in Kyna's diagnostic message. Applications should obtain credentials from environment or a secret provider rather than committing them to source.
 
