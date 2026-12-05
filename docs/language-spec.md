@@ -42,7 +42,50 @@ For runnable examples of array declarations, typed rows, and slicing, see the
 
 ## Functions and control flow
 
-Parameters always have types and calls always use parentheses. Return annotations are optional for safely inferred functions and mandatory contracts when present. `if` requires a parenthesized condition and braced branches and supports `else if` chains. `while` and `loop (init; condition; increment)` are statements. `break` and `continue` may name a loop label. `switch` selects among constant case values: each arm is `case VALUE: { ... }`, the optional `default` arm must come last, and control does not fall through. `await expr` is a unary prefix operator that binds a pending result (currently a synchronous pass-through that lets `await fetch(...)` style code read naturally; see `examples/language/await_and_network.kyna`). `match` currently accepts literal and `_` arms; arms use `=>` and terminate with `;`. `throw value;` raises a typed `Error`; non-Error values become an Error whose `cause` is the original value. `catch (failure)` receives that Error and may inspect `failure.code`, `failure.message`, and `failure.cause`. `finally` runs on normal completion, return, caught failure, and rethrow. VM-generated failures use the same exception path and are catchable. `if` is expression-capable; loops are not.
+Parameters always have types and calls always use parentheses. Return annotations are optional for safely inferred functions and mandatory contracts when present. `if` requires a parenthesized condition and braced branches and supports `else if` chains. `while` and `loop (init; condition; increment)` are statements. `break` and `continue` may name a loop label. `switch` selects among constant case values: each arm is `case VALUE: { ... }`, the optional `default` arm must come last, and control does not fall through. `await expr` is a unary prefix operator that binds a pending result (currently a synchronous pass-through that lets `await fetch(...)` style code read naturally; see `examples/language/await_and_network.kyna`). `throw value;` raises a typed `Error`; non-Error values become an Error whose `cause` is the original value. `catch (failure)` receives that Error and may inspect `failure.code`, `failure.message`, and `failure.cause`. `finally` runs on normal completion, return, caught failure, and rethrow. VM-generated failures use the same exception path and are catchable. `if` is expression-capable; loops are not.
+
+### Match expressions
+
+A `match` arm has the form `pattern => result;`. A pattern is either `_`
+(the wildcard) or an expression whose type fits the subject type. Numeric
+subject and pattern types may also be compared with one another. An
+expression pattern uses the same equality rules as `==`.
+
+`match` evaluates its subject once, then evaluates expression patterns in
+source order until one compares equal to the subject. Only the selected
+arm's result is evaluated. If no expression pattern matches, the wildcard
+selects its result. The wildcard must be last. Pattern expressions run at
+runtime, so calls in a reached pattern can print, mutate state, or throw
+just as they can elsewhere. Patterns after the selected arm are skipped.
+
+```kyna
+fn candidate(): int {
+    print("checking candidate");
+    return 3;
+}
+
+fn label(value: int): str {
+    return match (value) {
+        0 => "zero";
+        1 + 1 => "two";
+        candidate() => "three";
+        _ => "other";
+    };
+}
+
+print(label(0)); # zero
+print(label(2)); # two
+print(label(3)); # checking candidate, then three
+```
+
+The checker requires a wildcard unless a `bool` subject has both `true`
+and `false` as literal patterns. After both Boolean literals, a wildcard
+is rejected as unreachable and later expression patterns cannot run.
+Duplicate detection compares literal pattern values, including signed
+numeric literals. Computed patterns such as `1 + 1` and `candidate()`
+are type-checked. Their results do not count toward duplicate detection
+or exhaustiveness, even when an expression would always return a literal
+value.
 
 ## Objects and classes
 

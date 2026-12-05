@@ -28,6 +28,8 @@ interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"
 type-param    ::= IDENT ;
 type          ::= IDENT ("<" type ("," type)* ">")? ("?")? ("|" type)* ;
 switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block | "default" ":" block )+ "}" ;
+match-expr    ::= "match" "(" expression ")" "{" match-arm+ "}" ;
+match-arm     ::= ("_" | expression) "=>" expression ";" ;
 await-expr    ::= "await" unary ;
 ```
 
@@ -36,6 +38,10 @@ initializer only with the explicit annotation `: any`.
 The compiler accepts `var value: any;` and rejects `var value: int;`.
 An unannotated declaration such as `var value;` needs an initializer to
 infer its type. See [Bindings and types](language-spec.md#bindings-and-types).
+
+In a `match` arm, `0`, `1 + 1`, and `candidate()` are all expression
+patterns. The checker requires a compatible subject and pattern type and
+applies the [match exhaustiveness rules](language-spec.md#match-expressions).
 
 The legacy spellings `let` (§ mutability), `set` (immutability), and `func`
 (function) are accepted as aliases of `var`, `const`, and `fn`. See

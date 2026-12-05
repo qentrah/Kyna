@@ -329,6 +329,118 @@ fn check_stdin_accepts_distinct_negative_match_patterns() {
 }
 
 #[test]
+fn match_expression_patterns_run_in_source_order_in_native_and_repl() {
+    let source = r#"
+fn trace(label: str, value: int): int {
+    print(label);
+    return value;
+}
+
+fn label(value: int): int {
+    return match (trace("subject", value)) {
+        0 => 10;
+        1 + 1 => 20;
+        trace("first pattern", 3) => trace("first result", 30);
+        trace("second pattern", 4) => trace("second result", 40);
+        _ => trace("fallback", 50);
+    };
+}
+
+print(label(0));
+print(label(2));
+print(label(3));
+print(label(4));
+print(label(5));
+"#;
+    let check = check_stdin_json(source);
+    assert!(check.status.success(), "{check:?}");
+
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("match-expressions.ky");
+    fs::write(&file, source).unwrap();
+    let cli = env!("CARGO_BIN_EXE_ky");
+    let native = Command::new(cli).arg(&file).output().unwrap();
+    assert!(native.status.success(), "{native:?}");
+    let expected = [
+        "subject",
+        "10",
+        "subject",
+        "20",
+        "subject",
+        "first pattern",
+        "first result",
+        "30",
+        "subject",
+        "first pattern",
+        "second pattern",
+        "second result",
+        "40",
+        "subject",
+        "first pattern",
+        "second pattern",
+        "fallback",
+        "50",
+    ];
+    assert_eq!(
+        String::from_utf8(native.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        expected
+    );
+
+    let mut repl = Command::new(cli)
+        .args(["repl", "--no-interactive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let submission = source.replace('\n', " ");
+    writeln!(repl.stdin.take().unwrap(), "{submission}\n:quit").unwrap();
+    let output = repl.wait_with_output().unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (_, transcript) = stdout.split_once('\n').unwrap();
+    let results = transcript
+        .strip_prefix(">> ")
+        .and_then(|text| text.strip_suffix(">> "))
+        .unwrap();
+    assert_eq!(results.lines().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn check_stdin_limits_match_analysis_to_literal_patterns() {
+    let output = check_stdin_json(
+        "fn candidate(): int { return 2; }\n\
+         print(match (2) { 2 => 1; 1 + 1 => 2; candidate() => 3; _ => 4; });",
+    );
+    assert!(output.status.success(), "{output:?}");
+
+    for pattern in ["!true", "candidate()"] {
+        let source = format!(
+            "fn candidate(): bool {{ return false; }}\n\
+             print(match (false) {{ true => 1; {pattern} => 2; }});"
+        );
+        let output = check_stdin_json(&source);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(report["diagnostics"][0]["code"], "KSEM1401", "{report}");
+    }
+
+    let output = check_stdin_json(
+        "fn candidate(): str { return \"two\"; }\n\
+         print(match (2) { candidate() => 1; _ => 0; });",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(report["diagnostics"][0]["code"], "KSEM1404", "{report}");
+}
+
+#[test]
 fn check_stdin_reports_redundant_boolean_match_wildcard() {
     for (first, second) in [("true", "false"), ("false", "true")] {
         let source = format!(
