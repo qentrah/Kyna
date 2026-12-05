@@ -18,7 +18,7 @@ impl<'s> Parser<'s> {
                 .iter()
                 .any(|(label, _, _)| *label == Some(name.text))
             {
-                return Err(name.error("loop label already active"));
+                return Err(name.coded("KSEM1303", "loop label already active"));
             }
             Some(name.text)
         } else {

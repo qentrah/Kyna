@@ -114,6 +114,44 @@ fn check_stdin_matches_the_editor_json_contract() {
 }
 
 #[test]
+fn check_stdin_reports_duplicate_active_loop_label() {
+    let source = "outer: loop {\n    outer: loop { break; }\n    break;\n}\n";
+    let mut process = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .args(["check", "-", "--diagnostic-format", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let output = process.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(payload["schema"], "kyna.diagnostic/v1");
+    let diagnostics = payload["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{payload}");
+    let error = &diagnostics[0];
+    assert_eq!(error["code"], "KSEM1303");
+    assert_eq!(error["severity"], "error");
+    assert_eq!(error["message"], "loop label already active");
+    let start = source.rfind("outer").unwrap();
+    assert_eq!(
+        error["range"],
+        serde_json::json!({
+            "bytes": {"start": start, "end": start + "outer".len()},
+            "start": {"line": 2, "column": 5},
+            "end": {"line": 2, "column": 10},
+        })
+    );
+}
+
+#[test]
 fn modules_resolve_aliases_visibility_cycles_and_single_initialization() {
     let root = tempfile::tempdir().unwrap();
     let write = |name: &str, code: &str| fs::write(root.path().join(name), code).unwrap();
