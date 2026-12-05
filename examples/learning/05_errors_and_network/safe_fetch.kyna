@@ -1,9 +1,13 @@
-# tryFetch converts validation/transport failures into an Error value.
-const result = http.tryFetch("invalid://learning-example", { timeout: 1000 });
-if (result.ok) {
-    print("request", result.response.status);
-} else {
-    print("request error", result.error.code, result.response == null);
-}
+# Set KYNA_LEARNING_FETCH_URL to try an endpoint that returns a JSON object with a name.
+const endpoint = processEnv("KYNA_LEARNING_FETCH_URL");
+const url = if (endpoint == null) { "invalid://learning-example" } else { endpoint } ;
+const result = http.tryFetch(url, { timeout: 1000 } );
 
-const apiKey = processEnv("KYNA_API_KEY");
+if (result.error != null) {
+    print("transport error", result.error.code);
+} else if (! result.ok) {
+    print("HTTP error", result.response.status);
+} else {
+    const body = result.response.json();
+    print("request", result.response.status, body.name);
+}

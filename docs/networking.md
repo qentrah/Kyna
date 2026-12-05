@@ -90,7 +90,7 @@ Use `http.tryFetch(url, options)` or its global alias `fetchResult(url, options)
 - `response`: the normal response object when transport completed, otherwise `null`;
 - `error`: a typed Kyna `Error` for validation, DNS, TLS, connection, or timeout failure, otherwise `null`.
 
-HTTP responses such as 401 and 500 remain available in `response`; they do not become transport errors. Use ordinary `fetch` when the caller should catch or propagate failures. See `examples/network/fetch_result.kyna` for both paths.
+HTTP responses such as 401 and 500 remain available in `response`, with `error` set to `null`. Use ordinary `fetch` when the caller should catch or propagate failures. The [safe fetch lesson](../examples/learning/05_errors_and_network/safe_fetch.kyna) shows how to report transport errors and HTTP statuses, and how to decode a successful JSON response. Set `KYNA_LEARNING_FETCH_URL` to try the lesson with your own endpoint.
 
 ## Awaiting a network result
 
