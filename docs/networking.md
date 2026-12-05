@@ -182,3 +182,5 @@ try {
 ```
 
 `await` currently passes synchronous results through, so `await fetch(...)` code compiles as native code. An event loop is tracked separately in `docs/implementation-status.md`. See `examples/language/await_and_network.kyna` for a deterministic `await` computation and `await fetch(...).json()` pair.
+
+The [call outcomes decision](call-outcomes.md) specifies synchronous defaults and failure handling for new APIs and provides a runnable offline user-lookup example.

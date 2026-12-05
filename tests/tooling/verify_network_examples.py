@@ -3,9 +3,14 @@
 
 from __future__ import annotations
 
+import argparse
+import os
 import pathlib
 import subprocess
 import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 EXPECTED_OUTPUT = {
@@ -39,9 +44,102 @@ def invoke(binary: pathlib.Path, command: str, source: pathlib.Path):
     )
 
 
+def verify_call_outcomes(binary: pathlib.Path, source: pathlib.Path) -> None:
+    release_timeout = threading.Event()
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/timeout":
+                release_timeout.wait()
+                return
+            status, body = {
+                "/user": (200, b'{"name":"Ada"}'),
+                "/missing": (404, b'{"message":"Not found"}'),
+                "/malformed": (200, b'{"name":'),
+            }[self.path]
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    env = os.environ.copy()
+    ignored_env = {"http_proxy", "https_proxy", "all_proxy", "kyna_diagnostic_format"}
+    for key in list(env):
+        if key.lower() in ignored_env:
+            del env[key]
+    env["CARGO_NET_OFFLINE"] = "true"
+
+    cases = [
+        ("checked", "user", "Ada", None),
+        ("checked", "missing", "user absent", None),
+        ("checked", "timeout", "transport KNET2001", None),
+        ("checked", "malformed", "decode K5100", None),
+        ("unchecked", "user", "Ada", None),
+        ("unchecked", "missing", "", "KRT2002"),
+        ("unchecked", "timeout", "", "KNET2001"),
+        ("unchecked", "malformed", "", "K5100"),
+        ("discarded", "missing", "continued", None),
+        ("discarded", "timeout", "continued", None),
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        executable = pathlib.Path(directory) / ("outcomes.exe" if os.name == "nt" else "outcomes")
+        subprocess.run(
+            [str(binary), "build", str(source), "-o", str(executable), "--no-color"],
+            check=True,
+            env=env,
+        )
+        with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                for mode, path, stdout, code in cases:
+                    result = subprocess.run(
+                        [str(executable)],
+                        env=dict(
+                            env,
+                            KYNA_OUTCOME_URL=f"http://127.0.0.1:{server.server_port}/{path}",
+                            KYNA_OUTCOME_MODE=mode,
+                        ),
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    expected_output = f"{stdout}\n" if stdout else ""
+                    diagnostic = result.stderr.splitlines()[0] if result.stderr else ""
+                    matches_error = diagnostic.startswith(f"{code}:") if code else not diagnostic
+                    timeout_case = code == "KNET2001" and path == "timeout"
+                    if (
+                        result.returncode != (1 if code else 0)
+                        or result.stdout != expected_output
+                        or not matches_error
+                        or (timeout_case and "timeout" not in diagnostic.lower())
+                    ):
+                        raise SystemExit(
+                            f"{mode} /{path}: exit {result.returncode}, "
+                            f"stdout={result.stdout!r}, stderr={result.stderr!r}"
+                        )
+                    print(f"{mode} /{path} (exit {result.returncode}): {stdout or diagnostic}")
+            finally:
+                release_timeout.set()
+                server.shutdown()
+                worker.join()
+
+
 def main() -> int:
-    binary = pathlib.Path(sys.argv[1]).resolve()
-    examples = pathlib.Path(sys.argv[2]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=pathlib.Path)
+    parser.add_argument("examples", type=pathlib.Path)
+    parser.add_argument("--outcomes-only", action="store_true")
+    args = parser.parse_args()
+    binary = args.binary.resolve()
+    examples = args.examples.resolve()
+    if args.outcomes_only:
+        verify_call_outcomes(binary, examples / "call_outcomes.kyna")
+        return 0
     failures: list[str] = []
     sources = sorted(examples.glob("*.kyna"))
 
@@ -82,6 +180,7 @@ def main() -> int:
         f"compiled {len(sources)} network examples through native MIR; "
         f"ran {len(EXPECTED_OUTPUT)} deterministic checkpoints"
     )
+    verify_call_outcomes(binary, examples / "call_outcomes.kyna")
     return 0
 
 
