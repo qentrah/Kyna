@@ -1,0 +1,27 @@
+intf Product {
+    title: str;
+    price: int;
+}
+
+fn descending(left: int, right: int): bool {
+    return left > right;
+}
+
+fn cheaper(left: Product, right: Product): bool {
+    return left.price < right.price;
+}
+
+const numbers = [3, 1, 2, 1];
+print("ascending", sort(numbers));
+print("descending", sort(numbers, descending));
+print("input numbers", numbers);
+
+const products: array < Product > = [
+{ title: "notebook", price: 7 } ,
+{ title: "pencil", price: 2 } ,
+{ title: "eraser", price: 2 } ,
+{ title: "folder", price: 5 }
+];
+const ordered = bubbleSort(products, cheaper);
+print("by price", ordered [0].title, ordered [1].title, ordered [2].title, ordered [3].title);
+print("input products", products [0].title, products [1].title, products [2].title, products [3].title);

@@ -3,8 +3,8 @@ fn affordable(product: any): bool {
     return product.price < 100;
 }
 
-fn laterPrice(left: any, right: any): bool {
-    return left.price > right.price;
+fn earlierPrice(left: any, right: any): bool {
+    return left.price < right.price;
 }
 
 fn productTitle(product: any): str {
@@ -25,7 +25,7 @@ fn main(): void {
         console.log("saved", len(persistedProducts), "files", fs.list("fake-store-output"));
 
         const affordableProducts = filter(products, affordable);
-        const sortedProducts = bubbleSort(affordableProducts, laterPrice);
+        const sortedProducts = bubbleSort(affordableProducts, earlierPrice);
         console.log("filtered", len(affordableProducts), "lowest", sortedProducts[0].title);
         print("called", call(productTitle, [sortedProducts[0]]));
 

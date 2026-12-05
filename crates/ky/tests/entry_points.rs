@@ -517,6 +517,69 @@ print(label(5));
 }
 
 #[test]
+fn sorting_is_stable_and_nonmutating_in_native_and_repl() {
+    let source = concat!(
+        include_str!("../../../examples/standard_library/sorting.kyna"),
+        r#"
+const copy = sort(numbers);
+copy[0] = 9;
+print("separate array", numbers[0], copy[0]);
+print("strings", bubbleSort(["z", "a", "é"]));
+print("empty", len(sort([])));
+const numeric = sort([math.sqrt(-1.0), 3, 1.5, 1]);
+print("numeric", numeric[0], numeric[1], numeric[2], numeric[3] == numeric[3]);
+const mixed = [2, "b", 1];
+try { sort(mixed); } catch (failure) { print("mixed", failure.code); }
+print("input mixed", mixed);
+try { sort([true]); } catch (failure) { print("singleton", failure.code); }
+"#
+    );
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("sorting.ky");
+    fs::write(&file, source).unwrap();
+    let cli = env!("CARGO_BIN_EXE_ky");
+    let native = Command::new(cli).arg(&file).output().unwrap();
+    assert!(
+        native.status.success() && native.stderr.is_empty(),
+        "{native:?}"
+    );
+    let expected = [
+        "ascending [1, 1, 2, 3]",
+        "descending [3, 2, 1, 1]",
+        "input numbers [3, 1, 2, 1]",
+        "by price pencil eraser folder notebook",
+        "input products notebook pencil eraser folder",
+        "separate array 3 9",
+        "strings [a, z, é]",
+        "empty 0",
+        "numeric 1 1.5 3 false",
+        "mixed KCOL1007",
+        "input mixed [2, b, 1]",
+        "singleton KCOL1007",
+    ];
+    let native_stdout = String::from_utf8(native.stdout).unwrap();
+    assert_eq!(native_stdout.lines().collect::<Vec<_>>(), expected);
+
+    let mut repl = Command::new(cli)
+        .args(["repl", "--no-interactive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let submission = source.replace('\n', " ");
+    writeln!(repl.stdin.take().unwrap(), "{submission}\n:quit").unwrap();
+    let output = repl.wait_with_output().unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (_, transcript) = stdout.split_once('\n').unwrap();
+    assert_eq!(transcript, format!(">> {native_stdout}>> "));
+}
+
+#[test]
 fn check_stdin_limits_match_analysis_to_literal_patterns() {
     let output = check_stdin_json(
         "fn candidate(): int { return 2; }\n\

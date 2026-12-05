@@ -28,6 +28,33 @@ Kyna includes the following standard-library functions.
 
 Collection callbacks and comparators share the active runtime heap and preserve mutable captures. The host services crate implements HTTP with ureq and rustls, PostgreSQL with the postgres driver, and TOML, XML and JSON with Rust libraries. Format parsing and serialization return ordinary Kyna values. See the [networking guide](networking.md), [database guide](database.md) and [examples](../examples/language/) for usage.
 
+### Sorting
+
+`sort(values)` sorts numbers in ascending numeric order and strings in
+ascending lexicographic order. Integers and floats can appear together. NaNs
+sort after other numbers and tie with one another. Empty arrays are valid.
+Mixing strings with numbers or including any other type raises `KCOL1007`,
+even when the array contains just one unsupported value.
+
+`sort(values, comesBefore)` uses a two-argument callback. A truthy result from
+`comesBefore(left, right)` means `left` comes before `right`. If both argument
+orders give a falsy result, the values tie. Use a consistent, transitive
+ordering, such as `left < right` for ascending numbers or `left > right` for
+descending numbers. Use strict comparisons so equal keys tie. The callback
+can order objects by a typed field or handle mixed element types. It may be
+called in either direction and multiple times. Keep ordering keys fixed while
+sorting.
+
+Both forms are stable. Values that tie keep their input order. The result is
+a new outer array, and sorting leaves the input array's order unchanged.
+Nested arrays and objects are shared with the input. `bubbleSort` is a
+compatibility alias for both forms of `sort`, with no algorithm guarantee.
+
+Run [the sorting example](../examples/standard_library/sorting.kyna) with
+`ky run examples/standard_library/sorting.kyna` to see ascending and descending
+numbers, records sorted by a typed price field with ties in input order, and
+the original arrays.
+
 ### Square root
 
 `math.sqrt(value: float): float` computes the floating-point square root. Negative inputs other than negative zero produce NaN.
