@@ -600,6 +600,61 @@ print(c.value(), C.label());
 }
 
 #[test]
+fn class_exports_are_independent_of_member_visibility() {
+    let root = tempfile::tempdir().unwrap();
+    let item = root.path().join("item.kyna");
+    let main = root.path().join("main.kyna");
+    let item_source = include_str!("../../../examples/modules/classes/item.kyna");
+    let main_source = include_str!("../../../examples/modules/classes/main.kyna");
+    fs::write(&item, item_source).unwrap();
+    fs::write(&main, main_source).unwrap();
+
+    let invoke = |command: &str, file: &str, options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ky"))
+            .current_dir(root.path())
+            .args([command, file])
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    let checked = invoke("check", "main.kyna", &[]);
+    assert!(checked.status.success(), "{checked:?}");
+    let run = invoke("run", "main.kyna", &[]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"Notebook\n");
+
+    let check_error = |file, code, message, line, column| {
+        let output = invoke("check", file, &["--diagnostic-format", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = report["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{report}");
+        let error = &diagnostics[0];
+        assert_eq!(error["code"], code, "{report}");
+        assert_eq!(error["message"], message, "{report}");
+        assert_eq!(
+            error["range"]["start"],
+            serde_json::json!({ "line": line, "column": column }),
+            "{report}"
+        );
+    };
+
+    fs::write(&main, format!("{main_source}print(item.name);\n")).unwrap();
+    check_error("main.kyna", "K0000", "inaccessible field", 5, 12);
+    fs::write(&main, main_source).unwrap();
+    fs::write(&item, item_source.replacen("export class", "class", 1)).unwrap();
+    let checked = invoke("check", "item.kyna", &[]);
+    assert!(checked.status.success(), "{checked:?}");
+    check_error("main.kyna", "K4004", "module does not export 'Item'", 1, 1);
+    fs::write(
+        &item,
+        item_source.replacen("export class", "public class", 1),
+    )
+    .unwrap();
+    check_error("item.kyna", "K0000", "expected an identifier", 1, 1);
+}
+
+#[test]
 fn modules_resolve_aliases_visibility_cycles_and_single_initialization() {
     let root = tempfile::tempdir().unwrap();
     let write = |name: &str, code: &str| fs::write(root.path().join(name), code).unwrap();

@@ -1,0 +1,11 @@
+export class Item {
+    private name: str;
+
+    public init(name: str): void {
+        self.name = name;
+    }
+
+    public fn label(): str {
+        return self.name;
+    }
+}

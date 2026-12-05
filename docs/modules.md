@@ -35,6 +35,37 @@ A directory passed to `ky check` or `ky run` is a **package**: every `*.kyna` fi
 
 Source files may use the `.kyna`/`.ky` extension for program modules and `.kyna.d`/`.d.ky`/`.ky.d` for ambient type-definition files. Type-definition files contribute compile-time interfaces only and are never executed.
 
+## Exporting classes
+
+`export class Item` makes the name `Item` available to importing modules.
+A class omitted from the module's exports stays local, even if it has public
+members. `public class Item {}` is a syntax error. Existing `class` and
+`export class` declarations keep their meaning.
+
+Member visibility applies independently to fields, constructors, and methods.
+`public` allows access from outside the class, `protected` allows access
+from the class and its subclasses, and `private` restricts access to the
+class itself. Members default to `private`.
+
+In the two-file example, `item.kyna` exports `Item` with a public constructor
+and a public `label()` method that reads a private field. `main.kyna` imports
+and constructs `Item`, then prints its label.
+[item.kyna](../examples/modules/classes/item.kyna) · [main.kyna](../examples/modules/classes/main.kyna)
+
+Run these commands from the repository root. The second command prints `Notebook`.
+
+```sh
+ky check examples/modules/classes/main.kyna
+ky run examples/modules/classes/main.kyna
+```
+
+Change `export class Item` to `class Item` in `item.kyna` and run the check
+again. The import fails with diagnostic `K4004`.
+
+```text
+<repo>/examples/modules/classes/main.kyna:1:1: module does not export 'Item'
+```
+
 ## Type imports and exports
 
 `t.ky` is an ordinary module filename. Exported interfaces and aliases can live

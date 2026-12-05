@@ -9,7 +9,8 @@ import-list   ::= "import" "{" import-specifier ("," import-specifier)* "}" "fro
 import-specifier ::= IDENT ("as" IDENT)? ;
 import-default   ::= "import" IDENT "from" STRING ";" ;
 import-namespace ::= "import" "*" "as" IDENT "from" STRING ";" ;
-declaration   ::= "export"? modifiers* ( variable | function | class | interface ) | statement ;
+declaration   ::= "export"? ( variable | function | class | interface )
+                | ("abstract" | "final") class | statement ;
 export-list   ::= "export" "{" IDENT ("," IDENT)* "}" ";" ;
 export-default-var ::= "export" "default" (variable | function | class | interface) ;
 variable      ::= ("var" | "const") IDENT (":" type)? ("=" expression)? ";" ;
@@ -32,6 +33,11 @@ match-expr    ::= "match" "(" expression ")" "{" match-arm+ "}" ;
 match-arm     ::= ("_" | expression) "=>" expression ";" ;
 await-expr    ::= "await" unary ;
 ```
+
+Use `export class` to make a class available to other modules. A declaration
+such as `public class Item {}` is a syntax error. The visibility modifiers
+`public`, `protected`, and `private` apply to class members. See
+[Exporting classes](modules.md#exporting-classes).
 
 In the `variable` production, both `var` and `const` may omit the
 initializer only with the explicit annotation `: any`.
