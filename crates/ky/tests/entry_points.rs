@@ -329,6 +329,47 @@ fn check_stdin_accepts_distinct_negative_match_patterns() {
 }
 
 #[test]
+fn check_stdin_reports_redundant_boolean_match_wildcard() {
+    for (first, second) in [("true", "false"), ("false", "true")] {
+        let source = format!(
+            "fn f(b: bool): int {{ return match (b) {{\n    {first} => 1;\n    {second} => 2;\n    _ => \"dead\";\n}}; }}"
+        );
+        let output = check_stdin_json(&source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{payload}");
+        let error = &diagnostics[0];
+        assert_eq!(error["code"], "KSEM1402");
+        assert_eq!(
+            error["message"],
+            "match wildcard is unreachable after both boolean literals"
+        );
+        let start = source.find('_').unwrap();
+        assert_eq!(
+            error["range"],
+            serde_json::json!({
+                "bytes": {"start": start, "end": start + 1},
+                "start": {"line": 4, "column": 5},
+                "end": {"line": 4, "column": 6},
+            })
+        );
+    }
+}
+
+#[test]
+fn check_stdin_accepts_exhaustive_boolean_matches_and_reachable_wildcards() {
+    let output = check_stdin_json(
+        "fn forward(b: bool): int { return match (b) { true => 1; false => 2; }; }\n\
+         fn reverse(b: bool): int { return match (b) { false => 2; true => 1; }; }\n\
+         fn partial(b: bool): int { return match (b) { true => 1; _ => 2; }; }\n\
+         fn dynamic(b: any): str { return match (b) { true => \"yes\"; false => \"no\"; _ => \"other\"; }; }\n\
+         fn dynamic_reverse(b: any): str { return match (b) { false => \"no\"; true => \"yes\"; _ => \"other\"; }; }",
+    );
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 fn check_stdin_rejects_method_only_field_modifiers() {
     for (source, modifier) in [
         ("class User { override name: str; }", "override"),

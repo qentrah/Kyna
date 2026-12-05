@@ -111,6 +111,12 @@ impl<'s> Parser<'s> {
                 return Err(at.coded("KSEM1402", "match arm follows the wildcard"));
             }
             let condition = if self.take("_") {
+                if exhaustive_arm.is_some() {
+                    return Err(at.coded(
+                        "KSEM1402",
+                        "match wildcard is unreachable after both boolean literals",
+                    ));
+                }
                 None
             } else {
                 let mark = self.cursor;
@@ -159,7 +165,7 @@ impl<'s> Parser<'s> {
                 default = Some(result);
             }
         }
-        if let Some(last) = exhaustive_arm.filter(|_| default.is_none()) {
+        if let Some(last) = exhaustive_arm {
             let (_, fallback) = arms.remove(last);
             // All subsequent patterns are unreachable once both literals occur.
             arms.truncate(last);

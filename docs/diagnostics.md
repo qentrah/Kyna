@@ -45,7 +45,7 @@ Semantic declaration and call validation uses `KSEM1101`–`KSEM1104` for duplic
 
 Loop-control validation uses `KSEM1301` for `break`/`continue` outside a loop, `KSEM1302` for an unknown target label, `KSEM1303` for an ambiguous duplicate active label, and `KSEM1304` for a non-boolean loop condition.
 
-Match validation uses `KSEM1401` for a non-exhaustive expression, `KSEM1402` for arms made unreachable by a wildcard, `KSEM1403` for duplicate literal patterns, and `KSEM1404` for a pattern incompatible with the subject type.
+Match validation uses `KSEM1401` for a non-exhaustive expression, `KSEM1402` for an arm after a wildcard or a wildcard after both literals of a `bool` subject, `KSEM1403` for duplicate literal patterns, and `KSEM1404` for a pattern incompatible with the subject type.
 
 These diagnostics are emitted by the compiler rather than reconstructed by editor tooling, so CLI text, CLI JSON, and VS Code agree on the rule and source span.
 
