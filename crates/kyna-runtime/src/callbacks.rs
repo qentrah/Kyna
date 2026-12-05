@@ -131,13 +131,13 @@ pub fn measure(g: &Globals, d: usize, f: Value) -> Float {
 }
 pub fn sort_with(g: &Globals, d: usize, a: Array, f: Value) -> Array {
     let mut v = a.0.borrow().clone();
-    let comes_before = |left: &Value, right: &Value| {
+    let comes_after = |left: &Value, right: &Value| {
         native_callback(g, f.clone(), d + 1, vec![left.clone(), right.clone()]).truthy()
     };
     v.sort_by(|left, right| {
-        if comes_before(left, right) {
+        if comes_after(right, left) {
             Ordering::Less
-        } else if comes_before(right, left) {
+        } else if comes_after(left, right) {
             Ordering::Greater
         } else {
             Ordering::Equal

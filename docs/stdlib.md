@@ -132,10 +132,10 @@ sort after other numbers and tie with one another. Empty arrays are valid.
 Mixing strings with numbers or including any other type raises `KCOL1007`,
 even when the array contains just one unsupported value.
 
-`sort(values, comesBefore)` uses a two-argument callback. A truthy result from
-`comesBefore(left, right)` means `left` comes before `right`. If both argument
+`sort(values, comesAfter)` uses a two-argument callback. A truthy result from
+`comesAfter(left, right)` means `left` should come after `right`. If both argument
 orders give a falsy result, the values tie. Use a consistent, transitive
-ordering, such as `left < right` for ascending numbers or `left > right` for
+ordering, such as `left > right` for ascending numbers or `left < right` for
 descending numbers. Use strict comparisons so equal keys tie. The callback
 can order objects by a typed field or handle mixed element types. It may be
 called in either direction and multiple times. Keep ordering keys fixed while

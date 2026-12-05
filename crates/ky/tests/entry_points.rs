@@ -750,11 +750,11 @@ fn keepItem(value: Item, index: int): bool { return value.n > index; }
 fn itemValue(value: Item): int { return value.n; }
 fn keepRow(row: array<int>): bool { return row[0] > 1; }
 fn rowValue(row: array<int>): int { return row[0]; }
-fn beforeRow(a: array<int>, b: array<int>): int {
-    if (a[0] < b[0]) { return 1; }
+fn afterRow(a: array<int>, b: array<int>): int {
+    if (a[0] > b[0]) { return 1; }
     return 0;
 }
-fn beforeItem(a: Item, b: Item): bool { return a.n < b.n; }
+fn afterItem(a: Item, b: Item): bool { return a.n > b.n; }
 fn sumRow(total: int, row: array<int>, index: int): int { return total + row[0] + index; }
 fn sumItem(total: Item, item: Item): Item { return { n: total.n + item.n }; }
 fn dynamicPredicate(value: int): any { return 7; }
@@ -776,8 +776,8 @@ const selectedRows: array<array<int>> = rows.filter(keepRow);
 const mappedRows: array<int> = map(rows, rowValue);
 const mappedItems: array<int> = items.map(itemValue);
 const ordered: array<int> = sort(xs);
-const orderedRows: array<array<int>> = sort(rows, beforeRow);
-const orderedItems: array<Item> = collections.sort(items, beforeItem);
+const orderedRows: array<array<int>> = sort(rows, afterRow);
+const orderedItems: array<Item> = collections.sort(items, afterItem);
 const reduced: str = reduce(xs, makeSuffix("!"), "");
 const methodReduced: str = xs.reduce(makeSuffix("?"), "");
 const total: int = rows.reduce(sumRow, 10);
@@ -785,7 +785,7 @@ const totalItem: Item = reduce(items, sumItem, seed);
 const emptyLabels: array<str> = empty.map(label);
 const emptyItems: array<Item> = [];
 const emptyFiltered: array<Item> = filter(emptyItems, keepItem);
-const emptyOrdered: array<Item> = bubbleSort(emptyItems, beforeItem);
+const emptyOrdered: array<Item> = bubbleSort(emptyItems, afterItem);
 const emptyReduced: str = reduce(empty, makeSuffix("!"), "seed");
 const emptyItem: Item = emptyItems.reduce(sumItem, seed);
 print(labels, methodLabels);

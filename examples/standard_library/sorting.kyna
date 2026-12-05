@@ -4,11 +4,11 @@ intf Product {
 }
 
 fn descending(left: int, right: int): bool {
-    return left > right;
+    return left < right;
 }
 
-fn cheaper(left: Product, right: Product): bool {
-    return left.price < right.price;
+fn moreExpensive(left: Product, right: Product): bool {
+    return left.price > right.price;
 }
 
 const numbers = [3, 1, 2, 1];
@@ -22,6 +22,6 @@ const products: array < Product > = [
 { title: "eraser", price: 2 } ,
 { title: "folder", price: 5 }
 ];
-const ordered = bubbleSort(products, cheaper);
+const ordered = bubbleSort(products, moreExpensive);
 print("by price", ordered [0].title, ordered [1].title, ordered [2].title, ordered [3].title);
 print("input products", products [0].title, products [1].title, products [2].title, products [3].title);
