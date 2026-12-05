@@ -473,7 +473,30 @@ impl<'s> Parser<'s> {
         if self.current_closure == Some(name.text) {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
-        if self.peek().text == "." {
+        let bundled = self.bundled.get(name.text).copied();
+        if let Some(namespace) = bundled {
+            if !self.take(".") {
+                return Err(name.coded("K4004", "expected a bundled namespace member"));
+            }
+            let member = self.identifier()?;
+            let canonical =
+                super::builtins::bundled_member(namespace, member.text).ok_or_else(|| {
+                    member.coded(
+                        "KSEM2404",
+                        format!(
+                            "bundled library 'std::{namespace}' has no member '{}'",
+                            member.text
+                        ),
+                    )
+                })?;
+            if self.peek().text == "=" {
+                return Err(member.coded("K4003", "cannot assign to an imported binding"));
+            }
+            name = Token {
+                text: canonical,
+                ..member
+            };
+        } else if self.peek().text == "." {
             self.cursor += 1;
             let member = self.identifier()?;
             if let Some(id) = self.classes.id(name.text) {
@@ -485,10 +508,14 @@ impl<'s> Parser<'s> {
         }
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
-            let call = self.call(name, args)?;
+            let call = if bundled.is_some() {
+                self.call_builtin(name, args)?
+            } else {
+                self.call(name, args)?
+            };
             return Ok(call.at(self.site_id(self.previous())));
         }
-        if let Some((id, signature)) = self.function_id(name.text) {
+        if let Some((id, signature)) = self.function_id(name.text).filter(|_| bundled.is_none()) {
             return Ok(Value::new(Expr::Function(id), Type::Func(signature)));
         }
         if let Some((id, sig)) = self.builtin_values.get(name.text).copied() {

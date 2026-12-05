@@ -4,6 +4,7 @@ mod declarations;
 mod expressions;
 pub use declarations::Declaration;
 mod loops;
+pub(crate) use builtins::bundled_namespace;
 pub use builtins::Builtin;
 pub use scope::Type;
 mod branches;
@@ -189,7 +190,11 @@ pub(crate) fn parse_with_hosts(
     source: &str,
     hosts: &[crate::host::HostFunction],
 ) -> Result<Program, Diagnostic> {
-    parser::program(lexer::scan(source)?, hosts)
+    parser::program(lexer::scan(source)?, hosts, &[])
+}
+
+pub(crate) fn parse_linked(source: &str, file_starts: &[usize]) -> Result<Program, Diagnostic> {
+    parser::program(lexer::scan(source)?, &[], file_starts)
 }
 
 pub(crate) fn host_name_allowed(name: &str) -> bool {

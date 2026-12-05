@@ -1,10 +1,8 @@
 # Standard library
 
-## Bundled library names for issue #27
+## Bundled libraries
 
-The design below specifies the source API for [issue #27](https://github.com/qentrah/Kyna/issues/27).
-Until that implementation lands, use the current spellings listed here and in
-the [built-in reference](#current-built-ins).
+Use a `std::` path to bring a library that ships with Kyna into scope.
 
 ```kyna
 use std::io;
@@ -13,7 +11,7 @@ io.write("message.txt", "Hello, Kyna");
 print(io.read("message.txt"));
 ```
 
-Today the same calls are `fs.write` and `fs.read`. The
+Existing code can also call `fs.write` and `fs.read`. The
 [file-edit example](../examples/standard_library/environment_and_file_edit.kyna)
 also exercises JSON I/O and directory operations through `fs`.
 
@@ -53,9 +51,7 @@ operation's current signatures, overloads, results, errors and host capabilities
 The compiler's [core](../crates/kyna-compiler/src/frontend/builtins.rs),
 [service](../crates/kyna-compiler/src/frontend/service_builtins.rs), and
 [additional](../crates/kyna-compiler/src/frontend/extra_builtins.rs) builtin
-tables define the current signatures and dispatch. The proposed stable
-surface is the path and member spelling in this catalog. The remaining
-global built-ins keep their current spellings.
+tables define the signatures and dispatch for the library members in this catalog.
 
 ### Compatibility
 
@@ -70,14 +66,14 @@ operations respectively.
 An explicit `use` binds a read-only namespace in the same scope as an
 `import`. Two explicit imports in the same file must bind distinct names.
 An explicit binding can take the same name as an injected fallback.
-An unknown `std::` path or a member missing from an explicitly imported
-bundled namespace is a compile-time error at that path or member. See
+An unknown library name produces `K4004`, and an unknown member produces
+`KSEM2404`. Duplicate bindings and writes to an imported namespace produce
+`K4003`. See
 [colliding names](./modules.md#bundled-libraries-and-colliding-names) for
 examples.
 
-Resolve explicit members to the compiler's existing builtin operations so
-that native execution and the interactive evaluator use the same dispatch.
-An alias only changes the source binding.
+The REPL accepts bundled imports as submissions. The alias is available in
+later submissions until the session is reset.
 
 ## Current built-ins
 

@@ -63,6 +63,35 @@ pub(super) fn array_method(member: &str) -> Option<&'static str> {
     })
 }
 
+pub(crate) fn bundled_namespace(namespace: &str) -> bool {
+    matches!(
+        namespace,
+        "io" | "http"
+            | "collections"
+            | "console"
+            | "crypto"
+            | "db"
+            | "gui"
+            | "json"
+            | "math"
+            | "os"
+            | "process"
+            | "slog"
+            | "terminal"
+            | "toml"
+            | "xml"
+    )
+}
+
+pub(super) fn bundled_member(namespace: &str, member: &str) -> Option<&'static str> {
+    match (namespace, member) {
+        ("io", "copy") => Some("copyFile"),
+        ("io", _) => namespace_builtin("fs", member),
+        ("http", "get") => Some("httpGet"),
+        _ => namespace_builtin(namespace, member),
+    }
+}
+
 pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'static str> {
     Some(match (namespace, member) {
         ("math", "sqrt") => "mathSqrt",

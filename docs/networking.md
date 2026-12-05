@@ -68,7 +68,7 @@ Caught errors expose `code`, `message`, and `cause`. Uncaught errors additionall
 
 ## Moving from injected HTTP to an explicit import
 
-Today a source file can construct a reply with the injected `http` namespace.
+A source file can construct a reply with the injected `http` namespace.
 
 ```kyna
 export fn health(request: any): any {
@@ -76,8 +76,8 @@ export fn health(request: any): any {
 }
 ```
 
-With the [bundled library design](./stdlib.md#bundled-library-names-for-issue-27)
-from issue #27, add `use std::http;` at the top of that file.
+To bind the [bundled HTTP library](./stdlib.md#bundled-libraries) explicitly,
+add `use std::http;` at the top of that file.
 
 ```kyna
 use std::http;

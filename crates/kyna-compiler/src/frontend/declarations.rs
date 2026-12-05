@@ -55,7 +55,7 @@ pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
         kind,
         name: name.to_owned(),
         exported: false,
-        offset: at.start,
+        offset: at.offset,
         line: at.line,
         column: at.column,
         end_line: at.line,

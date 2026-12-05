@@ -27,7 +27,7 @@ fn member(path: &Path) -> bool {
 
 pub(super) struct Part {
     pub path: PathBuf,
-    start: usize,
+    pub(super) start: usize,
     skipped_lines: usize,
 }
 pub(super) struct Package {

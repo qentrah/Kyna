@@ -25,6 +25,13 @@ pub fn compile(source: &str) -> Result<CheckedProgram, Diagnostic> {
     frontend::parse(source).map(CheckedProgram)
 }
 
+/// Compile SDK-linked source with file-local bundled imports.
+/// `file_starts` contains the sorted byte offsets of the linked source files.
+#[doc(hidden)]
+pub fn compile_linked(source: &str, file_starts: &[usize]) -> Result<CheckedProgram, Diagnostic> {
+    frontend::parse_linked(source, file_starts).map(CheckedProgram)
+}
+
 impl CheckedProgram {
     pub fn map_source_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
         for site in &mut self.0.sites {

@@ -15,9 +15,24 @@ pub(super) struct Sources {
     pub(super) code: String,
     pub(super) files: Vec<PathBuf>,
     origins: Vec<Origin>,
+    pub(super) file_starts: Vec<usize>,
 }
 
 impl Sources {
+    pub(super) fn origin_count(&self) -> usize {
+        self.origins.len()
+    }
+
+    pub(super) fn mark_files(&mut self, first: usize, offsets: impl Iterator<Item = usize>) {
+        let origins = &self.origins[first..];
+        for start in offsets {
+            let index = origins.partition_point(|origin| origin.start < start);
+            if let Some(origin) = origins.get(index) {
+                self.file_starts.push(origin.offset);
+            }
+        }
+    }
+
     pub(super) fn token(&mut self, module: usize, t: SourceToken<'_>, spelling: &str) {
         self.origins.push(Origin {
             offset: self.code.len(),

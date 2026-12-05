@@ -133,7 +133,7 @@ impl<'s> Parser<'s> {
                         let last = self.previous();
                         let mut diagnostic =
                             at.coded("KSEM1403", "duplicate literal match pattern");
-                        diagnostic.end = last.start + last.text.len();
+                        diagnostic.end = last.offset + last.text.len();
                         return Err(diagnostic);
                     }
                     if let Expr::Bool(value) = &pattern.expr {

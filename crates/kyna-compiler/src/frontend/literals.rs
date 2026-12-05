@@ -95,7 +95,7 @@ impl LiteralValue {
             .token_at(self.tokens.start)
             .error(format!("{path}: expected {expected}, found {actual}"));
         let end = parser.token_at(self.tokens.end - 1);
-        error.end = end.start + end.text.len();
+        error.end = end.offset + end.text.len();
         Some(error)
     }
 }

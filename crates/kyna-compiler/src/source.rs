@@ -79,6 +79,7 @@ fn punctuation(s: &str) -> Option<(&'static str, usize)> {
         ("||", "'||'"),
         ("->", "'->'"),
         ("=>", "'=>'"),
+        ("::", "'::'"),
         ("+", "'+'"),
         ("-", "'-'"),
         ("*", "'*'"),
@@ -252,4 +253,90 @@ pub fn tokenize(source: &str) -> Vec<SourceToken<'_>> {
         offset += len;
     }
     result
+}
+
+/// A file-local binding of a compiler-provided namespace.
+#[doc(hidden)]
+pub struct BundledImport<'s> {
+    pub namespace: &'s str,
+    pub alias: SourceToken<'s>,
+    pub end: usize,
+}
+
+/// Recognize a contextual `use` declaration while keeping `use` available as an identifier.
+/// The token stream must include the end-of-file token produced by `tokenize`.
+#[doc(hidden)]
+pub fn bundled_import<'s>(
+    tokens: &[SourceToken<'s>],
+    start: usize,
+) -> Result<Option<BundledImport<'s>>, crate::Diagnostic> {
+    if tokens[start].text != "use"
+        || !tokens
+            .get(start + 1)
+            .is_some_and(|t| t.kind == "identifier")
+    {
+        return Ok(None);
+    }
+    let mut i = start + 1;
+    let mut expect = |kind: &str, message: &str| {
+        let token = tokens[i];
+        if token.kind == kind {
+            i += 1;
+            Ok(token)
+        } else {
+            Err(token.coded("K2000", message))
+        }
+    };
+    let root = expect("identifier", "expected 'std' in bundled import")?;
+    if root.text != "std" {
+        return Err(root.coded("K2000", "expected 'std' in bundled import"));
+    }
+    expect("'::'", "expected '::'")?;
+    let name = expect("identifier", "expected bundled library name")?;
+    let alias = if tokens[i].text == "as" {
+        i += 1;
+        let alias = tokens[i];
+        if alias.kind != "identifier" {
+            return Err(alias.coded("K2000", "expected bundled import alias"));
+        }
+        i += 1;
+        alias
+    } else {
+        name
+    };
+    if tokens[i].text != ";" {
+        return Err(tokens[i].coded("K2000", "expected ';'"));
+    }
+    if !crate::frontend::bundled_namespace(name.text) {
+        return Err(name.coded(
+            "K4004",
+            format!("unknown bundled library 'std::{}'", name.text),
+        ));
+    }
+    Ok(Some(BundledImport {
+        namespace: name.text,
+        alias,
+        end: i + 1,
+    }))
+}
+
+impl SourceToken<'_> {
+    pub(crate) fn error(self, message: impl Into<String>) -> crate::Diagnostic {
+        self.coded("K0000", message)
+    }
+
+    pub(crate) fn coded(self, code: &'static str, message: impl Into<String>) -> crate::Diagnostic {
+        let (code, message) = match self.error {
+            Some((code, message)) => (code, message.to_owned()),
+            None => (code, message.into()),
+        };
+        crate::Diagnostic {
+            code,
+            message,
+            start: self.offset,
+            end: self.offset + self.text.len(),
+            line: self.line,
+            column: self.column,
+        }
+    }
 }

@@ -1,9 +1,9 @@
 # Modules
 
-Kyna supports namespace imports and JavaScript-style named/default imports:
+Use `import "path" as name;` to bring a project file or installed package into scope. Use `import { name }` or a default import when you only need particular exports.
 
 ```kyna
-// legacy namespace import (still supported)
+// namespace import for a project file
 import "./math.kyna" as math;
 
 // JavaScript-style named imports
@@ -12,7 +12,7 @@ import { add, sub } from "./math.kyna";
 // default export import
 import greet from "./math.kyna";
 
-// namespace import
+// alternate namespace spelling
 import * as math from "./math.kyna";
 
 export fn add(a: int, b: int): int { return a + b; }
@@ -51,8 +51,7 @@ Source files may use the `.kyna`/`.ky` extension for program modules and `.kyna.
 
 ## Bundled libraries and colliding names
 
-[Issue #27](https://github.com/qentrah/Kyna/issues/27) will add
-`use std::http;` for the [bundled HTTP namespace](./stdlib.md#bundled-library-names-for-issue-27).
+Use `use std::http;` for the [bundled HTTP namespace](./stdlib.md#bundled-libraries).
 Project files and installed dependencies keep using `import`. If the project
 has a file called `http.kyna` and an installed dependency declared as `http`
 in `kyna.toml`, give each a distinct binding.
@@ -68,9 +67,9 @@ importing file, and `packageHttp` to the dependency's entry module. To keep
 `http` for the local module, use `use std::http as bundledHttp;` and
 `import "./http.kyna" as http;`.
 
-Both quoted imports already work today. Omit the proposed `use` line to call
-the current injected `http` alongside `localHttp` and `packageHttp`. See
-[Importing a project dependency](./package-imports.md) for setup.
+Give each explicit import in a file a distinct binding. Bundled bindings are
+file-local, including in directory packages. A bundled binding can take the
+name of an injected namespace. See [Importing a project dependency](./package-imports.md) for setup.
 
 ## Exporting classes
 
@@ -125,7 +124,18 @@ Type-only imports do not initialize their module or its runtime dependencies.
 A normal import of an interface or alias also contributes no runtime value.
 Using either as a value is an error. Imported function parameters, inferred
 results, and generic interface contracts remain checked across module boundaries.
-Type re-export lists name existing bindings; direct `export ... from` syntax is
-not supported.
+To forward a type and a value through a module, import each binding and then
+list it in an export declaration.
+
+```kyna
+// facade.ky
+import type { Count } from "./types.ky";
+import { add } from "./math.ky";
+
+export type { Count };
+export { add };
+```
+
+Direct `export ... from` syntax is unsupported.
 
 For Rust module loading, use `kyna_sdk::modules::ModuleProgram`. The SDK stores successful name-resolution edits under a versioned cache header. It fingerprints module paths, source bytes and dependency stamps with SHA-256. Editor overlays bypass disk cache entries.

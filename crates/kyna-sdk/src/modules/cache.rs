@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const VERSION: &str = concat!("KYC-rust-link-4-", env!("CARGO_PKG_VERSION"));
+const VERSION: &str = concat!("KYC-rust-link-5-", env!("CARGO_PKG_VERSION"));
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Edit {

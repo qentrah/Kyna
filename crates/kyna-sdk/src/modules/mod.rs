@@ -125,8 +125,9 @@ impl ModuleProgram {
         } else {
             loader.visit(&canonical(file), text)?;
         }
-        let mut program = kyna_compiler::compile(&loader.output.code)
-            .map_err(|d| loader.remap(loader.output.map(d)))?;
+        let mut program =
+            kyna_compiler::compile_linked(&loader.output.code, &loader.output.file_starts)
+                .map_err(|d| loader.remap(loader.output.map(d)))?;
         program.map_source_locations(|site| {
             let mapped = loader.remap(loader.output.map(Diagnostic {
                 code: "",

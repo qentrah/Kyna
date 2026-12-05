@@ -4,6 +4,7 @@ use super::flow::can_fall_through;
 use super::lexer::Token;
 use super::scope::{Binding, Scope, Type};
 use super::{Diagnostic, Expr, Function, Program, Stmt};
+use crate::source::bundled_import;
 use std::collections::HashMap;
 
 struct Signature {
@@ -23,6 +24,7 @@ pub(super) struct Parser<'s> {
     private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
     signatures: HashMap<&'s str, Signature>,
     pub(super) builtin_values: HashMap<&'s str, (usize, usize)>,
+    pub(super) bundled: HashMap<&'s str, &'s str>,
     pub(super) result: Option<Type>,
     pub(super) interfaces: super::interfaces::Interfaces<'s>,
     pub(super) classes: Classes<'s>,
@@ -42,6 +44,7 @@ pub(super) struct Parser<'s> {
 pub(super) fn program<'s>(
     tokens: Vec<Token<'s>>,
     hosts: &'s [crate::host::HostFunction],
+    file_starts: &[usize],
 ) -> Result<Program, Diagnostic> {
     let interfaces = super::interfaces::Interfaces::index(&tokens)?;
     let classes = Classes::collect(&tokens)?;
@@ -58,6 +61,7 @@ pub(super) fn program<'s>(
         operand_depth: 0,
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
+        bundled: HashMap::new(),
         globals: Scope::default(),
         private_scalars: Default::default(),
         result: None,
@@ -85,7 +89,16 @@ pub(super) fn program<'s>(
     }
     // Read top-level signatures before resolving bodies, including mutual recursion.
     let mut braces = 0usize;
+    let mut imports = HashMap::new();
     while !p.peek().text.is_empty() {
+        if braces == 0 && p.peek().text == "use" {
+            if let Some(import) = bundled_import(&p.tokens, p.cursor)? {
+                let end = import.end;
+                imports.insert(p.cursor, import);
+                p.cursor = end;
+                continue;
+            }
+        }
         if braces == 0 && p.take("type") {
             p.type_alias()?;
         } else if braces == 0 && p.next_text() != "(" && (p.take("fn") || p.take("func")) {
@@ -139,9 +152,41 @@ pub(super) fn program<'s>(
         body: Vec::new(),
     };
     let mut globals = Scope::default();
+    let mut file_starts = file_starts.iter().peekable();
     while !p.peek().text.is_empty() {
         let start = p.cursor;
-        if p.take("type") {
+        while file_starts
+            .next_if(|&&offset| offset <= p.peek().offset)
+            .is_some()
+        {
+            p.bundled.clear();
+        }
+        if let Some(import) = imports.get(&start) {
+            let alias = import.alias.text;
+            let at = import.alias;
+            if p.globals.lookup(alias).is_some()
+                || p.signatures.contains_key(alias)
+                || p.classes.id(alias).is_some()
+                || p.interfaces.contains(alias)
+                || p.contracts.aliases.contains_key(alias)
+                || p.bundled.insert(alias, import.namespace).is_some()
+            {
+                return Err(at.coded("K4003", format!("duplicate import binding '{alias}'")));
+            }
+            let at = p.peek();
+            program.declarations.push(super::Declaration {
+                kind: "import",
+                name: alias.into(),
+                exported: false,
+                offset: at.offset,
+                line: at.line,
+                column: at.column,
+                end_line: at.line,
+                end_column: at.column + at.text.len(),
+            });
+            p.cursor = import.end;
+            continue;
+        } else if p.take("type") {
             let name = p.identifier()?;
             p.expect("=")?;
             let _ = p.type_name()?;
@@ -189,7 +234,7 @@ pub(super) fn program<'s>(
         }
         program
             .body_offsets
-            .resize(program.body.len(), p.tokens[start].start);
+            .resize(program.body.len(), p.tokens[start].offset);
         program
             .declarations
             .push(super::declarations::declaration(&p.tokens[start..p.cursor]));
@@ -327,8 +372,8 @@ impl<'s> Parser<'s> {
     pub(super) fn site_id(&mut self, t: Token<'s>) -> usize {
         let site = super::SourceLocation {
             file: "<source>".into(),
-            start: t.start,
-            end: t.start + t.text.len(),
+            start: t.offset,
+            end: t.offset + t.text.len(),
             line: t.line,
             column: t.column,
         };
@@ -483,6 +528,7 @@ impl<'s> Parser<'s> {
         } else if self.peek().text == "print"
             && self.find_binding(scope, "print").is_none()
             && !self.signatures.contains_key("print")
+            && !self.bundled.contains_key("print")
             && self.current_closure != Some("print")
         {
             self.cursor += 1;
@@ -556,8 +602,15 @@ impl<'s> Parser<'s> {
         let mutable = matches!(self.peek().text, "var" | "let");
         self.cursor += 1;
         let name = self.identifier()?;
-        if !in_function && depth == 0 && self.signatures.contains_key(name.text) {
-            return Err(name.error("name already declared"));
+        if !in_function && depth == 0 {
+            if self.bundled.contains_key(name.text) {
+                return Err(
+                    name.coded("K4003", format!("duplicate module binding '{}'", name.text))
+                );
+            }
+            if self.signatures.contains_key(name.text) {
+                return Err(name.error("name already declared"));
+            }
         }
         let annotation = if self.take(":") {
             Some(self.type_name()?)
@@ -602,9 +655,13 @@ impl<'s> Parser<'s> {
 
     pub(super) fn assignment(&mut self, scope: &mut Scope<'s>) -> Result<Stmt, Diagnostic> {
         let name = self.identifier()?;
-        let (binding, global) = self
-            .find_binding(scope, name.text)
-            .ok_or_else(|| name.error("unknown binding"))?;
+        let (binding, global) = self.find_binding(scope, name.text).ok_or_else(|| {
+            if self.bundled.contains_key(name.text) {
+                name.coded("K4003", "cannot assign to an imported binding")
+            } else {
+                name.error("unknown binding")
+            }
+        })?;
         if !binding.mutable {
             return Err(name.error(format!(
                 "cannot assign to immutable binding '{}'",
@@ -618,7 +675,7 @@ impl<'s> Parser<'s> {
             .coerce_at_path(rhs, binding.ty, name, name.text)
             .map_err(|mut error| {
                 // Preserve the assignment wording for errors on the binding itself.
-                if error.code == "KSEM1505" && error.start == name.start {
+                if error.code == "KSEM1505" && error.start == name.offset {
                     error.message = format!("cannot assign {actual} to {}", binding.ty);
                 }
                 error

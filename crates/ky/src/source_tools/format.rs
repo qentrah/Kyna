@@ -173,7 +173,7 @@ fn format_source(source: &str) -> String {
                 rest.bytes()
                     .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                     .count()
-            } else if rest.get(..2).is_some_and(op) {
+            } else if rest.get(..2).is_some_and(|s| s == "::" || op(s)) {
                 2
             } else {
                 ch.len_utf8()
@@ -187,8 +187,8 @@ fn format_source(source: &str) -> String {
         let mut prev = "";
         for &tok in &tokens {
             let mut space = !prev.is_empty()
-                && !matches!(tok, "," | ";" | ")" | "]" | "." | ":")
-                && !matches!(prev, "(" | "[" | ".");
+                && !matches!(tok, "," | ";" | ")" | "]" | "." | ":" | "::")
+                && !matches!(prev, "(" | "[" | "." | "::");
             if tok == "(" {
                 space = matches!(prev, "if" | "while" | "for" | "switch" | "catch");
             }

@@ -2,14 +2,15 @@ use super::{
     cache::{self, Edit, Pending},
     imports::{self, Import, Imported},
     issue,
-    package::Package,
+    package::{Package, Part},
     resolution,
     source_map::Sources,
     ModuleError, ModuleOptions,
 };
 use crate::{tokenize, SourceToken};
+use kyna_compiler::source::bundled_import;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -201,6 +202,7 @@ impl<'a> Loader<'a> {
         let mut aliases = HashSet::new();
         let mut exports = Exports::new();
         let mut explicit_exports = Vec::new();
+        let mut bundled = BTreeMap::new();
         let mut skip = HashMap::new();
         let mut depth = 0usize;
         let mut parens = 0usize;
@@ -218,6 +220,27 @@ impl<'a> Loader<'a> {
                 ));
             }
             match t.text {
+                "use" if depth == 0 && parens == 0 => {
+                    let parsed = bundled_import(&tokens, i).map_err(|d| {
+                        let at = tokens.partition_point(|t| t.offset < d.start);
+                        issue(path, tokens[at], d.code, d.message)
+                    })?;
+                    if let Some(import) = parsed {
+                        let alias = import.alias;
+                        if alias.text.starts_with("__ky_module_") {
+                            return Err(issue(
+                                path,
+                                alias,
+                                "KNATIVE1000",
+                                "reserved native module identifier",
+                            ));
+                        }
+                        let end = import.end;
+                        bundled.insert(i, import);
+                        i = end;
+                        continue;
+                    }
+                }
                 "import" if depth == 0 => {
                     let import = imports::parse(&tokens, i).map_err(|msg| err("K2000", msg))?;
                     let dep = self.dependency(path, t, &import)?;
@@ -338,6 +361,19 @@ impl<'a> Loader<'a> {
                 "expected '}'",
             ));
         }
+        // Ordinary names are rewritten below. Check for collisions before their
+        // original spellings disappear from the linked source.
+        for import in bundled.values() {
+            let alias = import.alias;
+            if names.contains_key(alias.text) {
+                return Err(issue(
+                    path,
+                    alias,
+                    "K4003",
+                    format!("duplicate import binding '{}'", alias.text),
+                ));
+            }
+        }
         for (name, type_list) in explicit_exports {
             let Some(Name::Value(target)) = names.get(name.text) else {
                 return Err(issue(
@@ -372,6 +408,9 @@ impl<'a> Loader<'a> {
         } else {
             None
         };
+        let first_origin = self.output.origin_count();
+        let parts: &[Part] = self.directories.get(path).map_or(&[], |p| &p.parts);
+        let file_offsets = || std::iter::once(0).chain(parts.iter().skip(1).map(|p| p.start));
         if let Some(edits) = cache_path
             .as_deref()
             .and_then(|p| cache::read(p, stamp, tokens.len()))
@@ -389,6 +428,7 @@ impl<'a> Loader<'a> {
             for token in &tokens[at..] {
                 self.output.token(id, *token, token.text);
             }
+            self.output.mark_files(first_origin, file_offsets());
             self.stack.pop();
             self.loaded.insert(path.to_owned(), exports.clone());
             return Ok(exports);
@@ -406,6 +446,13 @@ impl<'a> Loader<'a> {
                     spelling: None,
                 });
                 i = next;
+                continue;
+            }
+            if let Some(import) = bundled.get(&i) {
+                for token in &tokens[i..import.end] {
+                    self.output.token(id, *token, token.text);
+                }
+                i = import.end;
                 continue;
             }
             let t = tokens[i];
@@ -483,6 +530,7 @@ impl<'a> Loader<'a> {
             self.output.token(id, t, spelling);
             i += 1;
         }
+        self.output.mark_files(first_origin, file_offsets());
         if let Some(path) = cache_path {
             self.pending.push(Pending::new(path, stamp, edits));
         }
