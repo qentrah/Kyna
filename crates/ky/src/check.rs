@@ -21,6 +21,7 @@ pub fn project_error(
                 end: 0,
                 line: 1,
                 column: 1,
+                binding_origin: None,
             }),
         },
         json_output,
@@ -36,12 +37,23 @@ pub fn render(error: &ModuleError, json_output: bool) -> String {
         return error.to_string();
     }
     let d = &error.diagnostic;
+    let labels: Vec<_> = d.binding_origin.iter().map(|origin| {
+        json!({
+            "message": "binding initialized here",
+            "file": origin.file,
+            "range": {
+                "start": {"line": origin.line, "column": origin.column},
+                "end": {"line": origin.line, "column": origin.column + origin.end - origin.start},
+                "bytes": {"start": origin.start, "end": origin.end}
+            }
+        })
+    }).collect();
     json!({
         "schema": "kyna.diagnostic/v1", "version": 1,
         "diagnostics": [{"code": error.code, "category": if error.code=="KCLI1002" {"usage"} else if error.code.starts_with("KBUILD") {"build"} else {"language"}, "severity": "error",
             "message": d.message, "file": error.file.to_string_lossy(), "range": {
                 "start": {"line":d.line,"column":d.column}, "end": {"line":error.end_line,"column":error.end_column}, "bytes": {"start": d.start, "end": d.end}
-            }, "labels": [], "notes": [], "help": "", "causes": [], "callFrames": []
+            }, "labels": labels, "notes": [], "help": "", "causes": [], "callFrames": []
         }]
     }).to_string()
 }

@@ -48,6 +48,8 @@ impl<'s> Parser<'s> {
             init.push(
                 if matches!(self.peek().text, "var" | "let" | "const" | "set") {
                     self.declaration(scope, in_function, depth + 1)?
+                } else if matches!(self.next_text(), "=" | ":") {
+                    self.binding_assignment(scope, false)?
                 } else {
                     self.loop_clause(scope)?
                 },

@@ -74,6 +74,18 @@ pub(super) struct Binding {
     pub slot: usize,
     pub ty: Type,
     pub mutable: bool,
+    pub origin: Option<usize>,
+}
+
+impl Binding {
+    pub fn new(ty: Type, mutable: bool, origin: Option<usize>) -> Self {
+        Self {
+            slot: 0,
+            ty,
+            mutable,
+            origin,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -95,6 +107,10 @@ impl<'s> Scope<'s> {
     }
 
     pub fn bind(&mut self, name: Token<'s>, ty: Type, mutable: bool) -> Result<usize, Diagnostic> {
+        self.insert(name, Binding::new(ty, mutable, None))
+    }
+
+    pub fn insert(&mut self, name: Token<'s>, mut binding: Binding) -> Result<usize, Diagnostic> {
         if self.frames.is_empty() {
             self.enter();
         }
@@ -104,7 +120,8 @@ impl<'s> Scope<'s> {
         }
         let slot = self.next_slot;
         self.next_slot += 1;
-        frame.insert(name.text, Binding { slot, ty, mutable });
+        binding.slot = slot;
+        frame.insert(name.text, binding);
         Ok(slot)
     }
 

@@ -59,6 +59,7 @@ fn issue(
             end: t.offset + t.text.len(),
             line: t.line,
             column: t.column,
+            binding_origin: None,
         }),
     }
 }
@@ -97,7 +98,10 @@ impl ModuleProgram {
                 .iter()
                 .any(|t| matches!(t.kind, "import" | "export"));
         if !has_modules && !file.is_dir() && !package::declaration(file) {
-            let mut program = kyna_compiler::compile(text).map_err(|diagnostic| {
+            let mut program = kyna_compiler::compile(text).map_err(|mut diagnostic| {
+                if let Some(origin) = &mut diagnostic.binding_origin {
+                    origin.file = file.to_string_lossy().into_owned();
+                }
                 let end = &text.as_bytes()[..diagnostic.end];
                 let end_line = 1 + end.iter().filter(|b| **b == b'\n').count();
                 let end_column = end
@@ -136,6 +140,7 @@ impl ModuleProgram {
                 end: site.end,
                 line: site.line,
                 column: site.column,
+                binding_origin: None,
             }));
             site.file = mapped.file.to_string_lossy().into_owned();
             site.line = mapped.diagnostic.line;

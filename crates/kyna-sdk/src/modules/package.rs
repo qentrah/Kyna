@@ -86,6 +86,14 @@ impl Package {
             .partition_point(|p| p.start <= offset)
             .saturating_sub(1)]
     }
+    pub fn remap_location(&self, location: &mut kyna_compiler::SourceLocation) {
+        let part = self.at(location.start);
+        location.file = part.path.to_string_lossy().into_owned();
+        location.start -= part.start;
+        location.end -= part.start;
+        location.line -= part.skipped_lines;
+    }
+
     pub fn remap(&self, mut error: ModuleError) -> ModuleError {
         let part = self.at(error.diagnostic.start);
         error.file = part.path.clone();

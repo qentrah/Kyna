@@ -52,12 +52,24 @@ impl Sources {
             .saturating_sub(1);
         (&self.files[self.origins[i].module], self.origins[i].start)
     }
-    pub(super) fn map(&self, d: Diagnostic) -> ModuleError {
+    fn origin_at(&self, offset: usize) -> &Origin {
         let i = self
             .origins
-            .partition_point(|origin| origin.offset <= d.start)
+            .partition_point(|origin| origin.offset <= offset)
             .saturating_sub(1);
-        let at = &self.origins[i];
+        &self.origins[i]
+    }
+
+    pub(super) fn map(&self, mut d: Diagnostic) -> ModuleError {
+        let at = self.origin_at(d.start);
+        if let Some(binding) = &mut d.binding_origin {
+            let at = self.origin_at(binding.start);
+            binding.file = self.files[at.module].to_string_lossy().into_owned();
+            binding.start = at.start;
+            binding.end = at.end;
+            binding.line = at.line;
+            binding.column = at.column;
+        }
         ModuleError {
             file: self.files[at.module].clone(),
             code: d.code,
@@ -70,6 +82,7 @@ impl Sources {
                 end: at.end,
                 line: at.line,
                 column: at.column,
+                ..d
             }),
         }
     }

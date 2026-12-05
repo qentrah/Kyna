@@ -81,7 +81,7 @@ impl<'s> Parser<'s> {
         }
         let mut captures = Vec::new();
         for (key, binding) in visible {
-            let inner = locals.bind(Token { text: key, ..name }, binding.ty, binding.mutable)?;
+            let inner = locals.insert(Token { text: key, ..name }, binding)?;
             self.cells.insert(binding.slot);
             captures.push((binding.slot, inner));
         }

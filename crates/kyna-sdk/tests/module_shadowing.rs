@@ -73,3 +73,88 @@ fn assignments_to_imports_remain_errors_after_inner_scopes() {
         assert_eq!(error.diagnostic.code, "K4003");
     }
 }
+
+#[test]
+fn first_assignment_keeps_linked_bindings_in_their_modules() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("lib.ky"),
+        "count = 1; export { count }; export type Number = int; export fn next(): int { count = count + 1; return count; }",
+    )
+    .unwrap();
+    let entry = root.path().join("main.ky");
+    let source = r#"
+        import {count as imported, next} from "./lib.ky";
+        import * as lib from "./lib.ky";
+        count = 10;
+        fn local(): int {
+            imported: lib.Number = imported + count;
+            imported = imported + 10;
+            return imported;
+        }
+        print(local(), next(), count, imported);
+    "#;
+    let program = ModuleProgram::check(&entry, source, &ModuleOptions::default()).unwrap();
+    assert!(program
+        .declarations()
+        .iter()
+        .any(|d| d.kind == "var" && d.name == "count"));
+    program
+        .with_executable(|path| {
+            let output = Command::new(path).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap().trim(),
+                "21 2 10 2"
+            );
+            Ok(())
+        })
+        .unwrap();
+
+    for source in [
+        r#"import {count} from "./lib.ky"; count: int = 2;"#,
+        r#"import {count} from "./lib.ky"; count = 2;"#,
+    ] {
+        let error = ModuleProgram::check(&entry, source, &ModuleOptions::default())
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "K4003");
+    }
+
+    let source = r#"import {count} from "./lib.ky"; own = count;
+own = "bad";"#;
+    fs::write(&entry, source).unwrap();
+    let error = ModuleProgram::check(&entry, source, &ModuleOptions::default())
+        .err()
+        .unwrap();
+    let origin = error.diagnostic.binding_origin.unwrap();
+    assert_eq!(
+        std::path::Path::new(&origin.file),
+        entry.canonicalize().unwrap()
+    );
+    assert_eq!((origin.line, origin.column), (1, 33));
+    assert_eq!(&source[origin.start..origin.end], "own");
+}
+
+#[test]
+fn first_assignment_origin_maps_across_package_files() {
+    let root = tempfile::tempdir().unwrap();
+    let definition = root.path().join("a.ky");
+    let update = root.path().join("b.ky");
+    fs::write(&definition, "# state\ncount: int = 1;\n").unwrap();
+    fs::write(&update, "# update\ncount = \"bad\";\n").unwrap();
+    let error = ModuleProgram::check(root.path(), "", &ModuleOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(error.file, update.canonicalize().unwrap());
+    assert_eq!(error.diagnostic.start, 9);
+    let origin = error.diagnostic.binding_origin.unwrap();
+    assert_eq!(
+        std::path::Path::new(&origin.file),
+        definition.canonicalize().unwrap()
+    );
+    assert_eq!(
+        (origin.line, origin.column, origin.start, origin.end),
+        (2, 1, 8, 13)
+    );
+}

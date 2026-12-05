@@ -6,7 +6,50 @@ UTF-8 source is tracked with byte-accurate spans; whitespace and indentation hav
 
 ## Bindings and types
 
-`var` creates a mutable, type-locked binding. `const` creates an immutable binding. `any` is the explicit dynamic escape hatch. The built-ins are `int`, `float`, `num`, `str`, `char`, `bool`, `null`, `void`, and `any`; `int` and `float` are distinct and both are compatible with `num`. Types are non-nullable by default; `T?` is sugar for `T | null`. The legacy spellings `let`, `set`, and `func` remain accepted as aliases of `var`, `const`, and `fn`.
+A first assignment to a name with no visible binding introduces a mutable
+binding in the current scope. The initializer establishes its type, and
+later assignments must fit that type. Add an annotation to declare a mutable
+binding with a specific type, such as an element type for an empty array.
+Use `: any` when the binding should accept values of different types.
+
+```kyna
+count = 1;
+count = count + 1;
+scores: array<int> = [];
+scores = [3, 5];
+scores[0] = 4;
+value: any = 1;
+value = "two";
+value = true;
+```
+
+Assigning `"two"` to `count` reports a type error with a secondary span
+at its first assignment. Updating an array element still checks its
+element type.
+
+Bare assignment updates the nearest visible binding, including one in an
+outer scope. An annotated assignment declares a binding in the current scope
+and can shadow an outer binding. A binding declared inside a block or in a
+loop initializer stays in that scope. A loop increment can assign to an
+existing binding. The initializer resolves names before the new binding
+comes into scope, and a read still requires a visible binding. Files and
+REPL submissions use the same rules.
+
+`var` remains supported, including in `export var`. Existing programs need
+no migration. For new code, use first assignment for ordinary mutable
+bindings and keep `var` or an annotation when explicitly declaring a local.
+Use `const` for immutable bindings. The legacy spellings `let`, `set`, and
+`func` remain aliases of `var`, `const`, and `fn`.
+
+A misspelled assignment target such as `coutn = count + 1;` can create a
+second binding. Kyna currently accepts that statement without an unused-name
+warning. Keep initialization at the declaration. Separate `declare` and
+binding `init` statements are deferred, including the definite-assignment
+rules they would need.
+
+The built-in scalar types include `int`, `float`, `num`, `str`, `char`, and
+`bool`. The `int` and `float` types are distinct and both fit `num`.
+Types are non-nullable by default. `T?` is shorthand for `T | null`.
 
 For both `var` and `const`, the compiler infers the binding type from the
 initializer when the annotation is omitted. When a type is written after

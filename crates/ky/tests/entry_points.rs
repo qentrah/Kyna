@@ -1415,3 +1415,138 @@ fn check_stdin_accepts_returning_or_diverging_control_flow() {
     let output = check_stdin_json(source);
     assert!(output.status.success(), "{output:?}");
 }
+
+#[test]
+fn first_assignment_runs_in_native_and_repl() {
+    let source = r#"count = 1;
+fn tick(): int {
+    count = count + 1;
+    total = count;
+    fn add(): void { total = total + 1; }
+    add();
+    { total: str = "shadow"; print(total); }
+    return total;
+}
+print(tick(), count);
+count: loop (i = 0; i < 3; i = i + 1) {
+    count = count + 1;
+    if (i == 1) { break count; }
+}
+scores: array<int> = [];
+push(scores, count);
+scores[0] = 5;
+print(scores);
+scores = [6];
+print(scores[0]);
+value: any = 1;
+value = "two";
+print(value);
+value = true;
+result = if (true) { n: int = 7; n } else { 0 };
+item = { n: result };
+item.n = 8;
+let legacy = item.n;
+var explicit = legacy;
+explicit = explicit + 1;
+set fixed = explicit;
+const constant = fixed;
+print(value, constant);
+"#;
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("first-assignment.ky");
+    fs::write(&file, source).unwrap();
+    let cli = env!("CARGO_BIN_EXE_ky");
+    let native = Command::new(cli).arg(&file).output().unwrap();
+    assert!(native.status.success(), "{native:?}");
+    let expected = ["shadow", "3 2", "[5]", "6", "two", "true 9"];
+    assert_eq!(
+        String::from_utf8(native.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        expected
+    );
+
+    let mut repl = Command::new(cli)
+        .args(["repl", "--no-interactive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = repl.stdin.take().unwrap();
+    write!(input, "{source}count = \"bad\"\nprint(count)\n:quit\n").unwrap();
+    drop(input);
+    let output = repl.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        stderr.lines().collect::<Vec<_>>(),
+        [
+            "1:1: cannot assign str to int",
+            "  <repl history>:1:1: binding initialized here"
+        ]
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (_, transcript) = stdout.split_once('\n').unwrap();
+    let transcript = transcript.replace(">> ", "").replace(".. ", "");
+    assert_eq!(
+        transcript.lines().collect::<Vec<_>>(),
+        expected.into_iter().chain(["4"]).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn first_assignment_diagnostic_points_to_the_original_binding() {
+    let source = "fn f(): void {\n    count = 1;\n    fn change(): void { count = \"two\"; }\n}\n";
+    let output = check_stdin_json(source);
+    assert_eq!(output.status.code(), Some(1));
+    let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    let error = &payload["diagnostics"][0];
+    assert_eq!(error["code"], "KSEM1505");
+    assert_eq!(error["message"], "cannot assign str to int");
+    assert_eq!(
+        error["range"]["start"],
+        serde_json::json!({"line": 3, "column": 25})
+    );
+    let start = source.find("count").unwrap();
+    assert_eq!(
+        error["labels"][0]["range"],
+        serde_json::json!({
+            "start": {"line": 2, "column": 5},
+            "end": {"line": 2, "column": 10},
+            "bytes": {"start": start, "end": start + 5}
+        })
+    );
+}
+
+#[test]
+fn first_assignment_preserves_scope_and_existing_assignment_errors() {
+    for (source, message) in [
+        ("{ local = 1; } print(local);", "unknown binding 'local'"),
+        ("name = name + 1;", "unknown binding 'name'"),
+        (
+            "const fixed = 1; { fixed = 2; }",
+            "immutable binding 'fixed'",
+        ),
+        ("count = 1; count: int = 2;", "duplicate binding"),
+        (
+            "scores: array<int> = []; scores[0] = \"bad\";",
+            "expected int",
+        ),
+        ("scores: array<int> = []; scores = [\"bad\"];", "scores[0]"),
+        ("scores: array<int>;", "expected '='"),
+        ("missing[0] = 1;", "unknown binding 'missing'"),
+        ("missing.field = 1;", "unknown builtin namespace member"),
+        ("loop (; false; missing = 1) {}", "unknown binding"),
+        (
+            "use std::io as files; files = 1;",
+            "cannot assign to an imported binding",
+        ),
+    ] {
+        let output = check_stdin(source, "text");
+        assert_eq!(output.status.code(), Some(1), "{source}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(message), "{source}: {error}");
+    }
+}

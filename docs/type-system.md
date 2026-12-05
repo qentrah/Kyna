@@ -11,13 +11,13 @@ declarations.
 | --- | --- | --- | --- | --- |
 | Signed 64-bit integer | `const count: int = 2147483648; print(count);` | Yes | Yes | Yes |
 | 64-bit floating point | `const ratio: float = 1.5; print(ratio);` | Yes | Yes | Yes |
-| Numeric supertype | `var amount: num = 1; amount = 2.5; print(amount);` | Yes | Yes | Yes |
+| Numeric supertype | `amount: num = 1; amount = 2.5; print(amount);` | Yes | Yes | Yes |
 | Boolean | `const enabled: bool = true; print(enabled);` | Yes | Yes | Yes |
 | Text | `const title: str = "Kyna"; const caption: string = title; print(caption);` | Yes | Yes | Yes |
 | Unicode scalar | `const letter: char = 'é'; print(letter);` | Yes | Yes | Yes |
 | Null | `const missing: null = null; print(missing);` | Yes | Yes | Yes |
 | No function result | `fn announce(): void { print("ready"); } announce();` | Yes | Yes | Yes |
-| Dynamic values | `var current: any; current = "ready"; print(current);` | Yes | Yes | Yes |
+| Dynamic values | `current: any = 1; current = "ready"; print(current);` | Yes | Yes | Yes |
 | Dynamic arrays | `const scores: array<int> = [3, 5]; const mixed: array = [3, "five"]; print(scores[1], len(mixed));` | Yes | Yes | Yes |
 | Array slicing | `const first = scores.slice(0, 1); print(first[0]);` | Yes | Yes | Yes |
 | Plain objects and inferred shapes | `const item: object = { name: "Notebook" }; print(item.name);` | Yes | Yes | Yes |
@@ -68,7 +68,10 @@ do not widen to `any`. See the [inference discussion (#20)](https://github.com/q
 
 A nullable scalar such as `int?` accepts its scalar type or `null`. A `num?` accepts integers, floating-point values, and `null`. Kyna checks an `any` value when it enters a `num` or nullable binding, return, or function parameter. Typed indexing also checks numeric and nullable elements, including elements written through untyped aliases. Incompatible values report `KRT2200`.
 
-Binding mutability is independent of type. The analyzer records `var`/`const` mutability and rejects assignments to `const`, while runtime cells repeat the check as a safety boundary. Members are similarly separate from bindings, allowing a mutable field through an immutable object reference.
+First assignment and `var` introduce mutable bindings with fixed types.
+The analyzer rejects reassignment of `const` bindings. Object fields have
+their own mutability, so a mutable field can be assigned through an immutable
+object reference.
 
 Function parameter types and explicit return contracts are checked. An omitted return annotation is inferred from checked return statements; recursive inference requires an explicit return annotation. Explicit annotations remain strict. `void` and `null` are distinct.
 

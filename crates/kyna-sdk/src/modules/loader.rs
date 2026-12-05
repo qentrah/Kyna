@@ -73,7 +73,12 @@ impl<'a> Loader<'a> {
             .get(path)
             .map_or(path, |p| p.at(offset).path.as_path())
     }
-    pub(super) fn remap(&self, error: ModuleError) -> ModuleError {
+    pub(super) fn remap(&self, mut error: ModuleError) -> ModuleError {
+        if let Some(binding) = &mut error.diagnostic.binding_origin {
+            if let Some(package) = self.directories.get(Path::new(&binding.file)) {
+                package.remap_location(binding);
+            }
+        }
         match self.directories.get(&error.file) {
             Some(p) => p.remap(error),
             None => error,
@@ -202,6 +207,7 @@ impl<'a> Loader<'a> {
         let mut aliases = HashSet::new();
         let mut exports = Exports::new();
         let mut explicit_exports = Vec::new();
+        let mut first_assignments = Vec::new();
         let mut bundled = BTreeMap::new();
         let mut skip = HashMap::new();
         let mut depth = 0usize;
@@ -341,6 +347,9 @@ impl<'a> Loader<'a> {
                         }
                     }
                 }
+                _ if depth == 0 && parens == 0 && binding_start(&tokens, i) => {
+                    first_assignments.push((t, tokens[i + 1].text == ":"));
+                }
                 "(" | "[" => parens += 1,
                 ")" | "]" => parens = parens.saturating_sub(1),
                 "{" => depth += 1,
@@ -373,6 +382,30 @@ impl<'a> Loader<'a> {
                     format!("duplicate import binding '{}'", alias.text),
                 ));
             }
+        }
+        for (name, annotated) in first_assignments {
+            let alias = aliases.contains(name.text)
+                || bundled
+                    .values()
+                    .any(|import| import.alias.text == name.text);
+            if alias {
+                if annotated {
+                    return Err(issue(
+                        path,
+                        name,
+                        "K4003",
+                        format!("duplicate module binding '{}'", name.text),
+                    ));
+                }
+                // Leave writes to imports for the regular import diagnostics.
+                continue;
+            }
+            names.entry(name.text.into()).or_insert_with(|| {
+                Name::Value(Export {
+                    symbol: format!("__ky_module_{prefix}_{}", name.text),
+                    is_type: false,
+                })
+            });
         }
         for (name, type_list) in explicit_exports {
             let Some(Name::Value(target)) = names.get(name.text) else {
@@ -540,6 +573,16 @@ impl<'a> Loader<'a> {
     }
 }
 
+fn binding_start(tokens: &[SourceToken<'_>], i: usize) -> bool {
+    tokens[i].kind == "identifier"
+        && (i == 0 || matches!(tokens[i - 1].text, ";" | "}"))
+        && (tokens[i + 1].text == "="
+            || tokens[i + 1].text == ":"
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| !matches!(t.text, "loop" | "while")))
+}
+
 /// Register sibling exports before resolving package imports. All files share one namespace.
 fn sibling_exports(source: &str, prefix: &str) -> Exports {
     let tokens = tokenize(source);
@@ -547,6 +590,7 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
     let mut declarations = Exports::new();
     let mut lists = Vec::new();
     let mut depth = 0usize;
+    let mut parens = 0usize;
     for (i, t) in tokens.iter().enumerate() {
         if t.text == "{" {
             depth += 1;
@@ -556,6 +600,11 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             depth = depth.saturating_sub(1);
             continue;
         }
+        match t.text {
+            "(" | "[" => parens += 1,
+            ")" | "]" => parens = parens.saturating_sub(1),
+            _ => {}
+        }
         if depth != 0 {
             continue;
         }
@@ -563,6 +612,14 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             if let Ok((_, items)) = imports::export_list(&tokens, i) {
                 lists.extend(items.into_iter().map(|x| x.text));
             }
+        }
+        if parens == 0 && binding_start(&tokens, i) {
+            declarations
+                .entry(t.text.to_owned())
+                .or_insert_with(|| Export {
+                    symbol: format!("__ky_module_{prefix}_{}", t.text),
+                    is_type: false,
+                });
         }
         if matches!(t.kind, "fn" | "var" | "const" | "class" | "intf" | "type") {
             let Some(name) = tokens.get(i + 1).filter(|name| name.kind == "identifier") else {

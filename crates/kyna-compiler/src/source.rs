@@ -321,6 +321,16 @@ pub fn bundled_import<'s>(
 }
 
 impl SourceToken<'_> {
+    pub(crate) fn location(self) -> crate::SourceLocation {
+        crate::SourceLocation {
+            file: String::new(),
+            start: self.offset,
+            end: self.offset + self.text.len(),
+            line: self.line,
+            column: self.column,
+        }
+    }
+
     pub(crate) fn error(self, message: impl Into<String>) -> crate::Diagnostic {
         self.coded("K0000", message)
     }
@@ -337,6 +347,7 @@ impl SourceToken<'_> {
             end: self.offset + self.text.len(),
             line: self.line,
             column: self.column,
+            binding_origin: None,
         }
     }
 }

@@ -28,11 +28,24 @@ pub struct Diagnostic {
     pub end: usize,
     pub line: usize,
     pub column: usize,
+    pub binding_origin: Option<Box<SourceLocation>>,
 }
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)?;
+        if let Some(origin) = &self.binding_origin {
+            write!(f, "\n  ")?;
+            if !origin.file.is_empty() {
+                write!(f, "{}:", origin.file)?;
+            }
+            write!(
+                f,
+                "{}:{}: binding initialized here",
+                origin.line, origin.column
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -45,7 +58,7 @@ impl Diagnostic {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceLocation {
     pub file: String,
     pub start: usize,

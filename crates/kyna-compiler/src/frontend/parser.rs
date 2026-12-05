@@ -101,7 +101,12 @@ pub(super) fn program<'s>(
         }
         if braces == 0 && p.take("type") {
             p.type_alias()?;
-        } else if braces == 0 && p.next_text() != "(" && (p.take("fn") || p.take("func")) {
+        } else if braces == 0
+            && p.tokens
+                .get(p.cursor + 1)
+                .is_some_and(|t| t.kind == "identifier")
+            && (p.take("fn") || p.take("func"))
+        {
             let (name, params, result, _) = p.signature()?;
             let id = p.signatures.len();
             let signature_id = p
@@ -151,7 +156,7 @@ pub(super) fn program<'s>(
             .collect(),
         body: Vec::new(),
     };
-    let mut globals = Scope::default();
+    let mut main_locals = Scope::default();
     let mut file_starts = file_starts.iter().peekable();
     while !p.peek().text.is_empty() {
         let start = p.cursor;
@@ -230,14 +235,18 @@ pub(super) fn program<'s>(
             });
         } else {
             program.body.push(p.site());
-            program.body.push(p.statement(&mut globals, false, 0)?);
+            program.body.push(p.statement(&mut main_locals, false, 0)?);
         }
         program
             .body_offsets
             .resize(program.body.len(), p.tokens[start].offset);
+        let tokens = &p.tokens[start..p.cursor];
+        let first_assignment = tokens[0].kind == "identifier"
+            && matches!(program.body.last(), Some(Stmt::DefineGlobal(..)))
+            && matches!(tokens.get(1).map(|t| t.text), Some("=" | ":"));
         program
             .declarations
-            .push(super::declarations::declaration(&p.tokens[start..p.cursor]));
+            .push(super::declarations::declaration(tokens, first_assignment));
     }
     program.private_scalars = p.private_scalars;
     program.sites = p.sites;
@@ -433,7 +442,7 @@ impl<'s> Parser<'s> {
         if self.peek().text == "{" {
             return Ok(Stmt::Block(self.block(scope, in_function, depth + 1)?));
         }
-        if self.next_text() == ":" || matches!(self.peek().text, "while" | "loop") {
+        if self.starts_loop_label() || matches!(self.peek().text, "while" | "loop") {
             return self.loop_statement(scope, in_function, depth);
         }
         if matches!(self.peek().text, "break" | "continue") {
@@ -499,8 +508,8 @@ impl<'s> Parser<'s> {
         }
         let statement = if matches!(self.peek().text, "var" | "let" | "const" | "set") {
             self.declaration(scope, in_function, depth)?
-        } else if self.next_text() == "=" {
-            self.assignment(scope)?
+        } else if matches!(self.next_text(), "=" | ":") {
+            self.binding_assignment(scope, !in_function && depth == 0)?
         } else if self.peek().text == "return" {
             let token = self.peek();
             if !in_function {
@@ -593,6 +602,14 @@ impl<'s> Parser<'s> {
         self.tokens.get(self.cursor + 1).map_or("", |t| t.text)
     }
 
+    pub(super) fn starts_loop_label(&self) -> bool {
+        self.next_text() == ":"
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .is_some_and(|t| matches!(t.text, "loop" | "while"))
+    }
+
     pub(super) fn declaration(
         &mut self,
         scope: &mut Scope<'s>,
@@ -602,16 +619,8 @@ impl<'s> Parser<'s> {
         let mutable = matches!(self.peek().text, "var" | "let");
         self.cursor += 1;
         let name = self.identifier()?;
-        if !in_function && depth == 0 {
-            if self.bundled.contains_key(name.text) {
-                return Err(
-                    name.coded("K4003", format!("duplicate module binding '{}'", name.text))
-                );
-            }
-            if self.signatures.contains_key(name.text) {
-                return Err(name.error("name already declared"));
-            }
-        }
+        let global = !in_function && depth == 0;
+        self.check_declaration_name(name, global)?;
         let annotation = if self.take(":") {
             Some(self.type_name()?)
         } else {
@@ -620,20 +629,42 @@ impl<'s> Parser<'s> {
         let value = if self.take("=") {
             self.statement_expression(scope)?
         } else if annotation == Some(Type::Any) {
-            Value::new(super::Expr::Null, Type::Null)
+            Value::new(Expr::Null, Type::Null)
         } else {
             return Err(name.error("a non-any binding requires an initializer"));
         };
         let ty = annotation.unwrap_or(value.ty);
         let expr = self.coerce_at_path(value, ty, name, name.text)?;
-        if !in_function && depth == 0 {
-            let id = self.globals.bind(name, ty, mutable)?;
+        self.define_binding(scope, name, Binding::new(ty, mutable, None), expr, global)
+    }
+
+    fn check_declaration_name(&self, name: Token<'s>, global: bool) -> Result<(), Diagnostic> {
+        if global && self.bundled.contains_key(name.text) {
+            return Err(name.coded("K4003", format!("duplicate module binding '{}'", name.text)));
+        }
+        if global && self.signatures.contains_key(name.text) {
+            return Err(name.error("name already declared"));
+        }
+        Ok(())
+    }
+
+    fn define_binding(
+        &mut self,
+        scope: &mut Scope<'s>,
+        name: Token<'s>,
+        binding: Binding,
+        expr: Expr,
+        global: bool,
+    ) -> Result<Stmt, Diagnostic> {
+        let ty = binding.ty;
+        if global {
+            let id = self.globals.insert(name, binding)?;
             if matches!(
                 ty,
                 Type::Int | Type::Bool | Type::Float | Type::Char | Type::Func(_)
             ) {
                 let fixed_function = match expr {
-                    super::Expr::Function(id) => Some(id),
+                    Expr::Function(id) => Some(id),
                     _ => None,
                 };
                 self.private_scalars
@@ -641,9 +672,9 @@ impl<'s> Parser<'s> {
             }
             Ok(Stmt::DefineGlobal(id, Value::new(expr, ty).boxed()))
         } else {
-            let slot = scope.bind(name, ty, mutable)?;
+            let slot = scope.insert(name, binding)?;
             Ok(match (ty, expr) {
-                (Type::List(id), super::Expr::Array(entries))
+                (Type::List(id), Expr::Array(entries))
                     if matches!(self.contracts.elements[id], Type::Int | Type::Float) =>
                 {
                     Stmt::LetScalarArray(slot, self.contracts.elements[id], entries)
@@ -653,15 +684,64 @@ impl<'s> Parser<'s> {
         }
     }
 
+    pub(super) fn binding_assignment(
+        &mut self,
+        scope: &mut Scope<'s>,
+        global: bool,
+    ) -> Result<Stmt, Diagnostic> {
+        let origin = self.cursor;
+        let name = self.identifier()?;
+        let annotated = self.take(":");
+        if !annotated {
+            if let Some((binding, global)) = self.find_binding(scope, name.text) {
+                return self.assign_binding(scope, name, binding, global);
+            }
+            if self.bundled.contains_key(name.text) || self.function_id(name.text).is_some() {
+                return Err(self.assignment_target_error(name));
+            }
+        }
+        self.check_declaration_name(name, global)?;
+        let annotation = if annotated {
+            Some(self.type_name()?)
+        } else {
+            None
+        };
+        self.expect("=")?;
+        let rhs = self.statement_expression(scope)?;
+        let ty = annotation.unwrap_or(rhs.ty);
+        let value = self.coerce_at_path(rhs, ty, name, name.text)?;
+        self.define_binding(
+            scope,
+            name,
+            Binding::new(ty, true, Some(origin)),
+            value,
+            global,
+        )
+    }
+
     pub(super) fn assignment(&mut self, scope: &mut Scope<'s>) -> Result<Stmt, Diagnostic> {
         let name = self.identifier()?;
-        let (binding, global) = self.find_binding(scope, name.text).ok_or_else(|| {
-            if self.bundled.contains_key(name.text) {
-                name.coded("K4003", "cannot assign to an imported binding")
-            } else {
-                name.error("unknown binding")
-            }
-        })?;
+        let (binding, global) = self
+            .find_binding(scope, name.text)
+            .ok_or_else(|| self.assignment_target_error(name))?;
+        self.assign_binding(scope, name, binding, global)
+    }
+
+    fn assignment_target_error(&self, name: Token<'s>) -> Diagnostic {
+        if self.bundled.contains_key(name.text) {
+            name.coded("K4003", "cannot assign to an imported binding")
+        } else {
+            name.error("unknown binding")
+        }
+    }
+
+    fn assign_binding(
+        &mut self,
+        scope: &mut Scope<'s>,
+        name: Token<'s>,
+        binding: Binding,
+        global: bool,
+    ) -> Result<Stmt, Diagnostic> {
         if !binding.mutable {
             return Err(name.error(format!(
                 "cannot assign to immutable binding '{}'",
@@ -678,6 +758,9 @@ impl<'s> Parser<'s> {
                 if error.code == "KSEM1505" && error.start == name.offset {
                     error.message = format!("cannot assign {actual} to {}", binding.ty);
                 }
+                error.binding_origin = binding
+                    .origin
+                    .map(|at| Box::new(self.tokens[at].location()));
                 error
             })?;
         Ok(if global {
