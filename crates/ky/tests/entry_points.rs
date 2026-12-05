@@ -9,6 +9,121 @@ const RECURSIVE: &str = include_str!("../../../examples/language/recursive_funct
 const MANIFEST: &str = include_str!("../../../templates/minimal/kyna.toml");
 
 #[test]
+fn subcommand_help_works_without_a_project() {
+    let root = tempfile::tempdir().unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ky"))
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(root.path().join("unformatted.ky"), "const value=1;").unwrap();
+
+    let global = invoke(&["--help"]);
+    assert_eq!(global.status.code(), Some(0));
+    assert!(global.stderr.is_empty(), "{global:?}");
+    assert_eq!(invoke(&["-h"]).stdout, global.stdout);
+    let global_usage = String::from_utf8(global.stdout).unwrap();
+    assert!(global_usage.starts_with("Usage: ky check"));
+    assert!(global_usage.contains("\n       ky build "));
+    assert!(global_usage.contains("\n       ky fmt "));
+
+    for (command, options) in [
+        (
+            "check",
+            &[
+                "--source-name",
+                "--source-overlay",
+                "--module-path",
+                "--diagnostic-format",
+            ][..],
+        ),
+        (
+            "build",
+            &["-o, --output", "--bundle", "--gui-project", "--module-path"],
+        ),
+        ("fmt", &["--check", "-q, --quiet"]),
+    ] {
+        for args in [
+            vec![command, "--help"],
+            vec![command, "-h"],
+            vec![command, "--help", "missing.ky"],
+            vec![command, "missing.ky", "--help"],
+            vec![command, "unformatted.ky", "--help"],
+        ] {
+            let help = invoke(&args);
+            assert_eq!(help.status.code(), Some(0), "{args:?}: {help:?}");
+            assert!(help.stderr.is_empty(), "{args:?}: {help:?}");
+            let usage = String::from_utf8(help.stdout).unwrap();
+            assert!(usage.starts_with(&format!("Usage: ky {command} ")));
+            for option in options {
+                assert!(usage.contains(option), "{option} missing from {usage}");
+            }
+        }
+    }
+
+    assert_eq!(
+        fs::read_to_string(root.path().join("unformatted.ky")).unwrap(),
+        "const value=1;"
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn subcommand_help_preserves_errors_and_path_arguments() {
+    let root = tempfile::tempdir().unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ky"))
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for command in ["check", "build", "fmt"] {
+        for (argument, diagnostic) in [
+            ("missing.ky", "missing.ky:"),
+            (
+                "--unknown",
+                if command == "fmt" {
+                    "--unknown:"
+                } else {
+                    "unknown option --unknown"
+                },
+            ),
+        ] {
+            let result = invoke(&[command, argument]);
+            assert_eq!(result.status.code(), Some(1), "{result:?}");
+            assert!(result.stdout.is_empty(), "{result:?}");
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(stderr.starts_with(diagnostic), "{stderr}");
+        }
+    }
+    for command in ["check", "build"] {
+        let result = invoke(&[command]);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(result.stdout.is_empty(), "{result:?}");
+        assert_eq!(
+            String::from_utf8(result.stderr).unwrap().trim_end(),
+            "supply a source file or run inside a project with kyna.toml"
+        );
+    }
+
+    fs::write(root.path().join("valid.ky"), "const value = 1;\n").unwrap();
+    let check = invoke(&["check", "valid.ky", "--metrics-file", "--help"]);
+    assert_eq!(check.status.code(), Some(0), "{check:?}");
+    assert!(check.stdout.is_empty(), "{check:?}");
+    assert!(root.path().join("--help").is_file());
+    fs::write(root.path().join("--help"), "const value=1;").unwrap();
+    let fmt = invoke(&["fmt", "./--help"]);
+    assert_eq!(fmt.status.code(), Some(0), "{fmt:?}");
+    assert_eq!(
+        fs::read_to_string(root.path().join("--help")).unwrap(),
+        "const value = 1;\n"
+    );
+}
+
+#[test]
 fn project_from_subdirectory_and_bare_file_run_the_same_entry() {
     let root = tempfile::tempdir().unwrap();
     let src = root.path().join("src");

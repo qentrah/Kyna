@@ -21,6 +21,38 @@ use std::{
 };
 
 const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+
+const CHECK_HELP: &str = "Usage: ky check [<source>|-] [options]
+
+Check a source file, a project entry, or standard input (-).
+With no source, use the current project's entry.
+
+Options:
+  --source-name PATH              Set the source name for standard input
+  --source-overlay PATH           Read source overlays from a TOML file";
+
+const BUILD_HELP: &str = "Usage: ky build [<source>|-] [options]
+
+Build a source file, a project entry, or standard input (-).
+With no source, use the current project's entry.
+
+Options:
+  -o, --output PATH               Write a native executable (required for native builds from stdin)
+  --bundle DIRECTORY              Write a standalone bundle
+  --gui-project DIRECTORY         Export a GUI project";
+
+const COMPILATION_HELP_OPTIONS: &str = "  --module-path PATH              Add a module search path
+  --diagnostic-format text|json    Select the diagnostic format
+  --json                          Select JSON diagnostics
+  --color auto|always|never       Control diagnostic color
+  --no-color                      Disable diagnostic color
+  --metrics-file PATH             Write timing metrics
+  -h, --help                      Print help";
+
+fn is_help(arg: &OsString) -> bool {
+    arg == "--help" || arg == "-h"
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Check,
@@ -47,7 +79,7 @@ struct Options {
 }
 
 impl Options {
-    fn parse(args: &[OsString]) -> Result<Self, String> {
+    fn parse(args: &[OsString]) -> Result<Option<Self>, String> {
         let (action, rest) = match args.split_first() {
             Some((first, rest)) if first == "check" => (Action::Check, rest),
             Some((first, rest)) if first == "build" => (Action::Build, rest),
@@ -72,8 +104,17 @@ impl Options {
             host: None,
             port: None,
         };
+        let help = match action {
+            Action::Check => Some(CHECK_HELP),
+            Action::Build => Some(BUILD_HELP),
+            Action::Run | Action::Serve => None,
+        };
         let mut iter = rest.iter();
         while let Some(arg) = iter.next() {
+            if let Some(help) = help.filter(|_| is_help(arg)) {
+                println!("{help}\n{COMPILATION_HELP_OPTIONS}");
+                return Ok(None);
+            }
             let mut value = || {
                 iter.next()
                     .ok_or_else(|| format!("{} requires a value", arg.to_string_lossy()))
@@ -137,12 +178,12 @@ impl Options {
                 _ => return Err(USAGE.into()),
             }
         }
-        Ok(options)
+        Ok(Some(options))
     }
 }
 
 fn run(args: &[OsString]) -> Result<ExitCode, String> {
-    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+    if matches!(args, [arg] if is_help(arg)) {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     }
@@ -169,7 +210,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     if let Some(result) = source_tools::dispatch(args) {
         return result.map(|_| ExitCode::SUCCESS);
     }
-    let options = Options::parse(args)?;
+    let Some(options) = Options::parse(args)? else {
+        return Ok(ExitCode::SUCCESS);
+    };
     let path = match options.source {
         Some(path) if path.join("kyna.toml").is_file() => project::entry(&path)?,
         Some(path) => path,

@@ -6,6 +6,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const HELP: &str = "Usage: ky fmt [options] [<path>|-]...
+
+Format source files, directories, or standard input (-).
+With no paths, format the project directory or the current directory.
+
+Options:
+  --check         Report files that need formatting without writing them
+  -q, --quiet     Suppress file status messages
+  -h, --help      Print help";
+
 fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), String> {
     if !path.is_dir() {
         files.insert(path.to_owned());
@@ -27,6 +37,10 @@ fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), String> {
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), String> {
+    if args.iter().any(crate::is_help) {
+        println!("{HELP}");
+        return Ok(());
+    }
     let (mut check, mut quiet) = (false, false);
     let mut files = BTreeSet::new();
     let mut explicit = false;
