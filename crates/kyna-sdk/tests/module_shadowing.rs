@@ -124,7 +124,24 @@ fn first_assignment_keeps_linked_bindings_in_their_modules() {
     let source = r#"import {count} from "./lib.ky"; own = count;
 own = "bad";"#;
     fs::write(&entry, source).unwrap();
-    let error = ModuleProgram::check(&entry, source, &ModuleOptions::default())
+    let options = ModuleOptions::default();
+    let legacy = ModuleProgram::check(&entry, source, &options)
+        .err()
+        .unwrap();
+    let kyna_sdk::Diagnostic {
+        code,
+        message,
+        start,
+        end,
+        line,
+        column,
+    } = *legacy.diagnostic;
+    assert_eq!(code, legacy.code);
+    assert_eq!(&source[start..end], "own");
+    assert_eq!((line, column), (2, 1));
+    assert!(message.contains("binding initialized here"));
+
+    let error = ModuleProgram::check_report(&entry, source, &options)
         .err()
         .unwrap();
     let origin = error.diagnostic.binding_origin.unwrap();
@@ -143,7 +160,7 @@ fn first_assignment_origin_maps_across_package_files() {
     let update = root.path().join("b.ky");
     fs::write(&definition, "# state\ncount: int = 1;\n").unwrap();
     fs::write(&update, "# update\ncount = \"bad\";\n").unwrap();
-    let error = ModuleProgram::check(root.path(), "", &ModuleOptions::default())
+    let error = ModuleProgram::check_report(root.path(), "", &ModuleOptions::default())
         .err()
         .unwrap();
     assert_eq!(error.file, update.canonicalize().unwrap());

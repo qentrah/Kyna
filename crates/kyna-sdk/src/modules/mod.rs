@@ -6,7 +6,7 @@ mod package;
 mod resolution;
 mod scopes;
 mod source_map;
-use crate::{Diagnostic, SourceToken};
+use crate::{Diagnostic, DiagnosticReport, SourceToken};
 use loader::Loader;
 use std::{
     collections::HashMap,
@@ -17,26 +17,48 @@ use std::{
 };
 
 #[derive(Debug)]
-pub struct ModuleError {
+pub struct ModuleError<D = Diagnostic> {
     pub file: PathBuf,
     pub code: &'static str,
-    pub diagnostic: Box<Diagnostic>,
+    pub diagnostic: Box<D>,
     pub end_line: usize,
     pub end_column: usize,
 }
-impl fmt::Display for ModuleError {
+impl<D: fmt::Display> fmt::Display for ModuleError<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", self.file.display(), self.diagnostic)
     }
 }
-impl std::error::Error for ModuleError {}
+impl<D: fmt::Debug + fmt::Display> std::error::Error for ModuleError<D> {}
+
+/// A module diagnostic that retains structured secondary source locations.
+pub type ModuleReport = ModuleError<DiagnosticReport>;
+
+impl ModuleReport {
+    fn into_error(self) -> ModuleError {
+        let Self {
+            file,
+            code,
+            diagnostic,
+            end_line,
+            end_column,
+        } = self;
+        ModuleError {
+            file,
+            code,
+            diagnostic: Box::new(diagnostic.into_primary()),
+            end_line,
+            end_column,
+        }
+    }
+}
 
 fn issue(
     file: &Path,
     t: SourceToken<'_>,
     code: &'static str,
     message: impl Into<String>,
-) -> ModuleError {
+) -> ModuleReport {
     let mut end_line = t.line;
     let mut end_column = t.column;
     for b in t.text.bytes() {
@@ -52,15 +74,17 @@ fn issue(
         code,
         end_line,
         end_column,
-        diagnostic: Box::new(Diagnostic {
-            code,
-            message: message.into(),
-            start: t.offset,
-            end: t.offset + t.text.len(),
-            line: t.line,
-            column: t.column,
-            binding_origin: None,
-        }),
+        diagnostic: Box::new(
+            Diagnostic {
+                code,
+                message: message.into(),
+                start: t.offset,
+                end: t.offset + t.text.len(),
+                line: t.line,
+                column: t.column,
+            }
+            .into(),
+        ),
     }
 }
 
@@ -93,12 +117,32 @@ impl ModuleProgram {
         options: &ModuleOptions,
         package_roots: &HashMap<String, Option<PathBuf>>,
     ) -> Result<Self, ModuleError> {
+        Self::check_report_with_package_roots(file, text, options, package_roots)
+            .map_err(ModuleReport::into_error)
+    }
+
+    /// Check a source entry and preserve structured secondary source locations.
+    pub fn check_report(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+    ) -> Result<Self, ModuleReport> {
+        Self::check_report_with_package_roots(file, text, options, &HashMap::new())
+    }
+
+    /// Check a source entry with declared dependency roots and structured source locations.
+    pub fn check_report_with_package_roots(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+        package_roots: &HashMap<String, Option<PathBuf>>,
+    ) -> Result<Self, ModuleReport> {
         let has_modules = (text.contains("import") || text.contains("export"))
             && crate::tokenize(text)
                 .iter()
                 .any(|t| matches!(t.kind, "import" | "export"));
         if !has_modules && !file.is_dir() && !package::declaration(file) {
-            let mut program = kyna_compiler::compile(text).map_err(|mut diagnostic| {
+            let mut program = kyna_compiler::compile_report(text).map_err(|mut diagnostic| {
                 if let Some(origin) = &mut diagnostic.binding_origin {
                     origin.file = file.to_string_lossy().into_owned();
                 }
@@ -133,15 +177,19 @@ impl ModuleProgram {
             kyna_compiler::compile_linked(&loader.output.code, &loader.output.file_starts)
                 .map_err(|d| loader.remap(loader.output.map(d)))?;
         program.map_source_locations(|site| {
-            let mapped = loader.remap(loader.output.map(Diagnostic {
-                code: "",
-                message: String::new(),
-                start: site.start,
-                end: site.end,
-                line: site.line,
-                column: site.column,
-                binding_origin: None,
-            }));
+            let mapped = loader.remap(
+                loader.output.map(
+                    Diagnostic {
+                        code: "",
+                        message: String::new(),
+                        start: site.start,
+                        end: site.end,
+                        line: site.line,
+                        column: site.column,
+                    }
+                    .into(),
+                ),
+            );
             site.file = mapped.file.to_string_lossy().into_owned();
             site.line = mapped.diagnostic.line;
             site.column = mapped.diagnostic.column;

@@ -1,4 +1,4 @@
-use kyna_sdk::modules::ModuleError;
+use kyna_sdk::modules::ModuleReport;
 use serde_json::json;
 use std::path::Path;
 
@@ -9,20 +9,22 @@ pub fn project_error(
     json_output: bool,
 ) -> String {
     render(
-        &ModuleError {
+        &ModuleReport {
             file: file.to_owned(),
             code,
             end_line: 1,
             end_column: 1,
-            diagnostic: Box::new(kyna_sdk::Diagnostic {
-                code,
-                message: message.to_owned(),
-                start: 0,
-                end: 0,
-                line: 1,
-                column: 1,
-                binding_origin: None,
-            }),
+            diagnostic: Box::new(
+                kyna_sdk::Diagnostic {
+                    code,
+                    message: message.to_owned(),
+                    start: 0,
+                    end: 0,
+                    line: 1,
+                    column: 1,
+                }
+                .into(),
+            ),
         },
         json_output,
     )
@@ -32,7 +34,7 @@ pub fn usage(file: &Path, message: &str, json_output: bool) -> String {
     project_error(file, "KCLI1002", message, json_output)
 }
 
-pub fn render(error: &ModuleError, json_output: bool) -> String {
+pub fn render(error: &ModuleReport, json_output: bool) -> String {
     if !json_output {
         return error.to_string();
     }

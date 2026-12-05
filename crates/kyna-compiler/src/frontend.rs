@@ -22,36 +22,63 @@ use std::fmt;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Diagnostic {
-    pub code: &'static str,
-    pub message: String,
-    pub start: usize,
-    pub end: usize,
-    pub line: usize,
-    pub column: usize,
+    pub primary: crate::Diagnostic,
     pub binding_origin: Option<Box<SourceLocation>>,
+}
+
+impl From<crate::Diagnostic> for Diagnostic {
+    fn from(primary: crate::Diagnostic) -> Self {
+        Self {
+            primary,
+            binding_origin: None,
+        }
+    }
+}
+
+impl std::ops::Deref for Diagnostic {
+    type Target = crate::Diagnostic;
+
+    fn deref(&self) -> &Self::Target {
+        &self.primary
+    }
+}
+
+impl std::ops::DerefMut for Diagnostic {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.primary
+    }
 }
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.line, self.column, self.message)?;
+        self.primary.fmt(f)?;
         if let Some(origin) = &self.binding_origin {
-            write!(f, "\n  ")?;
-            if !origin.file.is_empty() {
-                write!(f, "{}:", origin.file)?;
-            }
-            write!(
-                f,
-                "{}:{}: binding initialized here",
-                origin.line, origin.column
-            )?;
+            f.write_str(&binding_note(origin))?;
         }
         Ok(())
+    }
+}
+
+fn binding_note(origin: &SourceLocation) -> String {
+    let location = format!("{}:{}", origin.line, origin.column);
+    if origin.file.is_empty() {
+        format!("\n  {location}: binding initialized here")
+    } else {
+        format!("\n  {}:{location}: binding initialized here", origin.file)
     }
 }
 
 impl std::error::Error for Diagnostic {}
 
 impl Diagnostic {
+    /// Keep the related location as text for callers of the original diagnostic API.
+    pub fn into_primary(mut self) -> crate::Diagnostic {
+        if let Some(origin) = self.binding_origin {
+            self.primary.message.push_str(&binding_note(&origin));
+        }
+        self.primary
+    }
+
     fn with_code(mut self, code: &'static str) -> Self {
         self.code = code;
         self

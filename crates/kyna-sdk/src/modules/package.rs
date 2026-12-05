@@ -1,4 +1,4 @@
-use super::{canonical, issue, ModuleError, ModuleOptions};
+use super::{canonical, issue, ModuleOptions, ModuleReport};
 use std::{
     collections::BTreeSet,
     fs,
@@ -34,7 +34,7 @@ pub(super) struct Package {
     pub parts: Vec<Part>,
 }
 impl Package {
-    pub fn read(path: &Path, options: &ModuleOptions) -> Result<(Self, String), ModuleError> {
+    pub fn read(path: &Path, options: &ModuleOptions) -> Result<(Self, String), ModuleReport> {
         let error = |msg: String| issue(path, crate::tokenize("")[0], "K4000", msg);
         let mut files = BTreeSet::new();
         for entry in fs::read_dir(path).map_err(|e| error(e.to_string()))? {
@@ -94,7 +94,7 @@ impl Package {
         location.line -= part.skipped_lines;
     }
 
-    pub fn remap(&self, mut error: ModuleError) -> ModuleError {
+    pub fn remap(&self, mut error: ModuleReport) -> ModuleReport {
         let part = self.at(error.diagnostic.start);
         error.file = part.path.clone();
         error.diagnostic.start -= part.start;

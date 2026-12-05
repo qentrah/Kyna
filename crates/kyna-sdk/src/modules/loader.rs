@@ -5,7 +5,7 @@ use super::{
     package::{Package, Part},
     resolution,
     source_map::Sources,
-    ModuleError, ModuleOptions,
+    ModuleOptions, ModuleReport,
 };
 use crate::{tokenize, SourceToken};
 use kyna_compiler::source::bundled_import;
@@ -73,7 +73,7 @@ impl<'a> Loader<'a> {
             .get(path)
             .map_or(path, |p| p.at(offset).path.as_path())
     }
-    pub(super) fn remap(&self, mut error: ModuleError) -> ModuleError {
+    pub(super) fn remap(&self, mut error: ModuleReport) -> ModuleReport {
         if let Some(binding) = &mut error.diagnostic.binding_origin {
             if let Some(package) = self.directories.get(Path::new(&binding.file)) {
                 package.remap_location(binding);
@@ -84,7 +84,7 @@ impl<'a> Loader<'a> {
             None => error,
         }
     }
-    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleError> {
+    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleReport> {
         let (package, source) = Package::read(path, self.options)?;
         let prefix = if self.output.files.is_empty() {
             "0".to_owned()
@@ -123,7 +123,7 @@ impl<'a> Loader<'a> {
         file: &Path,
         token: SourceToken<'_>,
         import: &Import<'_>,
-    ) -> Result<Exports, ModuleError> {
+    ) -> Result<Exports, ModuleReport> {
         let error = |code, message| issue(file, token, code, message);
         let path = resolution::resolve(
             self.source_path(file, import.path.offset),
@@ -193,7 +193,7 @@ impl<'a> Loader<'a> {
         self.visit(&path, &code)
     }
 
-    pub(super) fn visit(&mut self, path: &Path, code: &str) -> Result<Exports, ModuleError> {
+    pub(super) fn visit(&mut self, path: &Path, code: &str) -> Result<Exports, ModuleReport> {
         let id = self.output.files.len();
         self.output.files.push(path.to_owned());
         self.stack.push(path.to_owned());
@@ -229,7 +229,7 @@ impl<'a> Loader<'a> {
                 "use" if depth == 0 && parens == 0 => {
                     let parsed = bundled_import(&tokens, i).map_err(|d| {
                         let at = tokens.partition_point(|t| t.offset < d.start);
-                        issue(path, tokens[at], d.code, d.message)
+                        issue(path, tokens[at], d.code, d.primary.message)
                     })?;
                     if let Some(import) = parsed {
                         let alias = import.alias;
@@ -250,7 +250,7 @@ impl<'a> Loader<'a> {
                 "import" if depth == 0 => {
                     let import = imports::parse(&tokens, i).map_err(|msg| err("K2000", msg))?;
                     let dep = self.dependency(path, t, &import)?;
-                    let mut bind = |local: &str, target: Name| -> Result<(), ModuleError> {
+                    let mut bind = |local: &str, target: Name| -> Result<(), ModuleReport> {
                         if names.insert(local.to_owned(), target).is_some() {
                             return Err(err(
                                 "K4003",

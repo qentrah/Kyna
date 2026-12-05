@@ -276,7 +276,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     }
     let mut metrics = Metrics::new(options.metrics.as_deref());
-    let checked = kyna_sdk::modules::ModuleProgram::check_with_package_roots(
+    let checked = kyna_sdk::modules::ModuleProgram::check_report_with_package_roots(
         &name, &code, &modules, &packages,
     );
     metrics.record("check");

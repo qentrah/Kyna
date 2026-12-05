@@ -269,7 +269,7 @@ pub struct BundledImport<'s> {
 pub fn bundled_import<'s>(
     tokens: &[SourceToken<'s>],
     start: usize,
-) -> Result<Option<BundledImport<'s>>, crate::Diagnostic> {
+) -> Result<Option<BundledImport<'s>>, crate::DiagnosticReport> {
     if tokens[start].text != "use"
         || !tokens
             .get(start + 1)
@@ -331,11 +331,15 @@ impl SourceToken<'_> {
         }
     }
 
-    pub(crate) fn error(self, message: impl Into<String>) -> crate::Diagnostic {
+    pub(crate) fn error(self, message: impl Into<String>) -> crate::DiagnosticReport {
         self.coded("K0000", message)
     }
 
-    pub(crate) fn coded(self, code: &'static str, message: impl Into<String>) -> crate::Diagnostic {
+    pub(crate) fn coded(
+        self,
+        code: &'static str,
+        message: impl Into<String>,
+    ) -> crate::DiagnosticReport {
         let (code, message) = match self.error {
             Some((code, message)) => (code, message.to_owned()),
             None => (code, message.into()),
@@ -347,7 +351,7 @@ impl SourceToken<'_> {
             end: self.offset + self.text.len(),
             line: self.line,
             column: self.column,
-            binding_origin: None,
         }
+        .into()
     }
 }

@@ -1,5 +1,5 @@
-use super::ModuleError;
-use crate::{Diagnostic, SourceToken};
+use super::ModuleReport;
+use crate::{DiagnosticReport, SourceToken};
 use std::path::PathBuf;
 
 struct Origin {
@@ -60,7 +60,7 @@ impl Sources {
         &self.origins[i]
     }
 
-    pub(super) fn map(&self, mut d: Diagnostic) -> ModuleError {
+    pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
         let at = self.origin_at(d.start);
         if let Some(binding) = &mut d.binding_origin {
             let at = self.origin_at(binding.start);
@@ -70,20 +70,16 @@ impl Sources {
             binding.line = at.line;
             binding.column = at.column;
         }
-        ModuleError {
+        d.start = at.start;
+        d.end = at.end;
+        d.line = at.line;
+        d.column = at.column;
+        ModuleReport {
             file: self.files[at.module].clone(),
             code: d.code,
             end_line: at.line,
             end_column: at.column + at.end - at.start,
-            diagnostic: Box::new(Diagnostic {
-                code: d.code,
-                message: d.message,
-                start: at.start,
-                end: at.end,
-                line: at.line,
-                column: at.column,
-                ..d
-            }),
+            diagnostic: Box::new(d),
         }
     }
 }
