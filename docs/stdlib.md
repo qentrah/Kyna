@@ -121,6 +121,9 @@ The optional index is a zero-based `int`. Known callback signatures are checked
 against the supplied arguments. For an empty array, no callback runs. Mapping
 and filtering return a new empty array, and reducing returns the initial value.
 
+See the [algorithms guide](algorithms.md) for `find` on unsorted arrays,
+binary search on sorted arrays, and preorder traversal of records.
+
 ### Sorting
 
 `sort(values)` sorts numbers in ascending numeric order and strings in

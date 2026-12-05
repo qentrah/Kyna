@@ -4,6 +4,8 @@
 use cases. The examples under **Proposed forms** describe future syntax.
 The [source type inventory](type-system.md) tracks current support from
 [#29](https://github.com/qentrah/Kyna/issues/29).
+The [algorithms guide](algorithms.md) shows search and traversal with the
+available arrays and records.
 
 ## Choosing a shape
 

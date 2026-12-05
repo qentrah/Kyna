@@ -369,6 +369,52 @@ fn typed_collection_example_checks_and_runs() {
 }
 
 #[test]
+fn search_and_traversal_example_checks_and_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("search_and_traversal.kyna");
+    fs::write(
+        &source,
+        include_str!("../../../examples/language/search_and_traversal.kyna"),
+    )
+    .unwrap();
+    let invoke = |command| {
+        let result = Command::new(env!("CARGO_BIN_EXE_ky"))
+            .current_dir(root.path())
+            .arg(command)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        result.stdout
+    };
+
+    invoke("check");
+    assert_eq!(
+        String::from_utf8(invoke("run"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "linear hit first",
+            "linear misses null null",
+            "linear input first other second",
+            "binary hits 0 1 4",
+            "binary misses -1 -1 -1 -1",
+            "binary singleton 0 -1",
+            "binary descending 2",
+            "binary input [1,3,3,7,9]",
+            "preorder [\"root\",\"repeat\",\"leaf\",\"repeat\",\"second root\"]",
+            "preorder empty []",
+            "tree unchanged true",
+        ]
+    );
+}
+
+#[test]
 fn check_stdin_reports_typed_array_literal_elements() {
     for (source, literal, line, message) in [
         (
