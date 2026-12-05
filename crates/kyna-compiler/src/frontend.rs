@@ -10,6 +10,7 @@ mod branches;
 mod classes;
 mod closures;
 mod contracts;
+mod flow;
 mod interfaces;
 mod lexer;
 mod literals;

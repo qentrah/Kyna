@@ -803,3 +803,80 @@ fn modules_resolve_aliases_visibility_cycles_and_single_initialization() {
         .unwrap()
         .contains("module import cycle"));
 }
+
+#[test]
+fn check_stdin_rejects_reachable_function_fallthrough() {
+    for source in [
+        // Issue #48. The first arm exits the switch before reaching its return.
+        "fn choose(n: int): int { switch (n) { case 0: { break; return 1; } default: { return 2; } } }",
+        "fn choose(n: int): int { switch (n) { case 0: { return 1; } } }",
+        "fn choose(n: int): int { while (n > 0) { return 1; } }",
+        "fn choose(n: int): int { loop (; n > 0;) { return 1; } }",
+        "fn choose(n: int): int { outer: loop { loop { break outer; } return 1; } }",
+        "fn choose(n: int): int { outer: loop { switch (n) { case 0: { break outer; } default: { return 2; } } } }",
+        "fn choose(n: int): int { loop { try { return 1; } finally { break; } } }",
+        "fn choose(n: int): int { loop { try { throw n; } catch (err) { break; } return 1; } }",
+        "fn choose(n: int): int { loop { return if (n == 0) { break; 1 } else { 2 }; } }",
+        "fn choose(n: int): int { outer: loop (var i = n;; i = if (i == 0) { break; 1 } else { 2 }) { loop { continue outer; } } }",
+    ] {
+        let output = check_stdin_json(source);
+        assert_eq!(output.status.code(), Some(1), "{source}\n{output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{payload}");
+        let error = &diagnostics[0];
+        assert_eq!(error["code"], "K0000");
+        assert_eq!(error["message"], "function requires a return value on every path");
+        assert_eq!(error["range"]["bytes"], serde_json::json!({"start": 3, "end": 9}));
+    }
+}
+
+#[test]
+fn check_stdin_accepts_returning_or_diverging_control_flow() {
+    let source = r#"
+        fn one(): int { loop { return 1; } }
+        fn choose(n: int): int {
+            switch (n) {
+                case 0: { return 1; }
+                default: { return 2; }
+            }
+        }
+        fn afterSwitch(n: int): int {
+            switch (n) { case 0: { break; return 1; } default: { return 2; } }
+            return 3;
+        }
+        fn nestedBreak(n: int): int {
+            loop {
+                loop { break; }
+                switch (n) { case 0: { break; } default: { return 2; } }
+                return 3;
+            }
+        }
+        fn nestedContinue(n: int): int {
+            outer: loop {
+                loop {
+                    switch (n) { case 0: { continue outer; } default: { return 2; } }
+                }
+                break;
+            }
+        }
+        fn switchContinue(n: int): int {
+            loop { switch (n) { case 0: { continue; } default: { return 2; } } }
+        }
+        fn diverges(): int { loop { continue; break; } }
+        fn cycles(): int { loop {} }
+        fn guarded(): int { loop { try { break; } finally { return 1; } } }
+        fn divergingCleanup(): int { loop { try { break; } finally { loop {} } } }
+        fn unreachableCleanup(): int { loop { try { loop {} } finally { break; } } }
+        fn nestedFunction(): int {
+            fn inner(): int { loop (;;) { return 1; } }
+            return inner();
+        }
+        class Counter {
+            fn count(): int { loop { return 1; } }
+        }
+    "#;
+
+    let output = check_stdin_json(source);
+    assert!(output.status.success(), "{output:?}");
+}

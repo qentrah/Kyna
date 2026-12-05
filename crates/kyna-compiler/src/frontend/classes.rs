@@ -1,7 +1,8 @@
 //! Nominal class declarations, constructor lowering, and virtual/super method calls.
 use super::expressions::Value;
+use super::flow::can_fall_through;
 use super::lexer::Token;
-use super::parser::{always_returns, Parser};
+use super::parser::Parser;
 use super::scope::Scope;
 use super::{Diagnostic, Expr, Function, Stmt, Type};
 use std::collections::{BTreeMap, HashMap};
@@ -378,7 +379,7 @@ impl<'s> Parser<'s> {
                 locals.bind(*param, *ty, false)?;
             }
             let body = self.block(&mut locals, true, 0)?;
-            if method.result != Type::Void && !always_returns(&body) {
+            if method.result != Type::Void && can_fall_through(&body) {
                 return Err(name.error("method requires a return value on every path"));
             }
             let params = (!method.static_method)

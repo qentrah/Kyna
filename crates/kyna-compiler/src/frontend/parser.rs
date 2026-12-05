@@ -1,5 +1,6 @@
 use super::classes::Classes;
 use super::expressions::Value;
+use super::flow::can_fall_through;
 use super::lexer::Token;
 use super::scope::{Binding, Scope, Type};
 use super::{Diagnostic, Function, Program, Stmt};
@@ -163,7 +164,7 @@ pub(super) fn program<'s>(
             p.result = Some(result);
             p.inferring = inferred.then(|| (name.text, Vec::new()));
             let body = p.block(&mut locals, true, 0)?;
-            if result != Type::Void && !always_returns(&body) {
+            if result != Type::Void && can_fall_through(&body) {
                 return Err(name.error("function requires a return value on every path"));
             }
             if let Some((_, types)) = p.inferring.take() {
@@ -785,35 +786,6 @@ impl<'s> Parser<'s> {
             self.call_builtin(name, args)
         }
     }
-}
-
-pub(super) fn always_returns(body: &[Stmt]) -> bool {
-    body.iter().any(|s| match s {
-        Stmt::Return(_) | Stmt::ReturnVoid | Stmt::Throw(_) => true,
-        Stmt::Try {
-            body,
-            catch,
-            finally,
-        } => {
-            always_returns(finally)
-                || always_returns(body)
-                    && catch
-                        .as_ref()
-                        .is_none_or(|(_, handler)| always_returns(handler))
-        }
-        // A lowered switch has a single-pass loop ending with its own break.
-        Stmt::Loop {
-            id,
-            condition: None,
-            body,
-            ..
-        } if matches!(body.last(),Some(Stmt::Break(target)) if target==id) => {
-            always_returns(&body[..body.len() - 1])
-        }
-        Stmt::Block(stmts) => always_returns(stmts),
-        Stmt::If(_, yes, no) => always_returns(yes) && always_returns(no),
-        _ => false,
-    })
 }
 
 pub(super) fn is_keyword(word: &str) -> bool {
