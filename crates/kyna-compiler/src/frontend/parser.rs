@@ -315,6 +315,10 @@ impl<'s> Parser<'s> {
         Stmt::Site(self.site_id(self.peek()))
     }
 
+    pub(super) fn token_at(&self, index: usize) -> Token<'s> {
+        self.tokens[index]
+    }
+
     pub(super) fn previous(&self) -> Token<'s> {
         self.tokens[self.cursor - 1]
     }
@@ -567,7 +571,7 @@ impl<'s> Parser<'s> {
             return Err(name.error("a non-any binding requires an initializer"));
         };
         let ty = annotation.unwrap_or(value.ty);
-        let expr = self.coerce(value, ty, name)?;
+        let expr = self.coerce_at_path(value, ty, name, name.text)?;
         if !in_function && depth == 0 {
             let id = self.globals.bind(name, ty, mutable)?;
             if matches!(
@@ -609,12 +613,15 @@ impl<'s> Parser<'s> {
         self.expect("=")?;
         let rhs = self.statement_expression(scope)?;
         let actual = rhs.ty;
-        let value = self.coerce(rhs, binding.ty, name).map_err(|mut error| {
-            if error.code == "KSEM1505" {
-                error.message = format!("cannot assign {actual} to {}", binding.ty);
-            }
-            error
-        })?;
+        let value = self
+            .coerce_at_path(rhs, binding.ty, name, name.text)
+            .map_err(|mut error| {
+                // Preserve the assignment wording for errors on the binding itself.
+                if error.code == "KSEM1505" && error.start == name.start {
+                    error.message = format!("cannot assign {actual} to {}", binding.ty);
+                }
+                error
+            })?;
         Ok(if global {
             if let Some(private) = self.private_scalars.get_mut(&binding.slot) {
                 private.fixed_function = None;
@@ -647,6 +654,33 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn coerce(
+        &self,
+        value: Value,
+        expected: Type,
+        at: Token<'s>,
+    ) -> Result<super::Expr, Diagnostic> {
+        self.coerce_at_path(value, expected, at, "")
+    }
+
+    fn coerce_at_path(
+        &self,
+        mut value: Value,
+        expected: Type,
+        at: Token<'s>,
+        path: &str,
+    ) -> Result<super::Expr, Diagnostic> {
+        let literal = value.literal.take();
+        self.coerce_value(value, expected, at).map_err(|error| {
+            match literal
+                .and_then(|literal| literal.mismatch(self, expected, &mut path.to_owned(), false))
+            {
+                Some(detail) => detail.with_code(error.code),
+                None => error,
+            }
+        })
+    }
+
+    fn coerce_value(
         &self,
         value: Value,
         expected: Type,

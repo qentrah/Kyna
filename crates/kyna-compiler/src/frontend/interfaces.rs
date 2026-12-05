@@ -32,6 +32,11 @@ impl<'s> Interfaces<'s> {
     pub fn contains(&self, name: &str) -> bool {
         self.offsets.contains_key(name)
     }
+    pub fn name(&self, id: usize) -> Option<(&str, &[Type])> {
+        self.instances.iter().find_map(|((name, args), &instance)| {
+            (instance == id).then_some((*name, args.as_slice()))
+        })
+    }
     pub fn literal(&mut self, record: Record) -> Type {
         if let Some(i) = self.records.iter().position(|r| r == &record) {
             return Type::Record(i);

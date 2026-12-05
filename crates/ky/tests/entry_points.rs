@@ -267,8 +267,12 @@ fn check_stdin_reports_duplicate_active_loop_label() {
 }
 
 fn check_stdin_json(source: &str) -> std::process::Output {
+    check_stdin(source, "json")
+}
+
+fn check_stdin(source: &str, format: &str) -> std::process::Output {
     let mut process = Command::new(env!("CARGO_BIN_EXE_ky"))
-        .args(["check", "-", "--diagnostic-format", "json"])
+        .args(["check", "-", "--diagnostic-format", format])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -281,6 +285,106 @@ fn check_stdin_json(source: &str) -> std::process::Output {
         .write_all(source.as_bytes())
         .unwrap();
     process.wait_with_output().unwrap()
+}
+
+#[test]
+fn check_stdin_reports_typed_array_literal_elements() {
+    for (source, literal, line, message) in [
+        (
+            r#"var scores: array<int> = ["x"];"#,
+            r#""x""#,
+            1,
+            "scores[0]: expected int, found str",
+        ),
+        (
+            "intf Team { scores: array<int>; }\nvar teams: array<Team> = [{scores: [\"oops\"]}];",
+            r#""oops""#,
+            2,
+            "teams[0].scores[0]: expected int, found str",
+        ),
+        (
+            "intf Team { scores: array<int>; }\nconst teams: array<Team> = [\"Robins\"];",
+            r#""Robins""#,
+            2,
+            "teams[0]: expected Team, found str",
+        ),
+        (
+            r#"var grid: array<array<int>> = [[1], [2, ("bad")]];"#,
+            r#""bad""#,
+            1,
+            "grid[1][1]: expected int, found str",
+        ),
+        (
+            "var scores: array<int> = [];\nscores = [1, \"bad\"];",
+            r#""bad""#,
+            2,
+            "scores[1]: expected int, found str",
+        ),
+    ] {
+        let start = source.find(literal).unwrap();
+        let column = source[..start].rsplit('\n').next().unwrap().len() + 1;
+
+        let output = check_stdin(source, "text");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("<stdin>:{line}:{column}: {message}\n")
+        );
+
+        let output = check_stdin_json(source);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{payload}");
+        let error = &diagnostics[0];
+        assert_eq!(error["code"], "KSEM1505");
+        assert_eq!(error["message"], message);
+        assert_eq!(
+            error["range"],
+            serde_json::json!({
+                "bytes": {"start": start, "end": start + literal.len()},
+                "start": {"line": line, "column": column},
+                "end": {"line": line, "column": column + literal.len()},
+            })
+        );
+    }
+}
+
+#[test]
+fn check_stdin_preserves_other_literal_and_array_checks() {
+    let valid = r#"
+        intf Team { scores: array<int>; }
+        var teams: array<Team> = [{scores: [1, 2]}];
+        var empty: array<int> = [];
+        var mixed: array = [1, "two"];
+    "#;
+    let output = check_stdin_json(valid);
+    assert!(output.status.success(), "{output:?}");
+
+    for (source, code, message) in [
+        (
+            "intf Team { scores: array<int>; }\nvar team: Team = {};",
+            "KSEM1506",
+            "object does not satisfy interface field requirements",
+        ),
+        (
+            r#"var words: array<str> = ["x"]; var scores: array<int> = words;"#,
+            "KSEM1505",
+            "expected array, found array",
+        ),
+        (
+            r#"var scores: array<int> = []; scores[0] = "x";"#,
+            "KSEM1505",
+            "expected int, found str",
+        ),
+    ] {
+        let output = check_stdin_json(source);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let error = &payload["diagnostics"][0];
+        assert_eq!(error["code"], code);
+        assert_eq!(error["message"], message);
+    }
 }
 
 #[test]

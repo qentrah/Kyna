@@ -1,13 +1,17 @@
 use super::lexer::{decode_string, Token};
+use super::literals::{Literal, LiteralValue};
 use super::parser::Parser;
 use super::scope::{Scope, Type};
 use super::{BinaryOp, Comparison, Diagnostic, Expr};
+use std::ops::Range;
 
 pub(super) struct Value {
     pub expr: Expr,
     pub ty: Type,
     pub field_type: Option<Type>,
     pub method: bool,
+    pub literal: Option<Literal>,
+    tokens: Range<usize>,
 }
 
 impl Value {
@@ -17,6 +21,16 @@ impl Value {
             ty,
             field_type: None,
             method: false,
+            literal: None,
+            tokens: 0..0,
+        }
+    }
+
+    fn literal_value(&mut self) -> LiteralValue {
+        LiteralValue {
+            ty: self.ty,
+            tokens: self.tokens.clone(),
+            literal: self.literal.take(),
         }
     }
 
@@ -212,6 +226,7 @@ impl<'s> Parser<'s> {
         scope: &mut Scope<'s>,
         minimum: u8,
     ) -> Result<Value, Diagnostic> {
+        let start = self.cursor;
         let mut value = self.operand(scope)?;
         loop {
             let op = self.peek();
@@ -231,6 +246,10 @@ impl<'s> Parser<'s> {
             value = value
                 .binary(op, self.expression(scope, precedence + 1)?)?
                 .at(self.site_id(op));
+        }
+        // A parenthesized value already has the inner expression's range.
+        if value.tokens.is_empty() {
+            value.tokens = start..self.cursor;
         }
         Ok(value)
     }
@@ -342,14 +361,25 @@ impl<'s> Parser<'s> {
                 .filter(|ty| items.iter().all(|item| item.ty == *ty))
                 .map(|t| self.contracts.list(t))
                 .unwrap_or(Type::Array);
-            let values = items.into_iter().map(Value::boxed).collect();
-            return Ok(Value::new(Expr::Array(values), ty));
+            let mut elements = Vec::with_capacity(items.len());
+            let values = items
+                .into_iter()
+                .map(|mut item| {
+                    elements.push(item.literal_value());
+                    item.boxed()
+                })
+                .collect();
+            let mut value = Value::new(Expr::Array(values), ty);
+            value.literal = Some(Literal::Array(elements));
+            return Ok(value);
         }
         if self.take("{") {
             let mut shape = super::interfaces::Record::default();
             let mut fields = Vec::new();
+            let mut members = Vec::new();
             if !self.take("}") {
                 loop {
+                    let key = self.cursor;
                     let token = self.peek();
                     let name = if token.text.starts_with('"') {
                         self.cursor += 1;
@@ -358,7 +388,7 @@ impl<'s> Parser<'s> {
                         self.identifier()?.text.to_owned()
                     };
                     self.expect(":")?;
-                    let field = self.expression(scope, 0)?;
+                    let mut field = self.expression(scope, 0)?;
                     if shape
                         .fields
                         .insert(name.clone(), (field.ty, false))
@@ -366,6 +396,7 @@ impl<'s> Parser<'s> {
                     {
                         return Err(token.error("duplicate object field"));
                     }
+                    members.push((key, field.literal_value()));
                     fields.push((name, field.boxed()));
                     if self.take("}") {
                         break;
@@ -373,10 +404,9 @@ impl<'s> Parser<'s> {
                     self.expect(",")?;
                 }
             }
-            return Ok(Value::new(
-                Expr::Object(fields),
-                self.interfaces.literal(shape),
-            ));
+            let mut value = Value::new(Expr::Object(fields), self.interfaces.literal(shape));
+            value.literal = Some(Literal::Object(members));
+            return Ok(value);
         }
         if token.text.starts_with('\'') {
             self.cursor += 1;

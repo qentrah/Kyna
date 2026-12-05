@@ -119,11 +119,18 @@ Omitting the required `coach` field gives
 const team: Team = { name: "Robins", scores: [3, 5] };
 ```
 
-A string in `array<Team>` fails the element contract. The current diagnostic
-for this initializer is `expected array, found array`.
+A string in `array<Team>` fails the element contract. The checker points to
+`"Robins"` and reports `teams[0]: expected Team, found str`.
 
 ```kyna
 const teams: array<Team> = ["Robins"];
+```
+
+A string inside a team's score list gives
+`teams[0].scores[0]: expected int, found str` at `"five"`.
+
+```kyna
+const teams: array<Team> = [{ name: "Robins", scores: ["five"], coach: { name: "Mina" } }];
 ```
 
 Assigning a string to a score gives `expected int, found str` at the

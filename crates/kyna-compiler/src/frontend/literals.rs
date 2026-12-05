@@ -1,0 +1,135 @@
+//! Locate failed array element checks without changing literal coercion.
+use super::lexer::decode_string;
+use super::parser::Parser;
+use super::{Diagnostic, Type};
+use std::fmt::Write;
+use std::ops::Range;
+
+pub(super) enum Literal {
+    Array(Vec<LiteralValue>),
+    Object(Vec<(usize, LiteralValue)>),
+}
+
+pub(super) struct LiteralValue {
+    pub ty: Type,
+    pub tokens: Range<usize>,
+    pub literal: Option<Literal>,
+}
+
+impl Literal {
+    pub fn mismatch(
+        &self,
+        parser: &Parser<'_>,
+        expected: Type,
+        path: &mut String,
+        in_array: bool,
+    ) -> Option<Diagnostic> {
+        match (self, expected) {
+            (Self::Array(items), Type::List(id)) => {
+                let element = parser.contracts.elements[id];
+                for (index, item) in items.iter().enumerate() {
+                    let parent = path.len();
+                    write!(path, "[{index}]").unwrap();
+                    if let Some(error) = item.mismatch(parser, element, path, true) {
+                        return Some(error);
+                    }
+                    path.truncate(parent);
+                }
+            }
+            (Self::Object(members), Type::Record(id)) => {
+                let record = &parser.interfaces.records[id];
+                for (key, value) in members {
+                    let spelling = parser.token_at(*key).text;
+                    let decoded;
+                    let name = if spelling.starts_with('"') {
+                        decoded = decode_string(spelling);
+                        decoded.as_str()
+                    } else {
+                        spelling
+                    };
+                    if let Some(&(field, _)) = record.fields.get(name) {
+                        let parent = path.len();
+                        if !path.is_empty() {
+                            path.push('.');
+                        }
+                        path.push_str(name);
+                        if let Some(error) = value.mismatch(parser, field, path, in_array) {
+                            return Some(error);
+                        }
+                        path.truncate(parent);
+                    }
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+impl LiteralValue {
+    fn mismatch(
+        &self,
+        parser: &Parser<'_>,
+        expected: Type,
+        path: &mut String,
+        in_array: bool,
+    ) -> Option<Diagnostic> {
+        if parser.contracts.fits(self.ty, expected)
+            || matches!((self.ty, expected), (Type::Record(actual), Type::Record(expected)) if parser.record_fits(actual, expected))
+        {
+            return None;
+        }
+        match (&self.literal, expected) {
+            (Some(literal @ Literal::Array(_)), Type::List(_))
+            | (Some(literal @ Literal::Object(_)), Type::Record(_)) => {
+                return literal.mismatch(parser, expected, path, in_array);
+            }
+            _ => {}
+        }
+        if !in_array {
+            return None;
+        }
+        let expected = parser.literal_type_name(expected);
+        let actual = parser.literal_type_name(self.ty);
+        let mut error = parser
+            .token_at(self.tokens.start)
+            .error(format!("{path}: expected {expected}, found {actual}"));
+        let end = parser.token_at(self.tokens.end - 1);
+        error.end = end.start + end.text.len();
+        Some(error)
+    }
+}
+
+impl Parser<'_> {
+    fn literal_type_name(&self, ty: Type) -> String {
+        match ty {
+            Type::List(id) => {
+                format!(
+                    "array<{}>",
+                    self.literal_type_name(self.contracts.elements[id])
+                )
+            }
+            Type::Union(id) => self.contracts.unions[id]
+                .iter()
+                .map(|&ty| self.literal_type_name(ty))
+                .collect::<Vec<_>>()
+                .join(" | "),
+            Type::Record(id) => {
+                let Some((name, args)) = self.interfaces.name(id) else {
+                    return ty.to_string();
+                };
+                if args.is_empty() {
+                    name.to_owned()
+                } else {
+                    let args = args
+                        .iter()
+                        .map(|&ty| self.literal_type_name(ty))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{name}<{args}>")
+                }
+            }
+            _ => ty.to_string(),
+        }
+    }
+}
