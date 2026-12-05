@@ -267,6 +267,75 @@ fn check_stdin_reports_duplicate_active_loop_label() {
 }
 
 #[test]
+fn check_stdin_rejects_method_only_field_modifiers() {
+    let check = |source: &str| {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_ky"))
+            .args(["check", "-", "--diagnostic-format", "json"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        process
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(source.as_bytes())
+            .unwrap();
+        process.wait_with_output().unwrap()
+    };
+
+    for (source, modifier) in [
+        ("class User { override name: str; }", "override"),
+        ("class Other { abstract name: str; }", "abstract"),
+        (
+            "abstract class Other { public static abstract override name: str; }",
+            "abstract",
+        ),
+    ] {
+        let output = check(source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let diagnostics = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{payload}");
+        let start = source.rfind(modifier).unwrap();
+        let end = start + modifier.len();
+        let error = &diagnostics[0];
+        assert_eq!(error["severity"], "error");
+        assert_eq!(
+            error["message"],
+            format!("`{modifier}` cannot be applied to a class field")
+        );
+        assert_eq!(
+            error["range"],
+            serde_json::json!({
+                "bytes": {"start": start, "end": end},
+                "start": {"line": 1, "column": start + 1},
+                "end": {"line": 1, "column": end + 1},
+            })
+        );
+    }
+
+    let valid = check(
+        r#"
+abstract class Base {
+    public static title: str = "Users";
+    protected static count: int = 0;
+    static private enabled: bool = true;
+    static limit: int = 10;
+    name: str;
+    public abstract fn label(): str;
+}
+class User extends Base {
+    public override fn label(): str { return Base.title; }
+}
+"#,
+    );
+    assert_eq!(valid.status.code(), Some(0), "{valid:?}");
+}
+
+#[test]
 fn modules_resolve_aliases_visibility_cycles_and_single_initialization() {
     let root = tempfile::tempdir().unwrap();
     let write = |name: &str, code: &str| fs::write(root.path().join(name), code).unwrap();

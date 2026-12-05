@@ -172,13 +172,21 @@ impl<'s> Parser<'s> {
             let mut abstract_method = false;
             let mut final_method = false;
             let mut static_method = false;
+            let mut method_only_modifier = None;
             loop {
-                match self.peek().text {
+                let modifier = self.peek();
+                match modifier.text {
                     "public" => access = Access::Public,
                     "private" => access = Access::Private,
                     "protected" => access = Access::Protected,
-                    "override" => overriding = true,
-                    "abstract" => abstract_method = true,
+                    "override" => {
+                        overriding = true;
+                        method_only_modifier.get_or_insert(modifier);
+                    }
+                    "abstract" => {
+                        abstract_method = true;
+                        method_only_modifier.get_or_insert(modifier);
+                    }
                     "final" => final_method = true,
                     "static" => static_method = true,
                     _ => break,
@@ -272,6 +280,12 @@ impl<'s> Parser<'s> {
             } else {
                 let field = self.identifier()?;
                 self.expect(":")?;
+                if let Some(modifier) = method_only_modifier {
+                    return Err(modifier.error(format!(
+                        "`{}` cannot be applied to a class field",
+                        modifier.text
+                    )));
+                }
                 let ty = self.type_name()?;
                 let initial = if self.take("=") {
                     let value = self.statement_expression(&mut Scope::default())?;

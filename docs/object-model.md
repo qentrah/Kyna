@@ -20,6 +20,11 @@ print(item.name);
 The assignment stores the parameter in the instance's field. The program prints
 `Notebook`.
 
+Fields support `public`, `protected`, or `private` visibility and can use
+`static` to belong to the class. Fields are private by default. The checker
+rejects `override` and `abstract` on fields. The parser also accepts `final` on
+fields, where it has no effect.
+
 ## The same data as a plain object
 
 ```kyna
