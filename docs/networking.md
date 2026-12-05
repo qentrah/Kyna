@@ -66,6 +66,54 @@ Authorization and cookie values must be redacted from diagnostics, logs, crash b
 
 Caught errors expose `code`, `message`, and `cause`. Uncaught errors additionally produce a source excerpt and runtime call frames.
 
+## Missing and null JSON fields
+
+`jsonParse(text)` and `response.json()` return dynamic Kyna values. An omitted
+key stays absent, while an explicit JSON `null` becomes a stored Kyna `null`.
+Reading an absent member directly raises `KRT2002`. After checking
+`typeOf(payload) == "object"`, use `keys(payload).contains("name")` before
+reading `payload.name`. Membership checks work without a separate
+`try`/`catch` for each field. JSON has no `undefined` literal, and an
+undeclared identifier in Kyna is a name error.
+
+In a patch request, an omitted `name` can leave the existing name alone,
+while `"name": null` can clear it.
+
+The [offline example](../examples/network/json_field_presence.kyna) applies
+the same expected shape, `intf NamePatch { name?: str?; }`, to each input.
+Run it with `ky run examples/network/json_field_presence.kyna`.
+
+| JSON input | Has key `name` | CLI output |
+| --- | --- | --- |
+| `{}` | No | `name omitted` |
+| `{"name":null}` | Yes | `name is null` |
+| `{"name":"Ada"}` | Yes | `name is Ada` |
+| `{"name":7}` | Yes | `name must be a string or null` |
+
+Membership answers whether a key exists. To validate the example's shape,
+also check for `null` or use `typeOf(name) == "str"` for a string.
+The compiler checks field requirements when assigning known object literals to
+an interface. Assigning a dynamic parsed value to an interface checks only
+that the value is an object. Use explicit field checks for parsed data today.
+
+### Contract for typed decoding
+
+The `?` after a field name controls presence. The `?` after the type controls
+whether a present value may be null.
+
+| Interface field | Key omitted | Key set to null | Key set to a string |
+| --- | --- | --- | --- |
+| `name: str` | Reject | Reject | Accept |
+| `name: str?` | Reject | Accept | Accept |
+| `name?: str` | Accept | Reject | Accept |
+| `name?: str?` | Accept | Accept | Accept |
+
+Every form rejects a present value of the wrong type, such as an integer.
+Typed decoding should keep accepted omissions absent so callers can still
+check membership. For rejected fields, the decoder should identify the field
+path and distinguish a missing required key, a disallowed null, and a value
+of the wrong type. Structured decoding failures are tracked in [issue #40](https://github.com/qentrah/Kyna/issues/40).
+
 ## Examples and deterministic tests
 
 The [`examples/network/`](../examples/network/) directory contains standalone programs for:

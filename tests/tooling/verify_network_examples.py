@@ -12,6 +12,9 @@ EXPECTED_OUTPUT = {
     "caught_transport_error.kyna": "caught network KNET2001 true\n",
     "checkpoints.kyna": "checkpoints 200 3 Ada\n",
     "fetch_result.kyna": "safe fetch 200 true\nsafe failure KNET2001 true\n",
+    "json_field_presence.kyna": (
+        "name omitted\nname is null\nname is Ada\nname must be a string or null\n"
+    ),
     "response_text.kyna": "text response 200 114 Grace\n",
 }
 
