@@ -168,6 +168,7 @@ impl<'s> Parser<'s> {
         self.expect("{")?;
         while !self.take("}") {
             let mut access = Access::Private;
+            let mut first_visibility: Option<Token<'s>> = None;
             let mut overriding = false;
             let mut abstract_method = false;
             let mut final_method = false;
@@ -176,9 +177,30 @@ impl<'s> Parser<'s> {
             loop {
                 let modifier = self.peek();
                 match modifier.text {
-                    "public" => access = Access::Public,
-                    "private" => access = Access::Private,
-                    "protected" => access = Access::Protected,
+                    "public" | "private" | "protected" => {
+                        if let Some(first) = first_visibility {
+                            let kind = if modifier.text == first.text {
+                                "duplicate"
+                            } else {
+                                "conflicting"
+                            };
+                            let first_line = match modifier.line - first.line {
+                                0 => String::new(),
+                                1 => ", one line above".into(),
+                                lines => format!(", {lines} lines above"),
+                            };
+                            return Err(modifier.error(format!(
+                                "{kind} visibility modifier `{}` (first modifier `{}` at column {}{first_line})",
+                                modifier.text, first.text, first.column
+                            )));
+                        }
+                        first_visibility = Some(modifier);
+                        access = match modifier.text {
+                            "public" => Access::Public,
+                            "private" => Access::Private,
+                            _ => Access::Protected,
+                        };
+                    }
                     "override" => {
                         overriding = true;
                         method_only_modifier.get_or_insert(modifier);

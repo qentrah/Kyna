@@ -266,25 +266,25 @@ fn check_stdin_reports_duplicate_active_loop_label() {
     );
 }
 
+fn check_stdin_json(source: &str) -> std::process::Output {
+    let mut process = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .args(["check", "-", "--diagnostic-format", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    process.wait_with_output().unwrap()
+}
+
 #[test]
 fn check_stdin_rejects_method_only_field_modifiers() {
-    let check = |source: &str| {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_ky"))
-            .args(["check", "-", "--diagnostic-format", "json"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        process
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(source.as_bytes())
-            .unwrap();
-        process.wait_with_output().unwrap()
-    };
-
     for (source, modifier) in [
         ("class User { override name: str; }", "override"),
         ("class Other { abstract name: str; }", "abstract"),
@@ -293,7 +293,7 @@ fn check_stdin_rejects_method_only_field_modifiers() {
             "abstract",
         ),
     ] {
-        let output = check(source);
+        let output = check_stdin_json(source);
         assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
@@ -317,7 +317,7 @@ fn check_stdin_rejects_method_only_field_modifiers() {
         );
     }
 
-    let valid = check(
+    let valid = check_stdin_json(
         r#"
 abstract class Base {
     public static title: str = "Users";
@@ -333,6 +333,72 @@ class User extends Base {
 "#,
     );
     assert_eq!(valid.status.code(), Some(0), "{valid:?}");
+}
+
+#[test]
+fn check_stdin_rejects_conflicting_and_duplicate_visibility() {
+    let visibilities = ["public", "private", "protected"];
+    for (member, usage) in [
+        ("x: int;", "fn read(c: C): int { return c.x; }"),
+        ("fn x(): int { return 1; }", ""),
+        ("init(): void {}", ""),
+    ] {
+        for first in visibilities {
+            for second in visibilities {
+                let prefix = format!("class C {{\n    {first}\n    ");
+                let source = format!("{prefix}{second} {member}\n}}\n{usage}");
+                let output = check_stdin_json(&source);
+                assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+                assert!(output.stdout.is_empty(), "{output:?}");
+                let payload: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+                let diagnostics = payload["diagnostics"].as_array().unwrap();
+                assert_eq!(diagnostics.len(), 1, "{payload}");
+                let error = &diagnostics[0];
+                let kind = if first == second {
+                    "duplicate"
+                } else {
+                    "conflicting"
+                };
+                assert_eq!(error["severity"], "error");
+                assert_eq!(
+                    error["message"],
+                    format!(
+                        "{kind} visibility modifier `{second}` (first modifier `{first}` at column 5, one line above)"
+                    )
+                );
+                assert_eq!(
+                    error["range"],
+                    serde_json::json!({
+                        "bytes": {"start": prefix.len(), "end": prefix.len() + second.len()},
+                        "start": {"line": 3, "column": 5},
+                        "end": {"line": 3, "column": 5 + second.len()},
+                    })
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn check_stdin_accepts_visibility_with_other_class_member_modifiers() {
+    let output = check_stdin_json(
+        r#"
+abstract class Base {
+    protected static count: int = 0;
+    static private enabled: bool = true;
+    public abstract fn value(): int;
+}
+class C extends Base {
+    public init(): void {}
+    override public fn value(): int { return 1; }
+    public static fn label(): str { return "C"; }
+    final protected fn internal(): int { return 2; }
+}
+const c = new C();
+print(c.value(), C.label());
+"#,
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 #[test]
