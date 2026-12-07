@@ -20,9 +20,36 @@ async function sendRequest(origin, method, input) {
     chunks.push(chunk);
   }
   let text = Buffer.concat(chunks).toString('utf8');
-  try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* Display plain text verbatim. */ }
-  return { status: [response.status, response.statusText].join(' ').trim(),
+  let isJson = false;
+  try { text = JSON.stringify(JSON.parse(text), null, 2); isJson = true; } catch { /* Display plain text verbatim. */ }
+  return { isJson, statusCode: response.status, status: [response.status, response.statusText].join(' ').trim(),
     headers: Array.from(response.headers, ([key, value]) => key + ': ' + value).join('\n'), body: text };
+}
+
+// Runs inside the webview. Keep response content in text nodes.
+function renderResponse(element, text, format) {
+  element.textContent = '';
+  if (!format || text.length > 100000) {
+    element.textContent = text;
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  const tokens = format === 'headers' ? /^[^:\n]+(?=:)/gm
+    : /"(?:\\.|[^"\\])*"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  let end = 0;
+  for (const match of text.matchAll(tokens)) {
+    fragment.append(text.slice(end, match.index));
+    const span = document.createElement('span');
+    const token = match[0];
+    end = match.index + token.length;
+    if (format === 'headers' || text[end] === ':') span.className = 'key';
+    else if (token.startsWith('"')) span.className = 'string';
+    else span.className = /^[-\d]/.test(token) ? 'number' : 'literal';
+    span.textContent = token;
+    fragment.append(span);
+  }
+  fragment.append(text.slice(end));
+  element.append(fragment);
 }
 
 function openTester(vscode, route, origin) {
@@ -47,6 +74,13 @@ form{display:grid;gap:1rem}label{display:grid;gap:.4rem}input,textarea,pre{font:
 input,textarea{padding:.6rem;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,gray)}
 button{justify-self:start;padding:.5rem 1rem;color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;cursor:pointer}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{resize:vertical}[hidden]{display:none}
+#output:not(:empty),#outHeaders:not(:empty){padding:.85rem 1rem;line-height:1.55;background:var(--vscode-textCodeBlock-background);border:1px solid var(--vscode-panel-border);border-radius:4px}
+.key{color:var(--vscode-symbolIcon-propertyForeground,var(--vscode-textLink-foreground))}
+.string{color:var(--vscode-debugTokenExpression-string,var(--vscode-foreground))}
+.number{color:var(--vscode-debugTokenExpression-number,var(--vscode-foreground))}
+.literal{color:var(--vscode-debugTokenExpression-boolean,var(--vscode-foreground))}
+#status{font-weight:600}#status.success{color:var(--vscode-testing-iconPassed)}#status.redirect{color:var(--vscode-editorWarning-foreground)}#status.error{color:var(--vscode-errorForeground)}
+summary{cursor:pointer}
 </style></head><body><h1>Route tester</h1><p id="address"></p><form>
 <label>Path and query<input id="path" required></label>
 <label>Request headers<textarea id="headers" rows="3" placeholder="Accept: application/json"></textarea></label>
@@ -54,14 +88,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{resize:vertical}[hidden
 <button id="send" disabled>Send request</button></form>
 <h2>Response</h2><p role="status" id="status"></p><details><summary>Response headers</summary><pre id="outHeaders"></pre></details><pre id="output"></pre>
 <script nonce="${nonce}">
+${renderResponse.toString()}
 const api=acquireVsCodeApi(), el=id=>document.getElementById(id);
 window.addEventListener('message',({data})=>{
   if(data.method){el('address').textContent=data.method+' '+data.origin;el('path').value=data.path;
     el('bodyLabel').hidden=['GET','HEAD'].includes(data.method);el('send').disabled=false;return;}
   el('send').disabled=false;el('status').textContent=data.error||data.status;
-  el('outHeaders').textContent=data.headers||'';el('output').textContent=data.body||'';
+  el('status').className=data.error||data.statusCode>=400?'error':data.statusCode>=300?'redirect':'success';
+  renderResponse(el('outHeaders'),data.headers||'','headers');
+  renderResponse(el('output'),data.body||'',data.isJson?'json':'');
 });
-document.querySelector('form').onsubmit=e=>{e.preventDefault();el('send').disabled=true;el('status').textContent='Sending…';
+document.querySelector('form').onsubmit=e=>{e.preventDefault();el('send').disabled=true;el('status').className='';el('status').textContent='Sending…';
   api.postMessage({path:el('path').value,headers:el('headers').value,body:el('body').value});};
 api.postMessage({ready:true});
 </script></body></html>`;
