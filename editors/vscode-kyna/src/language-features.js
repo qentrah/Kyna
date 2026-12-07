@@ -49,7 +49,7 @@ async function importPathCompletions(document, position) {
 
 async function importedMemberCompletions(document, position) {
   const before = document.lineAt(position.line).text.slice(0, position.character);
-  const receiver = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.$/)?.[1];
+  const receiver = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.(?:[A-Za-z_][A-Za-z0-9_]*)?$/)?.[1];
   if (!receiver) return null;
   const source = document.getText();
   const escapedReceiver = receiver.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -95,8 +95,42 @@ async function importedMemberCompletions(document, position) {
   }
 }
 
+const signatureProvider = {
+  provideSignatureHelp(document, position) {
+    const before = document.getText().slice(0, document.offsetAt(position));
+    const call = before.match(/\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\(\s*([^();]*)$/);
+    if (!call) return undefined;
+    const [, name, argumentsText] = call;
+    const declaration = collectDeclarations(document.getText()).get(name);
+    const signatures = name === 'http.server'
+      ? ['http.server()', 'http.server(options: object)']
+      : declaration?.label === 'function' ? [declaration.signature] : [];
+    if (!signatures.length) return undefined;
+    const help = new vscode.SignatureHelp();
+    help.signatures = signatures.map(label => {
+      const signature = new vscode.SignatureInformation(label);
+      const parameters = label.match(/\(([^)]*)\)/)?.[1];
+      signature.parameters = parameters ? parameters.split(',').map(
+        parameter => new vscode.ParameterInformation(parameter.trim())) : [];
+      return signature;
+    });
+    help.activeSignature = signatures.length > 1 && argumentsText.trim() ? 1 : 0;
+    help.activeParameter = Math.min(argumentsText.split(',').length - 1,
+      Math.max(0, help.signatures[help.activeSignature].parameters.length - 1));
+    return help;
+  }
+};
+
 const completionProvider = {
   async provideCompletionItems(document, position) {
+    const before = document.getText().slice(0, document.offsetAt(position));
+    if (/\bhttp\.server\(\s*$/.test(before))
+      return [completionItem(['Server options', vscode.CompletionItemKind.Snippet,
+        'Optional host and port. Project server settings take precedence.',
+        '{ host: "${1:127.0.0.1}", port: ${2:3000} }'])];
+    if (/\bhttp\.server\(\s*\{(?:[^{};]*,)?\s*\w*$/.test(before))
+      return ['host', 'port'].map(name => completionItem([name,
+        vscode.CompletionItemKind.Property, name === 'host' ? 'host: str' : 'port: int']));
     const paths = await importPathCompletions(document, position);
     if (paths) return paths;
     const members = await importedMemberCompletions(document, position);
@@ -320,4 +354,4 @@ const manifestCompletionProvider = {
 };
 
 
-module.exports = { completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider };
+module.exports = { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider };

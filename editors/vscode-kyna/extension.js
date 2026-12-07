@@ -12,7 +12,7 @@ const { createDocumentCommands } = require('./src/document-commands');
 const { findProjectRoot, resolveProjectRoot } = require('./src/project-context');
 const { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject } = require('./src/project-commands');
 const { KynaProjectProvider, KynaRoutesProvider, projectDecorations } = require('./src/project-views');
-const { completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider } = require('./src/language-features');
+const { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider } = require('./src/language-features');
 
 function activate(context) {
   const diagnostics = vscode.languages.createDiagnosticCollection('kyna');
@@ -81,8 +81,9 @@ function activate(context) {
         'revealInExplorer', vscode.Uri.file(path.join(root, 'src', 'routes')));
     }),
     vscode.commands.registerCommand('kyna.refreshRoutes', () => routesProvider.refresh()),
-    vscode.languages.registerCompletionItemProvider(languageSelector, completionProvider, '.', '"', '/'),
+    vscode.languages.registerCompletionItemProvider(languageSelector, completionProvider, '.', '"', '/', '(', '{', ','),
     vscode.languages.registerCompletionItemProvider(manifestSelector, manifestCompletionProvider, '[', '=', ' '),
+    vscode.languages.registerSignatureHelpProvider(languageSelector, signatureProvider, '(', ','),
     vscode.languages.registerDefinitionProvider(languageSelector, definitionProvider),
     vscode.languages.registerHoverProvider(languageSelector, hoverProvider),
     vscode.languages.registerDocumentSymbolProvider(languageSelector, symbolProvider),
