@@ -1,9 +1,10 @@
-// Owns completion, symbols, hover, navigation, and language code lenses.
+// Owns completion, symbols, hover, and navigation.
 const vscode = require('vscode');
 const path = require('path');
+const { describeBuiltin } = require('./builtin-docs');
+const { contextAt } = require('./hover-context');
 const fs = require('fs');
 const { wordCompletions, namespaceMembers } = require('./language-catalog');
-const { findProjectRoot } = require('./project-context');
 const { resolveImportedDeclaration, openModule, exportedSymbols } = require('./import-navigation');
 function declaredSymbols(text) {
   const symbols = [];
@@ -49,7 +50,7 @@ async function importPathCompletions(document, position) {
 
 async function importedMemberCompletions(document, position) {
   const before = document.lineAt(position.line).text.slice(0, position.character);
-  const receiver = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.$/)?.[1];
+  const receiver = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.(?:[A-Za-z_][A-Za-z0-9_]*)?$/)?.[1];
   if (!receiver) return null;
   const source = document.getText();
   const escapedReceiver = receiver.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -95,8 +96,60 @@ async function importedMemberCompletions(document, position) {
   }
 }
 
+const serverOptionsHelp = 'Optional settings: host (str, default "127.0.0.1") and port (int, default 3000). Project [server] settings in kyna.toml take precedence.';
+
+function callPrefix(document, position) {
+  // Keep quoted punctuation out of argument matching and ignore Kyna line comments.
+  return document.getText().slice(0, document.offsetAt(position))
+    .replace(/"(?:\\.|[^"\\])*"|#[^\n]*/g, token => token.startsWith('#') ? ' ' : '""');
+}
+
+const signatureProvider = {
+  provideSignatureHelp(document, position) {
+    const before = callPrefix(document, position);
+    const call = before.match(/\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\(\s*([^();]*)$/);
+    if (!call) return undefined;
+    const [, name, argumentsText] = call;
+    const declaration = collectDeclarations(document.getText()).get(name);
+    const signatures = name === 'http.server'
+      ? ['http.server()', 'http.server(options: { host?: str, port?: int })']
+      : declaration?.label === 'function' ? [declaration.signature] : [];
+    if (!signatures.length) return undefined;
+    const help = new vscode.SignatureHelp();
+    help.signatures = signatures.map(label => {
+      const signature = new vscode.SignatureInformation(label);
+      const parameters = label.match(/\(([^)]*)\)/)?.[1];
+      if (name === 'http.server') {
+        signature.documentation = serverOptionsHelp;
+        signature.parameters = parameters ? [new vscode.ParameterInformation(parameters, serverOptionsHelp)] : [];
+        return signature;
+      }
+      signature.parameters = parameters ? parameters.split(',').map(
+        parameter => new vscode.ParameterInformation(parameter.trim())) : [];
+      return signature;
+    });
+    help.activeSignature = signatures.length > 1 && argumentsText.trim() ? 1 : 0;
+    help.activeParameter = Math.min(argumentsText.split(',').length - 1,
+      Math.max(0, help.signatures[help.activeSignature].parameters.length - 1));
+    return help;
+  }
+};
+
 const completionProvider = {
   async provideCompletionItems(document, position) {
+    const before = callPrefix(document, position);
+    if (/\bhttp\.server\(\s*$/.test(before))
+      return [completionItem(['Server options', vscode.CompletionItemKind.Snippet,
+        'Optional host and port. Project server settings take precedence.',
+        '{ host: "${1:127.0.0.1}", port: ${2:3000} }'])];
+    const options = before.match(/\bhttp\.server\(\s*\{((?:[^{};]*,)?\s*\w*)$/);
+    if (options) {
+      const assigned = new Set(Array.from(options[1].matchAll(/(?:^|,)\s*(host|port)\s*:/g), match => match[1]));
+      return ['host', 'port'].filter(name => !assigned.has(name)).map(name => completionItem([
+        name, vscode.CompletionItemKind.Property, name === 'host' ? 'host: str' : 'port: int',
+        name === 'host' ? 'host: "${1:127.0.0.1}"' : 'port: ${1:3000}'
+      ]));
+    }
     const paths = await importPathCompletions(document, position);
     if (paths) return paths;
     const members = await importedMemberCompletions(document, position);
@@ -119,8 +172,39 @@ function declarationAt(document, name) {
   return undefined;
 }
 
+// Resolve the quoted URL to its handler, imports to modules, and asset literals
+// to files relative to the manifest (the working directory used by ky run).
+async function literalTarget(document, position) {
+  const line = document.lineAt(position.line).text;
+  for (const match of line.matchAll(/"([^"\n]+)"/g)) {
+    if (position.character <= match.index || position.character > match.index + match[1].length) continue;
+    const prefix = line.slice(0, match.index);
+    const value = match[1];
+    if (/^\s*(?:import|export)\b/.test(prefix)) {
+      const target = await openModule(document, value);
+      if (target?.uri) return new vscode.Location(target.uri, new vscode.Position(0, 0));
+    }
+    if (/\.\s*(?:get|post|put|patch|delete)\(\s*$/.test(prefix)) {
+      const handler = line.slice(match.index + match[0].length).match(/^\s*,\s*(\w+)\.(\w+)/);
+      if (handler) {
+        const target = await resolveImportedDeclaration(document, handler[2], handler[1]);
+        if (target) return declarationAt(target.document, target.name);
+      }
+    }
+    if (/(?:readFile|asset)\(\s*$/.test(prefix)) {
+      const root = require('./project-context').findProjectRoot(document.fileName);
+      if (!root) continue;
+      const file = path.resolve(root, value);
+      if (file.startsWith(root + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+        return new vscode.Location(vscode.Uri.file(file), new vscode.Position(0, 0));
+    }
+  }
+}
+
 const definitionProvider = {
   async provideDefinition(document, position) {
+    const target = await literalTarget(document, position);
+    if (target) return target;
     const range = document.getWordRangeAtPosition(position);
     if (!range) return undefined;
     const name = document.getText(range);
@@ -151,7 +235,7 @@ function captureDocumentation(lines, index) {
 function collectDeclarations(text) {
   const declarations = new Map();
   const lines = text.split('\n');
-  const modifiers = '(?:export\\s+|public\\s+|private\\s+|protected\\s+|static\\s+|override\\s+|final\\s+|abstract\\s+)*';
+  const modifiers = '(?:export\\s+|default\\s+|public\\s+|private\\s+|protected\\s+|static\\s+|override\\s+|final\\s+|abstract\\s+)*';
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index].trim();
     const declaration = line.match(
@@ -221,12 +305,18 @@ function collectDeclarations(text) {
 const hoverDetails = new Map(wordCompletions.map(([word, , detail]) => [word, detail]));
 const hoverProvider = {
   async provideHover(document, position) {
+    const target = await literalTarget(document, position);
+    if (target) return new vscode.Hover(new vscode.MarkdownString("**Source** · " + path.relative(path.dirname(document.fileName), target.uri.fsPath) + "\n\nGo to Definition opens this file."));
+    const context = contextAt(document, position);
+    if (context) return new vscode.Hover(new vscode.MarkdownString(context));
     const range = document.getWordRangeAtPosition(position);
     if (!range) return undefined;
     const word = document.getText(range);
     let fields = collectDeclarations(document.getText()).get(word);
     const prefix = document.lineAt(position.line).text.slice(0, range.start.character);
     const receiver = prefix.match(/([A-Za-z_][A-Za-z0-9_]*)\.$/)?.[1];
+    if (receiver === 'http' && word === 'server')
+      return new vscode.Hover(new vscode.MarkdownString(serverOptionsHelp), range);
     if (receiver) fields = undefined;
     if (receiver || !fields) {
       const imported = await resolveImportedDeclaration(document, word, receiver);
@@ -234,12 +324,16 @@ const hoverProvider = {
     }
     if (fields) {
       const markdown = new vscode.MarkdownString();
-      markdown.appendMarkdown(`**\`${fields.signature}\`** — *${fields.label}*\n\n`);
-      markdown.appendMarkdown(`**declared at line ${fields.line}**\n\n`);
-      if (fields.doc) markdown.appendMarkdown(`${fields.doc}\n\n`);
+      markdown.appendMarkdown(`*${fields.label}*\n\n` + '```kyna\n' + fields.signature + '\n```\n\n');
+      if (fields.doc) markdown.appendMarkdown(fields.doc + '\n\n');
+      markdown.appendMarkdown(`Declared at line ${fields.line}.`);
       return new vscode.Hover(markdown, range);
     }
-    const detail = hoverDetails.get(word);
+    const builtin = describeBuiltin(receiver ? receiver + '.' + word : word);
+    if (builtin) return new vscode.Hover(new vscode.MarkdownString(builtin), range);
+    if (!receiver && word === 'console') return new vscode.Hover(new vscode.MarkdownString(
+      '*Built-in namespace*\n\n`console`\n\nWrite values to the terminal with `log`.\n\n**Example**\n\n```kyna\nconsole.log(request.method, request.path);\n```'), range);
+    const detail = receiver ? undefined : hoverDetails.get(word);
     if (detail) return new vscode.Hover(new vscode.MarkdownString(`**${word}** — ${detail}`), range);
     return undefined;
   }
@@ -273,34 +367,6 @@ const symbolProvider = {
   }
 };
 
-const codeLensProvider = {
-  provideCodeLenses(document) {
-    const range = new vscode.Range(0, 0, 0, 0);
-    const lenses = [
-      new vscode.CodeLens(range, { command: 'kyna.runFile', title: '$(play) Run Kyna' }),
-      new vscode.CodeLens(range, { command: 'kyna.checkFile', title: '$(check) Check Kyna' })
-    ];
-    if (findProjectRoot(document.fileName))
-      lenses.push(new vscode.CodeLens(range,
-        { command: 'kyna.devProject', title: '$(sync) Watch Project & Restart', arguments: [document.uri] }));
-    return lenses;
-  }
-};
-
-const manifestCodeLensProvider = {
-  provideCodeLenses(document) {
-    const range = new vscode.Range(0, 0, 0, 0);
-    const argument = [document.uri];
-    return [
-      new vscode.CodeLens(range, { command: 'kyna.runProject', title: '$(play) Run Project · port from kyna.toml', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.devProject', title: '$(sync) Watch & Restart', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.installDependencies', title: '$(cloud-download) Install Dependencies', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.generateRoute', title: '$(git-branch-create) Generate Route', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.configureProject', title: '$(settings-gear) Configure Host & Port', arguments: argument })
-    ];
-  }
-};
-
 const manifestCompletionProvider = {
   provideCompletionItems() {
     const definitions = [
@@ -320,4 +386,4 @@ const manifestCompletionProvider = {
 };
 
 
-module.exports = { completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider };
+module.exports = { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, manifestCompletionProvider };

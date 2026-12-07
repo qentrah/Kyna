@@ -4,30 +4,64 @@ const path = require('path');
 const fs = require('fs');
 const { executable } = require('./cli');
 const { findProjectRoot, resolveProjectRoot, projectDocument } = require('./project-context');
+const { stopProjectShells } = require('./project-shells');
+const pendingLaunches = new Map();
+
 async function runProjectTask(command, resource) {
   const root = await resolveProjectRoot(resource);
   if (!root) return;
-  await vscode.workspace.saveAll(false);
+  const previous = pendingLaunches.get(root) || Promise.resolve();
+  const launch = previous.catch(() => {}).then(() => launchProject(command, root));
+  pendingLaunches.set(root, launch);
+  try { await launch; }
+  finally { if (pendingLaunches.get(root) === launch) pendingLaunches.delete(root); }
+}
+
+async function launchProject(command, root) {
+  if (command !== 'stop' && !await vscode.workspace.saveAll(false)) {
+    vscode.window.showErrorMessage('Kyna could not save the project. Save your changes and run again.');
+    return;
+  }
+  if (command !== 'install') {
+    const running = vscode.tasks.taskExecutions.filter(({ task }) =>
+      task.definition.type === 'kyna' && ['run', 'dev'].includes(task.definition.command) &&
+      (task.definition.project === root || (!task.definition.project && task.execution?.options?.cwd &&
+        findProjectRoot(task.execution.options.cwd) === root)));
+    const stoppedShell = await stopProjectShells(root);
+    if (command === 'stop' && !running.length && !stoppedShell) {
+      vscode.window.setStatusBarMessage('No Kyna project task is running', 4000);
+      return;
+    }
+    await Promise.all(running.map(execution => new Promise(resolve => {
+      const listener = vscode.tasks.onDidEndTask(event => {
+        if (event.execution !== execution) return;
+        listener.dispose();
+        resolve();
+      });
+      execution.terminate();
+    })));
+    if (command === 'stop' || (command === 'dev' && running.some(e => e.task.definition.command === 'dev'))) return;
+  }
   const labels = {
     run: 'Kyna Project · Run',
     dev: 'Kyna Project · Watch & Restart',
     install: 'Kyna Project · Install Dependencies'
   };
   const name = labels[command] || `Kyna ${command}`;
-  const staleNames = command === 'install'
-    ? ['Kyna Install', 'Install Dependencies']
-    : ['Kyna Run', 'Kyna Project', 'Kyna Dev', 'Kyna Watch'];
-  for (const terminal of vscode.window.terminals.filter(item =>
-    staleNames.some(stale => item.name.includes(stale))))
-    terminal.dispose();
   const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
+  const npm = command !== 'install' && vscode.workspace.isTrusted &&
+    vscode.workspace.getConfiguration('kyna', vscode.Uri.file(root)).get('useNpmScripts') === true;
+  const execution = npm
+    ? new vscode.ProcessExecution(process.platform === 'win32' ? 'cmd.exe' : 'npm',
+      [...(process.platform === 'win32' ? ['/d', '/c', 'npm'] : []), ...(command === 'dev' ? ['run', 'dev'] : ['start'])], { cwd: root })
+    : new vscode.ProcessExecution(executable(projectDocument(root)),
+      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root });
   const task = new vscode.Task(
     { type: 'kyna', command, project: root },
     folder || vscode.TaskScope.Workspace,
     name,
     'Kyna',
-    new vscode.ProcessExecution(executable(projectDocument(root)),
-      [command, '--color', 'always'], { cwd: root }),
+    execution,
     ['$kyna']
   );
   task.presentationOptions = {
@@ -54,12 +88,11 @@ async function openProjectFile(fileName, line = 0) {
 }
 
 function readServerAddress(root) {
-  let source = '';
-  try { source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'); } catch (_) { /* defaults */ }
-  const configuredHost = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-  const host = configuredHost === '0.0.0.0' || configuredHost === '::' ? '127.0.0.1' : configuredHost;
-  const port = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
-  return { host, port };
+  const manifest = require('smol-toml').parse(fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'));
+  const configuredHost = manifest.server?.host ?? '127.0.0.1';
+  const host = configuredHost === '0.0.0.0' ? '127.0.0.1' : configuredHost === '::' ? '::1' : configuredHost;
+  const port = manifest.server?.port ?? 3000;
+  return { host, port, hasServer: manifest.server !== undefined || manifest.project?.template === 'backend' };
 }
 
 async function openRouteEndpoint(routeOrResource) {
@@ -79,7 +112,7 @@ async function openRouteEndpoint(routeOrResource) {
     endpointPath = endpointPath.replace(`:${parameter}`, encodeURIComponent(value));
   }
   const { host, port } = readServerAddress(root);
-  await vscode.commands.executeCommand('simpleBrowser.show', `http://${host}:${port}${endpointPath}`);
+  await vscode.commands.executeCommand('simpleBrowser.show', `http://${host.includes(':') ? `[${host}]` : host}:${port}${endpointPath}`);
 }
 
 function validateRoutePath(value) {
@@ -200,4 +233,4 @@ async function configureProject(resource) {
 }
 
 
-module.exports = { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };
+module.exports = { readServerAddress, runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };

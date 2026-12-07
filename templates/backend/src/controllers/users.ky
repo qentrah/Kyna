@@ -1,0 +1,5 @@
+import "../models/user.ky" as users;
+
+export fn show(id: str): any {
+    return http.json(users.exampleUser(id));
+}

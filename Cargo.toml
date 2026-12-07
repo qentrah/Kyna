@@ -3,7 +3,7 @@ members = ["crates/ky", "crates/kyna-sdk", "crates/kyna-compiler", "crates/kyna-
 resolver = "2"
 
 [workspace.package]
-version = "1.0.16"
+version = "1.0.18"
 edition = "2021"
 license = "MIT"
 publish = false

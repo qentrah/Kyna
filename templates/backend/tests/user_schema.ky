@@ -1,0 +1,6 @@
+import { decodeUser } from "../src/schemas/user.ky";
+
+const valid = decodeUser("{\"name\":\"Zoë\"}");
+if (!valid.ok) { error("Expected a valid user"); }
+const empty = decodeUser("{\"name\":\"\"}");
+if (empty.ok || empty.error.kind != "string_length") { error("Expected a length error"); }

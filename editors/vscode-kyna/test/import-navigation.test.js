@@ -31,7 +31,7 @@ const vscode = { Position, Location, MarkdownString, Hover, CompletionItemKind: 
 const load = Module._load;
 Module._load = function(name, ...args) { return name === 'vscode' ? vscode : load.call(this, name, ...args); };
 const { resolveImportedDeclaration, exportedSymbols } = require('../src/import-navigation');
-const { hoverProvider, definitionProvider } = require('../src/language-features');
+const { hoverProvider, definitionProvider, completionProvider, signatureProvider } = require('../src/language-features');
 Module._load = load;
 test('named type aliases navigate to the unsaved exported declaration', async () => {
   const target = document('t.ky', 'export intf Shape { width: int; }\ntype Hidden = int;');
@@ -117,4 +117,55 @@ test('directory packages expose declarations from each source file', async () =>
     const main=document(path.join(root,'main.ky'),'import type { Second } from "./pkg";');
     assert.deepEqual(await resolveImportedDeclaration(main,'Second'),{document:target,name:'Second'});
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('server options and signature help survive a multiline backend comment', async () => {
+  class Item { constructor(label) { this.label = label; } }
+  Object.assign(vscode, { CompletionItem: Item, SnippetString: Item, SignatureHelp: Item,
+    SignatureInformation: Item, ParameterInformation: Item });
+  const text = 'const app = http.server(\n  # server (options);\n  { port: 8080,\n    h';
+  const source = document('app.kyna', text);
+  source.offsetAt = () => text.length;
+  const items = await completionProvider.provideCompletionItems(source, {});
+  assert.deepEqual(items.map(item => [item.label, item.detail]), [['host', 'host: str']]);
+  const help = signatureProvider.provideSignatureHelp(source, {});
+  assert.equal(help.activeSignature, 1);
+  assert.equal(help.signatures[1].parameters.length, 1);
+  assert.match(help.signatures[1].label, /host.*str.*port.*int/);
+});
+
+test('quoted imports and route URLs navigate to their source', async () => {
+  const home = document('home.kyna', '# Return the landing page.\nexport fn show(request: any): any {}');
+  const routes = document('routes.ky', 'import "./home.kyna" as home;\napp.get("/index.html", home.show);');
+  for (const [line, character, expected] of [[0,12,0],[1,13,1]]) {
+    const result = await definitionProvider.provideDefinition(routes,{line, character});
+    assert.equal(result.uri.fsPath,home.fileName);
+    assert.equal(result.position.line,expected);
+  }
+});
+
+test('closing punctuation and object keys describe the enclosing builtin; literals describe their type', async () => {
+  const source = 'http.server({\n  host: ")", port: 3100\n});\nconst letter = \'a\';';
+  const doc = document('builtin-hover.ky', source);
+  for (const [line,character,expected] of [[0,12,/http\.server/],[1,3,/port: int/],[2,1,/Built-in function/],[1,20,/Integer/],[3,16,/One character/]]) {
+    const hover = await hoverProvider.provideHover(doc,{line,character});
+    assert.match(hover.contents.value, expected);
+  }
+});
+
+test('request logger explains both console and log, with an example', async () => {
+  const doc = document('logger.ky', 'console.log(request.method, request.path);');
+  for (const [character, expected] of [[3,/Built-in namespace/],[9,/\.log\(\.\.\.values: any\): void/]]) {
+    const result = await hoverProvider.provideHover(doc,{line:0,character});
+    assert.match(result.contents.value,expected);
+    assert.match(result.contents.value,/console\.log\(request\.method, request\.path\);/);
+  }
+});
+
+test('default import navigates and shows the factory signature under a local alias', async () => {
+  const app = document('app.kyna', 'export default fn createApp(): any { return http.server(); }');
+  const main = document('entry.kyna', 'import makeServer from "./app.kyna";\nconst app = makeServer();');
+  const at = {line:1,character:15};
+  assert.equal((await definitionProvider.provideDefinition(main,at)).uri.fsPath,app.fileName);
+  assert.match((await hoverProvider.provideHover(main,at)).contents.value,/fn createApp\(\) → any/);
 });

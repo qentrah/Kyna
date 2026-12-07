@@ -1,0 +1,7 @@
+export fn authorized(request: any): bool {
+    const expected = process.env("KYNA_API_TOKEN");
+    if (expected == null || expected == "") {
+        return false;
+    }
+    return request.bearerToken == expected;
+}

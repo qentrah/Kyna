@@ -4,6 +4,8 @@ Kyna is a statically typed programming language for writing scripts, HTTP servic
 
 [Get started](#get-started) · [Benchmarks](#benchmarks) · [Language specification](docs/language-spec.md) · [VS Code](editors/vscode-kyna/README.md) · [Releases](https://github.com/qentrah/Kyna/releases)
 
+Install [Kyna by Qentrah for VS Code](https://marketplace.visualstudio.com/items?itemName=kyna-lang.kyna-language-support) for Kyna file icons, compiler diagnostics, and HTTP server parameter hints.
+
 ## Get started
 
 Build the native compiler from `main` with Rust, Cargo, and your platform’s linker. Then run the example below.
@@ -36,6 +38,20 @@ The program prints `one`. The parameter type is `int`, each branch returns a `st
 
 On Windows, use `.\target\release\ky.exe`, pass `-o label.exe`, and run `.\label.exe`.
 
+### Create a Kyna project
+
+From the checkout, install the CLI you just built.
+
+```sh
+cargo install --path crates/ky --locked
+ky new hello --template minimal
+cd hello
+ky check
+ky run
+```
+
+The starter prints `Hello, Kyna`. In VS Code, choose **File → Open Folder** and select `hello`. Edit `src/main.kyna` and run `ky run` again from the integrated terminal. For an HTTP service, choose the `backend` template. [Project guide](docs/projects.md)
+
 <details>
 <summary>Install the published preview with npm</summary>
 
@@ -58,6 +74,12 @@ Bun, shell, and PowerShell installation instructions are in the [distribution gu
 - **Functions and modules.** Pass a typed function as an argument, capture local state in a closure, or share an interface with `import type`. [Runnable examples](examples/language/) · [Modules](docs/modules.md)
 - **Projects.** Start with the `minimal` or `backend` template. Use `ky check` to check a project, `ky run` to execute it, and `ky dev` to watch an HTTP service as you edit. [Project guide](docs/projects.md)
 - **Compiler inspection.** Use `ky tokens`, `ky ast`, `ky hir`, or `ky mir` on a source file to see how the compiler processes it. Use `ky repl` to try expressions interactively. [Compiler architecture](docs/architecture.md)
+
+### Language and library changes on main
+
+Mutable bindings can acquire their type on first assignment, and a class field can infer its type from its initializer. The checker also reports the element that breaks a typed array literal and flags duplicate signed literals in match patterns. [Type system](docs/type-system.md) · [Class fields](docs/object-model.md#field-types-and-initialization) · [Language specification](docs/language-spec.md)
+
+A project can import an installed dependency by its declared package name or load a bundled library with `use std::http;`. HTTP clients can inspect structured request outcomes and decode JSON response bodies against a declared shape. [Package import walkthrough](docs/package-imports.md) · [Bundled library catalog](docs/stdlib.md#namespace-catalog) · [HTTP client migration](docs/networking.md#migrating-existing-http-clients)
 
 ## Benchmarks
 

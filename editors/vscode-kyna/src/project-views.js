@@ -14,8 +14,8 @@ class KynaProjectProvider {
     const manifestFile = path.join(root, 'kyna.toml');
     let source = '';
     try { source = fs.readFileSync(manifestFile, 'utf8'); } catch (_) { return []; }
-    const host = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-    const port = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
+    let address;
+    try { address = require('./project-commands').readServerAddress(root); } catch { /* Invalid manifest. */ }
     const entry = source.match(/^entry\s*=\s*"([^"]+)"/m)?.[1] || 'src/main.kyna';
     const dependencyBlock = source.match(/\[dependencies\]([\s\S]*?)(?=\n\[|$)/)?.[1] || '';
     const dependencyCount = dependencyBlock.split('\n').filter(line => /^\s*[A-Za-z0-9_-]+\s*=/.test(line)).length;
@@ -32,12 +32,13 @@ class KynaProjectProvider {
       arguments: [vscode.Uri.file(root)]
     };
     return [
-      (() => {
-        const item = detail('Backend', `http://${host}:${port}`, 'radio-tower');
+      ...(address?.hasServer ? [(() => {
+        const { host, port } = address;
+        const item = detail('Backend', `http://${host.includes(':') ? `[${host}]` : host}:${port}`, 'radio-tower');
         item.command = { command: 'kyna.openRouteEndpoint', title: 'Open Backend',
           arguments: [{ path: '/', parameters: [], registryFile: path.join(root, 'src', 'routes', 'index.kyna') }] };
         return item;
-      })(),
+      })()] : []),
       detail('Entry point', entry, 'file-code', path.join(root, entry)),
       routesItem,
       detail('Dependencies', `${dependencyCount}`, 'package'),
@@ -87,10 +88,11 @@ class KynaRoutesProvider {
     return routes.map(route => {
       const presentation = routeMethodPresentation[route.method];
       const item = new vscode.TreeItem(route.path, vscode.TreeItemCollapsibleState.None);
-      item.description = `${presentation.label} · ${path.basename(route.file)}`;
+      item.description = path.basename(route.file);
+      item.route = route;
       item.iconPath = routeIcon(route.method);
       item.contextValue = route.method === 'get' ? 'kynaRouteGet' : 'kynaRoute';
-      item.command = { command: 'kyna.openRoute', title: `Open ${presentation.label} ${route.path}`, arguments: [route] };
+      item.command = { command: 'kyna.testRoute', title: `Open ${presentation.label} ${route.path}`, arguments: [route] };
       item.accessibilityInformation = { label: `${presentation.label} route ${route.path}` };
       const details = [
         `**${presentation.label} ${route.path}**`, '',
@@ -106,8 +108,22 @@ class KynaRoutesProvider {
 
 const projectDecorations = {
   provideFileDecoration(uri) {
-    const name = path.basename(uri.fsPath);
-    if (name === 'health.kyna') return { badge: '♥', tooltip: 'Health route', color: new vscode.ThemeColor('testing.iconPassed') };
+    if (uri.scheme !== 'file') return undefined;
+    const parts = uri.fsPath.split(path.sep);
+    const index = parts.lastIndexOf('src');
+    if (index < 1 || !fs.existsSync(path.join(parts.slice(0, index).join(path.sep), 'kyna.toml'))) return undefined;
+    const role = parts[index + 1];
+    const roles = {
+      routes: ['R', 'Route', 'charts.green'],
+      controllers: ['C', 'Controller', 'charts.blue'],
+      models: ['M', 'Model', 'charts.orange'],
+      types: ['T', 'Type declaration', 'charts.purple'],
+      middleware: ['W', 'Middleware', 'charts.yellow']
+    };
+    const style = uri.fsPath.endsWith('.t.ky') ? roles.types : Object.hasOwn(roles, role) ? roles[role] : undefined;
+    if (!style && /\.(?:ky|kyna)$/.test(uri.fsPath))
+      return { badge: 'F', tooltip: 'Kyna source module', color: new vscode.ThemeColor('symbolIcon.functionForeground') };
+    if (style) return { badge: style[0], tooltip: style[1], color: new vscode.ThemeColor(style[2]) };
     return undefined;
   }
 };

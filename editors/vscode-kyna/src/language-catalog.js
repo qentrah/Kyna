@@ -1,5 +1,7 @@
 // Completion vocabulary and namespace member catalogs.
 const vscode = require('vscode');
+const { types } = require('./hover-context');
+const { functions } = require('./builtin-docs');
 const wordCompletions = [
   ['var', vscode.CompletionItemKind.Keyword, 'Mutable, type-locked binding', 'var ${1:name} = ${0:value};'],
   ['const', vscode.CompletionItemKind.Keyword, 'Immutable binding', 'const ${1:name} = ${0:value};'],
@@ -48,20 +50,12 @@ const wordCompletions = [
   ['true', vscode.CompletionItemKind.Value, 'Boolean true'],
   ['false', vscode.CompletionItemKind.Value, 'Boolean false'],
   ['null', vscode.CompletionItemKind.Value, 'Null value'],
-  ...['int', 'float', 'num', 'str', 'char', 'bool', 'void', 'any'].map(word =>
-    [word, vscode.CompletionItemKind.TypeParameter, `Kyna ${word} type`]),
-  ...['print', 'typeOf', 'len', 'push', 'pop', 'keys', 'readFile', 'writeFile', 'processRun',
-    'readJsonFile', 'writeJsonFile', 'createDirectory', 'fileExists', 'removePath',
-    'listDirectory', 'processEnv', 'sleep', 'wait', 'httpGet', 'fetch', 'fetchResult', 'build',
-    'collectGarbage', 'gcStats',
-    'log', 'logColor', 'console', 'error', 'filter', 'sort', 'bubbleSort', 'map', 'reduce',
-    'find', 'any', 'all', 'unique', 'call', 'jsonParse', 'jsonStringify',
-    'tomlParse', 'tomlStringify', 'xmlParse', 'xmlStringify', 'process', 'createApiStore',
-    'osName', 'osArchitecture', 'osWorkingDirectory', 'terminalIsInteractive',
-    'terminalSupportsColor',
-    'textContains', 'textFind', 'textSlice',
-    'textReplace', 'textSplit', 'textTrim', 'textLower', 'textUpper']
-    .map(word => [word, vscode.CompletionItemKind.Function, 'Kyna standard-library function']),
+  ...Object.keys(types).filter(word => word !== 'null').map(word =>
+    [word, vscode.CompletionItemKind.TypeParameter, types[word]]),
+  ...Object.entries(functions).map(([word, [, description]]) =>
+    [word, vscode.CompletionItemKind.Function, description]),
+  ['console', vscode.CompletionItemKind.Module, 'Write values to the terminal with console.log.'],
+  ['process', vscode.CompletionItemKind.Module, 'Read environment variables, run commands, and convert JSON.'],
   ['fs', vscode.CompletionItemKind.Module, 'Kyna filesystem namespace'],
   ['http', vscode.CompletionItemKind.Module, 'Kyna HTTP namespace'],
   ['json', vscode.CompletionItemKind.Module, 'Kyna JSON namespace'],
@@ -78,7 +72,7 @@ const namespaceMembers = {
   process: ['json', 'stringify', 'run', 'env'],
   fs: ['read', 'write', 'readJson', 'writeJson', 'createDirectory', 'exists', 'remove', 'list'],
   http: ['fetch', 'tryFetch', 'server', 'response', 'json', 'redirect'],
-  json: ['parse', 'stringify'],
+  json: ['parse', 'decode', 'stringify'],
   toml: ['parse', 'stringify'],
   xml: ['parse', 'stringify'],
   os: ['name', 'architecture', 'cwd'],

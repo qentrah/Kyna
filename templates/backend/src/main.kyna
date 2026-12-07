@@ -1,4 +1,4 @@
-import "./app.kyna" as application;
+import createApp from "./app.kyna";
 
-const app = application.createApp();
+const app = createApp();
 app.listen();

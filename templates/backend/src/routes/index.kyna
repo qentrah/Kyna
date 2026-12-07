@@ -2,8 +2,11 @@
 import "./home.kyna" as homeRoute;
 import "./health.kyna" as healthRoute;
 
+import "./users/show.kyna" as userRoute;
+
 export fn register(app: any): void {
     # ky:routes
+    app.get("/users/:id", userRoute.show);
     app.get("/", homeRoute.show);
     app.get("/health", healthRoute.show);
 }

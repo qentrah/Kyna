@@ -1,0 +1,11 @@
+use std::json;
+
+# User input at the HTTP boundary. Limits count Unicode code points.
+export const userSchema = {
+    "type": "object",
+    fields: { name: { "type": "str", minLength: 1, maxLength: 100 } }
+};
+
+export fn decodeUser(body: str): any {
+    return json.decode(body, userSchema);
+}

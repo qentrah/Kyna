@@ -10,7 +10,7 @@ pub(super) fn declaration(path: &Path) -> bool {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
-    [".kyna.d", ".d.ky", ".ky.d"]
+    [".t.ky", ".kyna.d", ".d.ky", ".ky.d"]
         .iter()
         .any(|ext| name.ends_with(ext))
 }

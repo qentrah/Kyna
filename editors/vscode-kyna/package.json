@@ -1,8 +1,8 @@
 {
   "name": "kyna-language-support",
-  "displayName": "Kyna Language Support",
+  "displayName": "Kyna by Qentrah",
   "description": "Kyna syntax, completions, live diagnostics, imports, comments, and run/check tools.",
-  "version": "1.0.16",
+  "version": "1.0.18",
   "publisher": "kyna-lang",
   "license": "MIT",
   "icon": "assets/kyna-k.png",
@@ -19,12 +19,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Up-to-code/Kyna.git"
+    "url": "https://github.com/qentrah/Kyna.git"
   },
   "bugs": {
-    "url": "https://github.com/Up-to-code/Kyna/issues"
+    "url": "https://github.com/qentrah/Kyna/issues"
   },
-  "homepage": "https://github.com/Up-to-code/Kyna",
+  "homepage": "https://github.com/qentrah/Kyna",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -111,6 +111,12 @@
     ],
     "commands": [
       {
+        "command": "kyna.stopProject",
+        "title": "Kyna: Stop Project",
+        "icon": "$(debug-stop)",
+        "enablement": "kyna.projectActive"
+      },
+      {
         "command": "kyna.runFile",
         "title": "Kyna: Run File",
         "icon": {
@@ -148,19 +154,16 @@
       },
       {
         "command": "kyna.runProject",
-        "title": "Kyna: Run Project (Port from kyna.toml)",
+        "title": "Kyna: Run or Restart Project",
         "icon": {
-          "light": "./assets/project-run-light.svg",
-          "dark": "./assets/project-run-dark.svg"
+          "light": "./assets/run-light.svg",
+          "dark": "./assets/run-dark.svg"
         }
       },
       {
         "command": "kyna.devProject",
-        "title": "Kyna: Watch & Restart Development Server",
-        "icon": {
-          "light": "./assets/dev-light.svg",
-          "dark": "./assets/dev-dark.svg"
-        }
+        "title": "Kyna: Toggle Restart on Save",
+        "icon": "$(eye)"
       },
       {
         "command": "kyna.installDependencies",
@@ -199,8 +202,13 @@
         "title": "Kyna: Open Project File"
       },
       {
+        "command": "kyna.testRoute",
+        "title": "Kyna: Test Route"
+      },
+      {
         "command": "kyna.openRoute",
-        "title": "Kyna: Open Route"
+        "title": "Kyna: Open Route Handler",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "kyna.openRouteEndpoint",
@@ -216,28 +224,44 @@
         "command": "kyna.refreshRoutes",
         "title": "Kyna: Refresh Routes",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "kyna.restartActiveProject",
+        "title": "Kyna: Restart Running Project",
+        "icon": "./assets/run-active.svg"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "kyna.testRoute",
+          "when": "false"
+        }
+      ],
       "editor/title": [
         {
+          "command": "kyna.stopProject",
+          "when": "kyna.inProject && (editorLangId == kyna || editorLangId == kyna-manifest)",
+          "group": "navigation@3"
+        },
+        {
           "command": "kyna.runFile",
-          "when": "editorLangId == kyna",
+          "when": "editorLangId == kyna && !kyna.inProject",
           "group": "navigation@1"
         },
         {
           "command": "kyna.checkFile",
           "when": "editorLangId == kyna",
-          "group": "navigation@2"
+          "group": "kyna@1"
         },
         {
           "command": "kyna.runProject",
-          "when": "editorLangId == kyna-manifest",
+          "when": "(editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject) && !kyna.projectActive",
           "group": "navigation@1"
         },
         {
           "command": "kyna.devProject",
-          "when": "editorLangId == kyna-manifest",
+          "when": "editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject",
           "group": "navigation@2"
         },
         {
@@ -254,6 +278,11 @@
           "command": "kyna.configureProject",
           "when": "editorLangId == kyna-manifest",
           "group": "kyna@3"
+        },
+        {
+          "command": "kyna.restartActiveProject",
+          "when": "(editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject) && kyna.projectActive",
+          "group": "navigation@1"
         }
       ],
       "explorer/context": [
@@ -322,8 +351,13 @@
       ],
       "view/item/context": [
         {
+          "command": "kyna.testRoute",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
+          "group": "kyna@1"
+        },
+        {
           "command": "kyna.openRoute",
-          "when": "view == kyna.routes && viewItem =~ /kynaRoute/",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
           "group": "inline@1"
         },
         {
@@ -374,9 +408,22 @@
           "type": "string",
           "default": "",
           "description": "Kyna executable path. Empty auto-detects ky in preset/workspace build directories, then tries ky and the kyna 1.x compatibility alias on PATH."
+        },
+        "kyna.useNpmScripts": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Run npm start or npm run dev from the trusted project directory to start companion services with Kyna."
         }
       }
-    }
+    },
+    "iconThemes": [
+      {
+        "id": "kyna-cmy",
+        "label": "Kyna CMY",
+        "path": "./themes/cmy/icons.json"
+      }
+    ]
   },
   "devDependencies": {
     "@vscode/vsce": "3.9.2"
