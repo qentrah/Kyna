@@ -113,3 +113,7 @@ python3 tools/benchmark/compare_remainders.py \
 Use a 64-bit Lua 5.3 or 5.4 interpreter. The runner builds Kyna and Rust once, warms up each program, rotates execution order, and records individual wall times and their median. Loop control, comparisons, and process startup contribute to the elapsed time. The rate is the known number of source-level remainder evaluations divided by the median elapsed seconds.
 
 The checked-in C++ row comes from a separate Apple M4 run using Apple Clang with `-O2`. Passing `--cpp-report` preserves those samples and their provenance on every machine. For a fresh comparison on the current machine, pass `--cpp-executable /path/to/prime-limit-cpp` with an existing executable of [the matching C++ source](programs/native/prime_limit.cpp).
+
+## Choosing a benchmark
+
+Use the [suite inventory and language coverage](INVENTORY.md) to choose a comparison. Run `make bench` for local change detection or `make bench-compare` for the Kyna, Rust and Go phase comparison. See the [local workflow](local/README.md) and [cross-language measurements](phases/REPORT.md).

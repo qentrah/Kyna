@@ -39,3 +39,16 @@ install-all: install vscode-install
 
 clean:
 	cargo clean
+
+.PHONY: bench bench-all bench-watch
+bench:
+	python3 tools/benchmark/local/run.py
+bench-all:
+	python3 tools/benchmark/local/run.py --all
+bench-watch:
+	python3 tools/benchmark/local/run.py --watch
+
+.PHONY: bench-compare
+bench-compare: build
+	mkdir -p target/local-bench
+	python3 tools/benchmark/phases/compare.py "$${CARGO_TARGET_DIR:-target}/debug/ky" target/local-bench/language-phases.json
