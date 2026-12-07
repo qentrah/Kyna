@@ -1,0 +1,78 @@
+const store = "kyna-todo.json";
+const visibleRows = 5;
+var tasks: array = [];
+if (fileExists(store)) { tasks = readJsonFile(store); }
+
+var window = guiWindow("Kyna To-do", 404, 338);
+var layout = guiPanel(window);
+guiText(layout, "New task");
+var entry = guiRow(layout);
+var input = guiInput(entry, "");
+var start = 0;
+var rows: array = [];
+var status = 0;
+var list = 0;
+var navigation = 0;
+
+fn refresh(): void {
+    var done = 0;
+    loop(var i = 0; i < len(tasks); i = i + 1) {
+        if (tasks [i].done) { done = done + 1; }
+    }
+    var caption = "No tasks yet";
+    if (len(tasks) > 0) {
+        caption = "Completed " + done + " of " + len(tasks);
+        if (len(tasks) > visibleRows) {
+            caption = caption + "    |    Showing " + (start + 1) + "–" + (start + visibleRows);
+        }
+    }
+    if (len(tasks) > visibleRows && navigation == 0) {
+        navigation = guiRow(layout);
+        guiButton(navigation, "Previous", previous);
+        guiButton(navigation, "Next", nextPage);
+    }
+    guiSetText(status, caption);
+    loop(var slot = 0; slot < len(rows); slot = slot + 1) {
+        var task = tasks [start + slot];
+        guiSetText(rows [slot], task.title);
+        guiSetChecked(rows [slot], task.done);
+    }
+}
+
+fn makeRow(slot: int): void {
+    fn toggle(): void {
+        var task = tasks [start + slot];
+        task.done = ! task.done;
+        writeJsonFile(store, tasks);
+        refresh();
+    }
+    push(rows, guiCheckbox(list, "", toggle));
+}
+
+fn add(): void {
+    var title = textTrim(guiRead(input));
+    if (title == "") { return; }
+    push(tasks, { title: title, done: false } );
+    writeJsonFile(store, tasks);
+    if (len(rows) < visibleRows) { makeRow(len(rows)); }
+    start = len(tasks) - len(rows);
+    guiSetText(input, "");
+    refresh();
+}
+fn previous(): void {
+    start = start - visibleRows;
+    if (start < 0) { start = 0; }
+    refresh();
+}
+fn nextPage(): void {
+    start = start + visibleRows;
+    if (start + len(rows) > len(tasks)) { start = len(tasks) - len(rows); }
+    refresh();
+}
+guiButton(entry, "Add task", add);
+status = guiText(layout, "");
+list = guiColumn(layout);
+loop(var i = 0; i < len(tasks) && i < visibleRows; i = i + 1) { makeRow(i); }
+
+refresh();
+guiRun();

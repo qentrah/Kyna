@@ -21,6 +21,7 @@ impl Builtin {
         matches!(
             self.runtime,
             "gui_button"
+                | "gui_checkbox"
                 | "gui_after"
                 | "gui_on_lifecycle"
                 | "apply"
@@ -114,6 +115,10 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
         ("gui", "column") => "guiColumn",
         ("gui", "text") => "guiText",
         ("gui", "input") => "guiInput",
+        ("gui", "checkbox") => "guiCheckbox",
+        ("gui", "setChecked") => "guiSetChecked",
+        ("gui", "panel") => "guiPanel",
+        ("gui", "setText") => "guiSetText",
         ("gui", "read") => "guiRead",
         ("gui", "button") => "guiButton",
         ("gui", "after") => "guiAfter",
@@ -254,6 +259,10 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "guiColumn" => ("gui_column", &[Int], Int),
         "guiText" => ("gui_text", &[Int, Text], Int),
         "guiInput" => ("gui_input", &[Int, Text], Int),
+        "guiCheckbox" => ("gui_checkbox", &[Int, Text, Any], Int),
+        "guiSetChecked" => ("gui_set_checked", &[Int, Bool], Void),
+        "guiPanel" => ("gui_panel", &[Int], Int),
+        "guiSetText" => ("gui_set_text", &[Int, Text], Void),
         "guiRead" => ("gui_read", &[Int], Text),
         "guiButton" => ("gui_button", &[Int, Text, Any], Int),
         "guiAfter" => ("gui_after", &[Int, Any], Int),

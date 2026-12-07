@@ -38,11 +38,16 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
                     .unwrap_or_else(|_: Vec<Value>| unreachable!());
                 return rt::gui_after(g, d, rt::coerce(ms), f).into();
             }
-            "gui_button" => {
+            "gui_checkbox" | "gui_button" => {
                 let [p, t, f] = args
                     .try_into()
                     .unwrap_or_else(|_: Vec<Value>| unreachable!());
-                return rt::gui_button(g, d, rt::coerce(p), rt::coerce(t), f).into();
+                let create = if name == "gui_checkbox" {
+                    rt::gui_checkbox
+                } else {
+                    rt::gui_button
+                };
+                return create(g, d, rt::coerce(p), rt::coerce(t), f).into();
             }
             "gui_on_lifecycle" => {
                 let [f] = args
@@ -53,7 +58,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
             _ => (),
         }
         return functions!(name,args;gui_window(t,w,h),gui_row(p),gui_column(p),gui_input(p,t),gui_text(p,t),
-            gui_read(h),gui_icon(p),gui_unsubscribe(h),gui_draw(p,pts,c),gui_run(),gui_quit());
+            gui_set_checked(h,v),gui_panel(p),gui_set_text(h,t),gui_read(h),gui_icon(p),gui_unsubscribe(h),gui_draw(p,pts,c),gui_run(),gui_quit());
     }
     match name {
         "log" => return rt::log(args).into(),
