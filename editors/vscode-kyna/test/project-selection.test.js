@@ -29,3 +29,42 @@ test('the sidebar retains the selected manifest and uses its server table', asyn
   assert.deepEqual(readServerAddress(backend), { host: 'localhost', port: 3100, hasServer: true });
   assert.equal(readServerAddress(path.dirname(paths[0].fsPath)).hasServer, false);
 });
+
+test('run restarts the manifest project and watch toggles without passing run-only flags', async () => {
+  const { runProjectTask } = require('../src/project-commands');
+  const root = path.resolve(__dirname, '../../../templates/backend');
+  const file = { fsPath: path.join(root, 'src/app.kyna') };
+  const listeners = new Set();
+  const executions = [];
+  vscode.workspace.saveAll = async () => true;
+  vscode.workspace.getWorkspaceFolder = () => undefined;
+  vscode.workspace.getConfiguration = () => ({ get: () => 'ky' });
+  Object.assign(vscode, {
+    Uri: { file: fsPath => ({ fsPath }) }, TaskScope: { Workspace: 1 },
+    TaskRevealKind: {}, TaskPanelKind: {},
+    ProcessExecution: class { constructor(program, args, options) { Object.assign(this, { program, args, options }); } },
+    Task: class { constructor(definition, scope, name, source, process) { Object.assign(this, { definition, process }); } },
+    tasks: {
+      taskExecutions: executions,
+      onDidEndTask(fn) { listeners.add(fn); return { dispose: () => listeners.delete(fn) }; },
+      async executeTask(task) {
+        const execution = { task, terminate() {
+          executions.splice(executions.indexOf(execution), 1);
+          for (const fn of listeners) fn({ execution });
+        } };
+        executions.push(execution);
+      }
+    }
+  });
+  await runProjectTask('run', file);
+  const first = executions[0];
+  await runProjectTask('run', file);
+  assert.equal(executions.length, 1);
+  assert.notEqual(executions[0], first);
+  assert.equal(executions[0].task.process.options.cwd, root);
+  assert.deepEqual(executions[0].task.process.args, ['run', '--color', 'always']);
+  await runProjectTask('dev', file);
+  assert.deepEqual(executions[0].task.process.args, ['dev']);
+  await runProjectTask('dev', file);
+  assert.equal(executions.length, 0);
+});

@@ -189,7 +189,7 @@ Live checking sends the current buffer to the local CLI over standard input and 
 
 ### ▶ Run and Check
 
-Use the editor-title buttons, CodeLens actions, status bar, or Command Palette to run the active file:
+Inside a project, the editor play button runs the manifest entry point. Press it again to restart, or use the square to stop. The watch button toggles automatic restart when project files are saved. For a standalone source file, the play button runs that file. The Command Palette also offers these file commands.
 
 - **Kyna: Run File** saves and executes the active program.
 - **Kyna: Check File** saves and type-checks the active program without running it.

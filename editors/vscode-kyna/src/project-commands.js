@@ -4,22 +4,40 @@ const path = require('path');
 const fs = require('fs');
 const { executable } = require('./cli');
 const { findProjectRoot, resolveProjectRoot, projectDocument } = require('./project-context');
+const pendingLaunches = new Map();
+
 async function runProjectTask(command, resource) {
   const root = await resolveProjectRoot(resource);
   if (!root) return;
-  await vscode.workspace.saveAll(false);
+  const previous = pendingLaunches.get(root) || Promise.resolve();
+  const launch = previous.catch(() => {}).then(() => launchProject(command, root));
+  pendingLaunches.set(root, launch);
+  try { await launch; }
+  finally { if (pendingLaunches.get(root) === launch) pendingLaunches.delete(root); }
+}
+
+async function launchProject(command, root) {
+  if (command !== 'stop' && !await vscode.workspace.saveAll(false)) return;
+  if (command !== 'install') {
+    const running = vscode.tasks.taskExecutions.filter(({ task }) =>
+      task.definition.type === 'kyna' && task.definition.project === root &&
+      ['run', 'dev'].includes(task.definition.command));
+    await Promise.all(running.map(execution => new Promise(resolve => {
+      const listener = vscode.tasks.onDidEndTask(event => {
+        if (event.execution !== execution) return;
+        listener.dispose();
+        resolve();
+      });
+      execution.terminate();
+    })));
+    if (command === 'stop' || (command === 'dev' && running.some(e => e.task.definition.command === 'dev'))) return;
+  }
   const labels = {
     run: 'Kyna Project · Run',
     dev: 'Kyna Project · Watch & Restart',
     install: 'Kyna Project · Install Dependencies'
   };
   const name = labels[command] || `Kyna ${command}`;
-  const staleNames = command === 'install'
-    ? ['Kyna Install', 'Install Dependencies']
-    : ['Kyna Run', 'Kyna Project', 'Kyna Dev', 'Kyna Watch'];
-  for (const terminal of vscode.window.terminals.filter(item =>
-    staleNames.some(stale => item.name.includes(stale))))
-    terminal.dispose();
   const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
   const task = new vscode.Task(
     { type: 'kyna', command, project: root },
@@ -27,7 +45,7 @@ async function runProjectTask(command, resource) {
     name,
     'Kyna',
     new vscode.ProcessExecution(executable(projectDocument(root)),
-      [command, '--color', 'always'], { cwd: root }),
+      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root }),
     ['$kyna']
   );
   task.presentationOptions = {

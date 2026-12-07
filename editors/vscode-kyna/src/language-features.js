@@ -331,7 +331,7 @@ const codeLensProvider = {
   provideCodeLenses(document) {
     const range = new vscode.Range(0, 0, 0, 0);
     const lenses = [
-      new vscode.CodeLens(range, { command: 'kyna.runFile', title: '$(play) Run Kyna' }),
+      new vscode.CodeLens(range, { command: findProjectRoot(document.fileName) ? 'kyna.runProject' : 'kyna.runFile', title: '$(play) Run Kyna', arguments: [document.uri] }),
       new vscode.CodeLens(range, { command: 'kyna.checkFile', title: '$(check) Check Kyna' })
     ];
     if (findProjectRoot(document.fileName))
