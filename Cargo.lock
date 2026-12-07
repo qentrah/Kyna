@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "ky"
-version = "1.0.16"
+version = "1.0.17"
 dependencies = [
  "crossterm",
  "ctrlc",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "kyna-compiler"
-version = "1.0.16"
+version = "1.0.17"
 dependencies = [
  "kyna-runtime",
  "sha2",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "kyna-runtime"
-version = "1.0.16"
+version = "1.0.17"
 dependencies = [
  "kyna-gui",
  "kyna-science",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "kyna-sdk"
-version = "1.0.16"
+version = "1.0.17"
 dependencies = [
  "kyna-compiler",
  "serde",
