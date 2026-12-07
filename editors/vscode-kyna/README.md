@@ -292,3 +292,5 @@ Hover over a declaration or imported member to see its kind and signature, follo
 Select **Kyna CMY** in **Preferences: File Icon Theme** for colored project folders, type modules, images and Markdown posts. In the editor toolbar, green Play starts the project and gray Play restarts it. Stop becomes available when the project has an active task or a recognized shell command. Terminal detection requires VS Code shell integration and observes commands started after extension activation.
 
 For projects that start companion services through npm, set `kyna.useNpmScripts` to true in the trusted workspace. Play runs `npm start` and Watch runs `npm run dev`.
+
+Hover over either parenthesis in `http.server()` to see its return type and the optional host and port. HTTP option objects also show guidance on their braces and property names. Hover over a literal such as `'a'`, `"a"`, `42` or `3.14` to distinguish its type. Both `str` and `string` name the string type. Color themes can style declared type names separately from primitive types.

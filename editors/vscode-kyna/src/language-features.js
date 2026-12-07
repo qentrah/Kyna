@@ -1,6 +1,7 @@
 // Owns completion, symbols, hover, and navigation.
 const vscode = require('vscode');
 const path = require('path');
+const { contextAt } = require('./hover-context');
 const fs = require('fs');
 const { wordCompletions, namespaceMembers } = require('./language-catalog');
 const { resolveImportedDeclaration, openModule, exportedSymbols } = require('./import-navigation');
@@ -305,6 +306,8 @@ const hoverProvider = {
   async provideHover(document, position) {
     const target = await literalTarget(document, position);
     if (target) return new vscode.Hover(new vscode.MarkdownString("**Source** · " + path.relative(path.dirname(document.fileName), target.uri.fsPath) + "\n\nGo to Definition opens this file."));
+    const context = contextAt(document, position);
+    if (context) return new vscode.Hover(new vscode.MarkdownString(context));
     const range = document.getWordRangeAtPosition(position);
     if (!range) return undefined;
     const word = document.getText(range);

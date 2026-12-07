@@ -143,3 +143,12 @@ test('quoted imports and route URLs navigate to their source', async () => {
     assert.equal(result.position.line,expected);
   }
 });
+
+test('closing punctuation and object keys describe the enclosing builtin; literals describe their type', async () => {
+  const source = 'http.server({\n  host: ")", port: 3100\n});\nconst letter = \'a\';';
+  const doc = document('builtin-hover.ky', source);
+  for (const [line,character,expected] of [[0,12,/http\.server/],[1,3,/port: int/],[2,1,/Built-in function/],[1,20,/Integer/],[3,16,/One character/]]) {
+    const hover = await hoverProvider.provideHover(doc,{line,character});
+    assert.match(hover.contents.value, expected);
+  }
+});

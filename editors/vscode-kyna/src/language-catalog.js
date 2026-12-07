@@ -1,5 +1,6 @@
 // Completion vocabulary and namespace member catalogs.
 const vscode = require('vscode');
+const { types } = require('./hover-context');
 const wordCompletions = [
   ['var', vscode.CompletionItemKind.Keyword, 'Mutable, type-locked binding', 'var ${1:name} = ${0:value};'],
   ['const', vscode.CompletionItemKind.Keyword, 'Immutable binding', 'const ${1:name} = ${0:value};'],
@@ -48,8 +49,8 @@ const wordCompletions = [
   ['true', vscode.CompletionItemKind.Value, 'Boolean true'],
   ['false', vscode.CompletionItemKind.Value, 'Boolean false'],
   ['null', vscode.CompletionItemKind.Value, 'Null value'],
-  ...['int', 'float', 'num', 'str', 'char', 'bool', 'void', 'any'].map(word =>
-    [word, vscode.CompletionItemKind.TypeParameter, `Kyna ${word} type`]),
+  ...Object.keys(types).filter(word => word !== 'null').map(word =>
+    [word, vscode.CompletionItemKind.TypeParameter, types[word]]),
   ...['print', 'typeOf', 'len', 'push', 'pop', 'keys', 'readFile', 'writeFile', 'processRun',
     'readJsonFile', 'writeJsonFile', 'createDirectory', 'fileExists', 'removePath',
     'listDirectory', 'processEnv', 'sleep', 'wait', 'httpGet', 'fetch', 'fetchResult', 'build',
