@@ -152,3 +152,12 @@ test('closing punctuation and object keys describe the enclosing builtin; litera
     assert.match(hover.contents.value, expected);
   }
 });
+
+test('request logger explains both console and log, with an example', async () => {
+  const doc = document('logger.ky', 'console.log(request.method, request.path);');
+  for (const [character, expected] of [[3,/Built-in namespace/],[9,/\.log\(\.\.\.values: any\): void/]]) {
+    const result = await hoverProvider.provideHover(doc,{line:0,character});
+    assert.match(result.contents.value,expected);
+    assert.match(result.contents.value,/console\.log\(request\.method, request\.path\);/);
+  }
+});

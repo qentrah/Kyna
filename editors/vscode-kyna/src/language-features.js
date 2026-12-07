@@ -1,6 +1,7 @@
 // Owns completion, symbols, hover, and navigation.
 const vscode = require('vscode');
 const path = require('path');
+const { describeBuiltin } = require('./builtin-docs');
 const { contextAt } = require('./hover-context');
 const fs = require('fs');
 const { wordCompletions, namespaceMembers } = require('./language-catalog');
@@ -328,7 +329,11 @@ const hoverProvider = {
       markdown.appendMarkdown(`Declared at line ${fields.line}.`);
       return new vscode.Hover(markdown, range);
     }
-    const detail = hoverDetails.get(word);
+    const builtin = describeBuiltin(receiver ? receiver + '.' + word : word);
+    if (builtin) return new vscode.Hover(new vscode.MarkdownString(builtin), range);
+    if (!receiver && word === 'console') return new vscode.Hover(new vscode.MarkdownString(
+      '*Built-in namespace*\n\n`console`\n\nWrite values to the terminal with `log`.\n\n**Example**\n\n```kyna\nconsole.log(request.method, request.path);\n```'), range);
+    const detail = receiver ? undefined : hoverDetails.get(word);
     if (detail) return new vscode.Hover(new vscode.MarkdownString(`**${word}** — ${detail}`), range);
     return undefined;
   }
