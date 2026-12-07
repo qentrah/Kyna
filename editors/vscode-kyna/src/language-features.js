@@ -170,8 +170,39 @@ function declarationAt(document, name) {
   return undefined;
 }
 
+// Resolve the quoted URL to its handler, imports to modules, and asset literals
+// to files relative to the manifest (the working directory used by ky run).
+async function literalTarget(document, position) {
+  const line = document.lineAt(position.line).text;
+  for (const match of line.matchAll(/"([^"\n]+)"/g)) {
+    if (position.character <= match.index || position.character > match.index + match[1].length) continue;
+    const prefix = line.slice(0, match.index);
+    const value = match[1];
+    if (/^\s*(?:import|export)\b/.test(prefix)) {
+      const target = await openModule(document, value);
+      if (target?.uri) return new vscode.Location(target.uri, new vscode.Position(0, 0));
+    }
+    if (/\.\s*(?:get|post|put|patch|delete)\(\s*$/.test(prefix)) {
+      const handler = line.slice(match.index + match[0].length).match(/^\s*,\s*(\w+)\.(\w+)/);
+      if (handler) {
+        const target = await resolveImportedDeclaration(document, handler[2], handler[1]);
+        if (target) return declarationAt(target.document, target.name);
+      }
+    }
+    if (/(?:readFile|asset)\(\s*$/.test(prefix)) {
+      const root = require('./project-context').findProjectRoot(document.fileName);
+      if (!root) continue;
+      const file = path.resolve(root, value);
+      if (file.startsWith(root + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+        return new vscode.Location(vscode.Uri.file(file), new vscode.Position(0, 0));
+    }
+  }
+}
+
 const definitionProvider = {
   async provideDefinition(document, position) {
+    const target = await literalTarget(document, position);
+    if (target) return target;
     const range = document.getWordRangeAtPosition(position);
     if (!range) return undefined;
     const name = document.getText(range);
@@ -272,6 +303,8 @@ function collectDeclarations(text) {
 const hoverDetails = new Map(wordCompletions.map(([word, , detail]) => [word, detail]));
 const hoverProvider = {
   async provideHover(document, position) {
+    const target = await literalTarget(document, position);
+    if (target) return new vscode.Hover(new vscode.MarkdownString("**Source** · " + path.relative(path.dirname(document.fileName), target.uri.fsPath) + "\n\nGo to Definition opens this file."));
     const range = document.getWordRangeAtPosition(position);
     if (!range) return undefined;
     const word = document.getText(range);
@@ -287,9 +320,9 @@ const hoverProvider = {
     }
     if (fields) {
       const markdown = new vscode.MarkdownString();
-      markdown.appendMarkdown(`**\`${fields.signature}\`** — *${fields.label}*\n\n`);
-      markdown.appendMarkdown(`**declared at line ${fields.line}**\n\n`);
-      if (fields.doc) markdown.appendMarkdown(`${fields.doc}\n\n`);
+      markdown.appendMarkdown(`*${fields.label}*\n\n` + '```kyna\n' + fields.signature + '\n```\n\n');
+      if (fields.doc) markdown.appendMarkdown(fields.doc + '\n\n');
+      markdown.appendMarkdown(`Declared at line ${fields.line}.`);
       return new vscode.Hover(markdown, range);
     }
     const detail = hoverDetails.get(word);

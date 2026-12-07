@@ -2,7 +2,7 @@
   "name": "kyna-language-support",
   "displayName": "Kyna by Qentrah",
   "description": "Kyna syntax, completions, live diagnostics, imports, comments, and run/check tools.",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "publisher": "kyna-lang",
   "license": "MIT",
   "icon": "assets/kyna-k.png",
@@ -110,7 +110,11 @@
       }
     ],
     "commands": [
-      { "command": "kyna.stopProject", "title": "Kyna: Stop Project", "icon": "$(debug-stop)" },
+      {
+        "command": "kyna.stopProject",
+        "title": "Kyna: Stop Project",
+        "icon": "$(debug-stop)"
+      },
       {
         "command": "kyna.runFile",
         "title": "Kyna: Run File",
@@ -219,9 +223,18 @@
       }
     ],
     "menus": {
-      "commandPalette": [{ "command": "kyna.testRoute", "when": "false" }],
+      "commandPalette": [
+        {
+          "command": "kyna.testRoute",
+          "when": "false"
+        }
+      ],
       "editor/title": [
-        { "command": "kyna.stopProject", "when": "kyna.inProject && (editorLangId == kyna || editorLangId == kyna-manifest)", "group": "navigation@3" },
+        {
+          "command": "kyna.stopProject",
+          "when": "kyna.inProject && (editorLangId == kyna || editorLangId == kyna-manifest)",
+          "group": "navigation@3"
+        },
         {
           "command": "kyna.runFile",
           "when": "editorLangId == kyna && !kyna.inProject",
@@ -323,7 +336,11 @@
         }
       ],
       "view/item/context": [
-        { "command": "kyna.testRoute", "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/", "group": "kyna@1" },
+        {
+          "command": "kyna.testRoute",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
+          "group": "kyna@1"
+        },
         {
           "command": "kyna.openRoute",
           "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",

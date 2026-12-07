@@ -133,3 +133,13 @@ test('server options and signature help survive a multiline backend comment', as
   assert.equal(help.signatures[1].parameters.length, 1);
   assert.match(help.signatures[1].label, /host.*str.*port.*int/);
 });
+
+test('quoted imports and route URLs navigate to their source', async () => {
+  const home = document('home.kyna', '# Return the landing page.\nexport fn show(request: any): any {}');
+  const routes = document('routes.ky', 'import "./home.kyna" as home;\napp.get("/index.html", home.show);');
+  for (const [line, character, expected] of [[0,12,0],[1,13,1]]) {
+    const result = await definitionProvider.provideDefinition(routes,{line, character});
+    assert.equal(result.uri.fsPath,home.fileName);
+    assert.equal(result.position.line,expected);
+  }
+});

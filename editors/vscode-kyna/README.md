@@ -282,3 +282,9 @@ Kyna Language Support is available under the [MIT License](LICENSE).
 ### Backend Explorer colors and authorization
 
 The Explorer marks route folders green (R), controllers blue (C), models orange (M), middleware yellow (W), and type declarations purple (T). Use `.t.ky` for type modules. Colors follow your theme and Explorer decoration settings. To test a protected endpoint, enter the token in the route tester’s masked **Bearer token** field.
+
+### Follow a route through the project
+
+Cmd-click on macOS or Ctrl-click on Windows and Linux inside a quoted import to open its module. Use the same gesture on a route URL registered with an imported handler to jump to its declaration. On a literal passed to `readFile` or `asset`, Go to Definition opens the file relative to the nearest project manifest. F12 is the keyboard equivalent.
+
+Hover over a declaration or imported member to see its kind and signature, followed by the preceding Kyna documentation comment. Put a `#` comment directly above a function to explain what it returns or when to call it.
