@@ -20,6 +20,13 @@ impl App {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Layout {
+    Row,
+    Column,
+    Panel,
+}
+
 fn children(ui: &mut egui::Ui, items: &[i64], actions: &mut Vec<Rc<dyn Fn()>>) {
     for &id in items {
         ui.push_id(id, |ui| {
@@ -27,14 +34,24 @@ fn children(ui: &mut egui::Ui, items: &[i64], actions: &mut Vec<Rc<dyn Fn()>>) {
                 let node = s.nodes.get_mut(&id)?;
                 match &mut node.widget {
                     Widget::Window(..) | Widget::Column => {
-                        return Some((false, node.children.clone()))
+                        return Some((Layout::Column, node.children.clone()))
                     }
-                    Widget::Row => return Some((true, node.children.clone())),
+                    Widget::Row => return Some((Layout::Row, node.children.clone())),
+                    Widget::Panel => return Some((Layout::Panel, node.children.clone())),
                     Widget::Label(label) => {
                         ui.label(label.as_str());
                     }
                     Widget::Input(value) => {
                         ui.text_edit_singleline(value);
+                    }
+                    Widget::Checkbox(label, checked, action) => {
+                        let mut text = egui::RichText::new(label.as_str());
+                        if *checked {
+                            text = text.weak().strikethrough();
+                        }
+                        if ui.checkbox(checked, text).changed() {
+                            actions.push(action.clone());
+                        }
                     }
                     Widget::Button(label, action) => {
                         if ui.button(label.as_str()).clicked() {
@@ -57,11 +74,27 @@ fn children(ui: &mut egui::Ui, items: &[i64], actions: &mut Vec<Rc<dyn Fn()>>) {
                 }
                 None
             });
-            if let Some((row, items)) = group {
-                if row {
-                    ui.horizontal(|ui| children(ui, &items, actions));
-                } else {
-                    ui.vertical(|ui| children(ui, &items, actions));
+            if let Some((layout, items)) = group {
+                match layout {
+                    Layout::Row => {
+                        ui.horizontal(|ui| children(ui, &items, actions));
+                    }
+                    Layout::Column => {
+                        ui.vertical(|ui| children(ui, &items, actions));
+                    }
+                    Layout::Panel => {
+                        let fill = ui.visuals().panel_fill;
+                        egui::Frame::new()
+                            .fill(fill)
+                            .inner_margin(20)
+                            .show(ui, |ui| {
+                                ui.set_min_size(ui.available_size());
+                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                                ui.spacing_mut().button_padding = egui::vec2(10.0, 4.0);
+                                ui.spacing_mut().interact_size.y = 26.0;
+                                children(ui, &items, actions);
+                            });
+                    }
                 }
             }
         });
