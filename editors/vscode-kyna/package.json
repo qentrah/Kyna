@@ -1,6 +1,6 @@
 {
   "name": "kyna-language-support",
-  "displayName": "Kyna Language Support",
+  "displayName": "Kyna by Qentrah",
   "description": "Kyna syntax, completions, live diagnostics, imports, comments, and run/check tools.",
   "version": "1.0.16",
   "publisher": "kyna-lang",
