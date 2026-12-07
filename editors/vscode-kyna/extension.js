@@ -12,7 +12,7 @@ const { createDocumentCommands } = require('./src/document-commands');
 const { initializeProjectSelection, rememberProject, findProjectRoot, resolveProjectRoot } = require('./src/project-context');
 const { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, readServerAddress, generateRoute, configureProject } = require('./src/project-commands');
 const { KynaProjectProvider, KynaRoutesProvider, projectDecorations } = require('./src/project-views');
-const { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider } = require('./src/language-features');
+const { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, manifestCompletionProvider } = require('./src/language-features');
 
 function activate(context) {
   initializeProjectSelection(context.workspaceState);
@@ -40,6 +40,9 @@ function activate(context) {
     runButton.command = root ? 'kyna.runProject' : 'kyna.runFile';
     runButton.tooltip = root ? 'Run or restart the project entry point' : 'Run the active Kyna file';
     if (root) {
+      const task = vscode.tasks.taskExecutions.find(e => e.task.definition.project === root &&
+        ['run', 'dev'].includes(e.task.definition.command));
+      runButton.text = task ? (task.task.definition.command === 'dev' ? '$(eye) Watching' : '$(terminal) Project task active') : '$(play) Run Kyna';
       rememberProject(root);
       try {
         const source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8');
@@ -49,7 +52,7 @@ function activate(context) {
         projectStatus.tooltip = `Kyna ${template} project · Open kyna.toml`;
         projectStatus.show();
       } catch (_) { projectStatus.hide(); }
-    } else projectStatus.hide();
+    } else { projectStatus.hide(); runButton.text = '$(play) Run Kyna'; }
   };
 
   context.subscriptions.push(
@@ -57,6 +60,15 @@ function activate(context) {
     inspectionOutput,
     runButton,
     projectStatus,
+    vscode.tasks.onDidStartTask(() => updateButton(vscode.window.activeTextEditor)),
+    vscode.tasks.onDidEndTask(() => setTimeout(() => updateButton(vscode.window.activeTextEditor), 0)),
+    vscode.tasks.onDidEndTaskProcess(({ execution, exitCode }) => {
+      if (execution.task.definition.type !== 'kyna') return;
+      if (execution.task.definition.command === 'check' && exitCode === 0)
+        vscode.window.setStatusBarMessage('$(check) Kyna check passed', 5000);
+      if (exitCode && ![130, 143].includes(exitCode))
+        vscode.window.setStatusBarMessage('$(error) Kyna task failed · see task terminal', 10000);
+    }),
     manifestWatcher,
     routesWatcher,
     vscode.window.registerTreeDataProvider('kyna.project', projectProvider),
@@ -101,8 +113,6 @@ function activate(context) {
     vscode.languages.registerDefinitionProvider(languageSelector, definitionProvider),
     vscode.languages.registerHoverProvider(languageSelector, hoverProvider),
     vscode.languages.registerDocumentSymbolProvider(languageSelector, symbolProvider),
-    vscode.languages.registerCodeLensProvider(languageSelector, codeLensProvider),
-    vscode.languages.registerCodeLensProvider(manifestSelector, manifestCodeLensProvider),
     vscode.languages.registerDocumentFormattingEditProvider(languageSelector, formattingProvider),
     vscode.workspace.onDidOpenTextDocument(document => scheduleValidation(document, diagnostics)),
     vscode.workspace.onDidChangeTextDocument(event => {

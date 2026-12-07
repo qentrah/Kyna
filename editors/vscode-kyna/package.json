@@ -149,19 +149,13 @@
       },
       {
         "command": "kyna.runProject",
-        "title": "Kyna: Run Project (Port from kyna.toml)",
-        "icon": {
-          "light": "./assets/project-run-light.svg",
-          "dark": "./assets/project-run-dark.svg"
-        }
+        "title": "Kyna: Run or Restart Project",
+        "icon": "$(play)"
       },
       {
         "command": "kyna.devProject",
         "title": "Kyna: Toggle Restart on Save",
-        "icon": {
-          "light": "./assets/dev-light.svg",
-          "dark": "./assets/dev-dark.svg"
-        }
+        "icon": "$(eye)"
       },
       {
         "command": "kyna.installDependencies",
@@ -236,7 +230,7 @@
         {
           "command": "kyna.checkFile",
           "when": "editorLangId == kyna",
-          "group": "navigation@2"
+          "group": "kyna@1"
         },
         {
           "command": "kyna.runProject",

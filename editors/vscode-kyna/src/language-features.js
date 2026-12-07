@@ -1,9 +1,8 @@
-// Owns completion, symbols, hover, navigation, and language code lenses.
+// Owns completion, symbols, hover, and navigation.
 const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const { wordCompletions, namespaceMembers } = require('./language-catalog');
-const { findProjectRoot } = require('./project-context');
 const { resolveImportedDeclaration, openModule, exportedSymbols } = require('./import-navigation');
 function declaredSymbols(text) {
   const symbols = [];
@@ -327,36 +326,6 @@ const symbolProvider = {
   }
 };
 
-const codeLensProvider = {
-  provideCodeLenses(document) {
-    const range = new vscode.Range(0, 0, 0, 0);
-    const lenses = [
-      new vscode.CodeLens(range, { command: findProjectRoot(document.fileName) ? 'kyna.runProject' : 'kyna.runFile', title: '$(play) Run Kyna', arguments: [document.uri] }),
-      new vscode.CodeLens(range, { command: 'kyna.checkFile', title: '$(check) Check Kyna' })
-    ];
-    if (findProjectRoot(document.fileName))
-      lenses.push(new vscode.CodeLens(range,
-        { command: 'kyna.devProject', title: '$(sync) Watch Project & Restart', arguments: [document.uri] }));
-    return lenses;
-  }
-};
-
-const manifestCodeLensProvider = {
-  provideCodeLenses(document) {
-    const range = new vscode.Range(0, 0, 0, 0);
-    const argument = [document.uri];
-    let port;
-    try { port = require('smol-toml').parse(document.getText()).server?.port; } catch { /* Still editing. */ }
-    return [
-      new vscode.CodeLens(range, { command: 'kyna.runProject', title: `$(play) Run Project${port ? ' · port ' + port : ''}`, arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.devProject', title: '$(sync) Watch & Restart', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.installDependencies', title: '$(cloud-download) Install Dependencies', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.generateRoute', title: '$(git-branch-create) Generate Route', arguments: argument }),
-      new vscode.CodeLens(range, { command: 'kyna.configureProject', title: '$(settings-gear) Configure Host & Port', arguments: argument })
-    ];
-  }
-};
-
 const manifestCompletionProvider = {
   provideCompletionItems() {
     const definitions = [
@@ -376,4 +345,4 @@ const manifestCompletionProvider = {
 };
 
 
-module.exports = { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider };
+module.exports = { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, manifestCompletionProvider };

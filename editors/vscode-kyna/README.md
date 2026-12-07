@@ -36,7 +36,7 @@ Kyna Language Support is the official editor companion for `.kyna` files. It com
     <td width="50%"><strong>◆ Live feedback</strong><br>Fast, cancellable compiler diagnostics for the current unsaved buffer.</td>
   </tr>
   <tr>
-    <td width="50%"><strong>▶ Native workflow</strong><br>Run and Check actions in CodeLens, the editor toolbar, status bar, and Command Palette.</td>
+    <td width="50%"><strong>▶ Native workflow</strong><br>Run, restart, watch, and stop from the editor toolbar. Check from the Command Palette.</td>
     <td width="50%"><strong>⌘ Deep inspection</strong><br>Tokens, syntax tree, HIR, MIR, and source bytes in a dedicated output channel.</td>
   </tr>
 </table>
@@ -112,7 +112,7 @@ print(tasks[0].title + ": " + describe(tasks[0]));
 
 Run `ky check`, then `ky run`. The program prints `Try Kyna: Open`. Change `done` to `true` and run it again to see `Try Kyna: Done`. [Language specification](https://github.com/qentrah/Kyna/blob/main/docs/language-spec.md) · [Typed collections](https://github.com/qentrah/Kyna/blob/main/docs/typed-collections.md) · [Runnable examples](https://github.com/qentrah/Kyna/tree/main/examples/language)
 
-The editor immediately enables Kyna highlighting, comments, snippets, completion, symbols, hovers, definitions, CodeLens actions, and live compiler diagnostics.
+The editor immediately enables Kyna highlighting, comments, snippets, completion, symbols, hovers, definitions, and live compiler diagnostics.
 
 Open `kyna.toml` to use the project toolbar, or select the purple Kyna activity-bar icon. The Project panel shows the active project and provides one-click Run, Dev, dependency installation, route generation, backend configuration, and manifest navigation.
 
