@@ -108,8 +108,22 @@ class KynaRoutesProvider {
 
 const projectDecorations = {
   provideFileDecoration(uri) {
-    const name = path.basename(uri.fsPath);
-    if (name === 'health.kyna') return { badge: '♥', tooltip: 'Health route', color: new vscode.ThemeColor('testing.iconPassed') };
+    if (uri.scheme !== 'file') return undefined;
+    const parts = uri.fsPath.split(path.sep);
+    const index = parts.lastIndexOf('src');
+    if (index < 1 || !fs.existsSync(path.join(parts.slice(0, index).join(path.sep), 'kyna.toml'))) return undefined;
+    const role = parts[index + 1];
+    const roles = {
+      routes: ['R', 'Route', 'charts.green'],
+      controllers: ['C', 'Controller', 'charts.blue'],
+      models: ['M', 'Model', 'charts.orange'],
+      types: ['T', 'Type declaration', 'charts.purple'],
+      middleware: ['W', 'Middleware', 'charts.yellow']
+    };
+    const style = uri.fsPath.endsWith('.t.ky') ? roles.types : Object.hasOwn(roles, role) ? roles[role] : undefined;
+    if (!style && /\.(?:ky|kyna)$/.test(uri.fsPath))
+      return { badge: 'F', tooltip: 'Kyna source module', color: new vscode.ThemeColor('symbolIcon.functionForeground') };
+    if (style) return { badge: style[0], tooltip: style[1], color: new vscode.ThemeColor(style[2]) };
     return undefined;
   }
 };

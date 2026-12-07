@@ -38,8 +38,12 @@ pub(super) fn resolve(
             .filter(|_| !explicit)
             .map(PathBuf::as_path),
     );
-    let candidates = roots
-        .flat_map(|root| spellings(root.join(path), &["kyna.d", "kyna", "d.ky", "ky.d", "ky"]));
+    let candidates = roots.flat_map(|root| {
+        spellings(
+            root.join(path),
+            &["kyna.d", "kyna", "d.ky", "ky.d", "ky", "t.ky"],
+        )
+    });
     select(request, candidates, options, None, || {
         if request == name && dependency_name(name) {
             format!("package '{name}' is not declared in [dependencies]")
@@ -95,7 +99,7 @@ fn resolve_package(
     };
     select(
         request,
-        spellings(path, &["kyna", "ky"]),
+        spellings(path, &["kyna", "ky", "t.ky"]),
         options,
         Some(&root),
         || {

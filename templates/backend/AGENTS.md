@@ -12,7 +12,27 @@ The server address comes from the manifest’s `[server]` table. Keep generated 
 
 Use `src/routes/index.kyna` as the URL map. For example, `app.get("/users/:id", userRoute.show);` maps an HTTP path to the exported function in `src/routes/users/show.kyna`. Group handlers by resource as they grow. Keep the generator markers in the registry so `ky generate route` can add imports and registrations.
 
-Put reusable contracts in `src/types/`. The users handler imports `UserSummary` with `import type { UserSummary } from "../../types/user.kyna";`. It reads the dynamic HTTP value at `request.params.id`, constructs a local value annotated with the interface, and passes that value to `http.json`. Validate incoming JSON before trusting its shape. Use typed function parameters and results for application logic, and keep `any` at the HTTP boundary.
+### File layout
+
+| Location | Responsibility | Example |
+| --- | --- | --- |
+| `src/routes/` | Map HTTP paths to handlers and apply access checks | `users/show.kyna` |
+| `src/controllers/` | Turn application results into HTTP responses | `users.ky` |
+| `src/models/` | Construct domain values and implement data operations | `user.ky` |
+| `src/types/` | Declare shared interfaces and type aliases | `user.t.ky` |
+| `src/middleware/` | Share request handling logic | `bearer.ky` |
+
+For `GET /users/:id`, the route checks authorization and passes the path parameter to the controller. The controller calls the model, which returns a typed `UserSummary`. Keep the HTTP request object at the route boundary. Use explicit types for model parameters and return values:
+
+```kyna
+import type { UserSummary } from "../types/user.t.ky";
+
+export fn exampleUser(id: str): UserSummary {
+    return { id: id, displayName: "Example user" };
+}
+```
+
+Use `.t.ky` for declaration modules and `.ky` or `.kyna` for executable source. In the Explorer, T marks types (purple), R routes (green), C controllers (blue), M models (orange), and W middleware (yellow). Nested resource folders inherit the role of their top-level folder under `src`.
 
 ## References for agents
 

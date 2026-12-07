@@ -324,3 +324,7 @@ python3 tests/tooling/verify_network_examples.py "$(command -v ky)" examples/net
 
 Ordinary calls already wait for completion. The [call outcomes decision](call-outcomes.md)
 describes the current synchronous `await` behavior and follow-up concurrency work.
+
+### Incoming bearer credentials
+
+HTTP route handlers can read `request.bearerToken`. It contains the token from an Authorization header using the Bearer scheme, or `null` when absent or malformed. The backend starter checks it against `KYNA_API_TOKEN` before serving `GET /users/:id`.

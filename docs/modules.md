@@ -139,3 +139,7 @@ export { add };
 Direct `export ... from` syntax is unsupported.
 
 For Rust module loading, use `kyna_sdk::modules::ModuleProgram`. The SDK stores successful name-resolution edits under a versioned cache header. It fingerprints module paths, source bytes and dependency stamps with SHA-256. Editor overlays bypass disk cache entries.
+
+### Short type filenames
+
+Use `user.t.ky` for a declaration module. For example, `import type { UserSummary } from "../types/user.t.ky";` imports the interface for checking. Keep function bodies in a separate `.ky` or `.kyna` implementation module.
