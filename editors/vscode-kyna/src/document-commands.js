@@ -11,7 +11,7 @@ function formatDocument(document, token) {
   if (token.isCancellationRequested) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
     const process = runner.spawn(executable(document),
-      ['fmt', '-', '--source-name', document.fileName, '--no-color', '--no-interactive'],
+      ['fmt', '-'],
       { cwd: path.dirname(document.fileName), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
@@ -46,7 +46,7 @@ const formattingProvider = {
     try {
       return await formatDocument(document, token);
     } catch (error) {
-      vscode.window.showErrorMessage(`Kyna formatting failed: ${error.message}. Set kyna.executable if ky is not on PATH.`);
+      vscode.window.showErrorMessage(`Kyna formatting failed: ${error.message}`);
       return [];
     }
   }

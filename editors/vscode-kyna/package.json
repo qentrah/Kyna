@@ -113,7 +113,8 @@
       {
         "command": "kyna.stopProject",
         "title": "Kyna: Stop Project",
-        "icon": "$(debug-stop)"
+        "icon": "$(debug-stop)",
+        "enablement": "kyna.projectActive"
       },
       {
         "command": "kyna.runFile",
@@ -154,7 +155,10 @@
       {
         "command": "kyna.runProject",
         "title": "Kyna: Run or Restart Project",
-        "icon": "$(play)"
+        "icon": {
+          "light": "./assets/run-light.svg",
+          "dark": "./assets/run-dark.svg"
+        }
       },
       {
         "command": "kyna.devProject",
@@ -220,6 +224,11 @@
         "command": "kyna.refreshRoutes",
         "title": "Kyna: Refresh Routes",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "kyna.restartActiveProject",
+        "title": "Kyna: Restart Running Project",
+        "icon": "./assets/run-active.svg"
       }
     ],
     "menus": {
@@ -247,7 +256,7 @@
         },
         {
           "command": "kyna.runProject",
-          "when": "editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject",
+          "when": "(editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject) && !kyna.projectActive",
           "group": "navigation@1"
         },
         {
@@ -269,6 +278,11 @@
           "command": "kyna.configureProject",
           "when": "editorLangId == kyna-manifest",
           "group": "kyna@3"
+        },
+        {
+          "command": "kyna.restartActiveProject",
+          "when": "(editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject) && kyna.projectActive",
+          "group": "navigation@1"
         }
       ],
       "explorer/context": [
@@ -394,9 +408,22 @@
           "type": "string",
           "default": "",
           "description": "Kyna executable path. Empty auto-detects ky in preset/workspace build directories, then tries ky and the kyna 1.x compatibility alias on PATH."
+        },
+        "kyna.useNpmScripts": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Run npm start or npm run dev from the trusted project directory to start companion services with Kyna."
         }
       }
-    }
+    },
+    "iconThemes": [
+      {
+        "id": "kyna-cmy",
+        "label": "Kyna CMY",
+        "path": "./themes/cmy/icons.json"
+      }
+    ]
   },
   "devDependencies": {
     "@vscode/vsce": "3.9.2"

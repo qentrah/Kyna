@@ -1,3 +1,4 @@
+const { projectShells, observeProjectShells } = require('./src/project-shells');
 // Owns extension activation and subscriptions.
 const vscode = require('vscode');
 const path = require('path');
@@ -37,6 +38,10 @@ function activate(context) {
     else runButton.hide();
     const root = editor ? findProjectRoot(editor.document.fileName) : undefined;
     vscode.commands.executeCommand('setContext', 'kyna.inProject', Boolean(root));
+    const active = !!root && (projectShells.has(root) || vscode.tasks.taskExecutions.some(e =>
+      e.task.definition.project === root && ['run', 'dev'].includes(e.task.definition.command)));
+    vscode.commands.executeCommand('setContext', 'kyna.projectActive', active);
+    runButton.color = new vscode.ThemeColor(active ? 'disabledForeground' : 'testing.iconPassed');
     runButton.command = root ? 'kyna.runProject' : 'kyna.runFile';
     runButton.tooltip = root ? 'Run or restart the project entry point' : 'Run the active Kyna file';
     if (root) {
@@ -81,6 +86,7 @@ function activate(context) {
     vscode.commands.registerCommand('kyna.showHir', () => inspectActive('hir', 'HIR')),
     vscode.commands.registerCommand('kyna.showMir', () => inspectActive('mir', 'MIR')),
     vscode.commands.registerCommand('kyna.showBytecode', () => inspectActive('inspect', 'Source bytes')),
+    vscode.commands.registerCommand('kyna.restartActiveProject', resource => runProjectTask('run', resource)),
     vscode.commands.registerCommand('kyna.runProject', resource => runProjectTask('run', resource)),
     vscode.commands.registerCommand('kyna.stopProject', resource => runProjectTask('stop', resource)),
     vscode.commands.registerCommand('kyna.devProject', resource => runProjectTask('dev', resource)),
@@ -151,6 +157,7 @@ function activate(context) {
     sourceWatcher.onDidChange(() => dependencyChanged(diagnostics)),
     sourceWatcher.onDidDelete(() => dependencyChanged(diagnostics)));
   vscode.workspace.textDocuments.forEach(document => scheduleValidation(document, diagnostics));
+  observeProjectShells(context, () => updateButton(vscode.window.activeTextEditor));
   updateButton(vscode.window.activeTextEditor);
 }
 

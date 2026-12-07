@@ -288,3 +288,7 @@ The Explorer marks route folders green (R), controllers blue (C), models orange 
 Cmd-click on macOS or Ctrl-click on Windows and Linux inside a quoted import to open its module. Use the same gesture on a route URL registered with an imported handler to jump to its declaration. On a literal passed to `readFile` or `asset`, Go to Definition opens the file relative to the nearest project manifest. F12 is the keyboard equivalent.
 
 Hover over a declaration or imported member to see its kind and signature, followed by the preceding Kyna documentation comment. Put a `#` comment directly above a function to explain what it returns or when to call it.
+
+Select **Kyna CMY** in **Preferences: File Icon Theme** for colored project folders, type modules, images and Markdown posts. In the editor toolbar, green Play starts the project and gray Play restarts it. Stop becomes available when the project has an active task or a recognized shell command. Terminal detection requires VS Code shell integration and observes commands started after extension activation.
+
+For projects that start companion services through npm, set `kyna.useNpmScripts` to true in the trusted workspace. Play runs `npm start` and Watch runs `npm run dev`.

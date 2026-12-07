@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { executable } = require('./cli');
 const { findProjectRoot, resolveProjectRoot, projectDocument } = require('./project-context');
+const { stopProjectShells } = require('./project-shells');
 const pendingLaunches = new Map();
 
 async function runProjectTask(command, resource) {
@@ -26,7 +27,8 @@ async function launchProject(command, root) {
       task.definition.type === 'kyna' && ['run', 'dev'].includes(task.definition.command) &&
       (task.definition.project === root || (!task.definition.project && task.execution?.options?.cwd &&
         findProjectRoot(task.execution.options.cwd) === root)));
-    if (command === 'stop' && !running.length) {
+    const stoppedShell = await stopProjectShells(root);
+    if (command === 'stop' && !running.length && !stoppedShell) {
       vscode.window.setStatusBarMessage('No Kyna project task is running', 4000);
       return;
     }
@@ -47,13 +49,19 @@ async function launchProject(command, root) {
   };
   const name = labels[command] || `Kyna ${command}`;
   const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
+  const npm = command !== 'install' && vscode.workspace.isTrusted &&
+    vscode.workspace.getConfiguration('kyna', vscode.Uri.file(root)).get('useNpmScripts') === true;
+  const execution = npm
+    ? new vscode.ProcessExecution(process.platform === 'win32' ? 'cmd.exe' : 'npm',
+      [...(process.platform === 'win32' ? ['/d', '/c', 'npm'] : []), ...(command === 'dev' ? ['run', 'dev'] : ['start'])], { cwd: root })
+    : new vscode.ProcessExecution(executable(projectDocument(root)),
+      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root });
   const task = new vscode.Task(
     { type: 'kyna', command, project: root },
     folder || vscode.TaskScope.Workspace,
     name,
     'Kyna',
-    new vscode.ProcessExecution(executable(projectDocument(root)),
-      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root }),
+    execution,
     ['$kyna']
   );
   task.presentationOptions = {
