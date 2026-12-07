@@ -1,0 +1,31 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const Module = require('node:module');
+const vscode = { window: {}, workspace: {} };
+const load = Module._load;
+Module._load = function(name, ...args) { return name === 'vscode' ? vscode : load.call(this, name, ...args); };
+const { resolveProjectRoot } = require('../src/project-context');
+const { readServerAddress } = require('../src/project-commands');
+Module._load = load;
+test('the sidebar retains the selected manifest and uses its server table', async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'kyna-sidebar-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const paths = ['minimal', 'backend'].map(name => {
+    const root = path.join(temp, name);
+    fs.mkdirSync(root);
+    return { fsPath: path.join(root, 'kyna.toml') };
+  });
+  fs.writeFileSync(paths[0].fsPath, '[project]\nname="minimal"');
+  fs.writeFileSync(paths[1].fsPath, '[other]\nport=9000\n[server]\nhost="localhost"\nport=3100\n');
+  vscode.workspace.findFiles = async () => paths;
+  assert.equal(await resolveProjectRoot(undefined, false), undefined);
+  vscode.window.activeTextEditor = { document: { fileName: paths[1].fsPath } };
+  const backend = await resolveProjectRoot(undefined, false);
+  vscode.window.activeTextEditor = undefined;
+  assert.equal(await resolveProjectRoot(undefined, false), backend);
+  assert.deepEqual(readServerAddress(backend), { host: 'localhost', port: 3100, hasServer: true });
+  assert.equal(readServerAddress(path.dirname(paths[0].fsPath)).hasServer, false);
+});

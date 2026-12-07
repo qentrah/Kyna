@@ -54,12 +54,11 @@ async function openProjectFile(fileName, line = 0) {
 }
 
 function readServerAddress(root) {
-  let source = '';
-  try { source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'); } catch (_) { /* defaults */ }
-  const configuredHost = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-  const host = configuredHost === '0.0.0.0' || configuredHost === '::' ? '127.0.0.1' : configuredHost;
-  const port = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
-  return { host, port };
+  const manifest = require('smol-toml').parse(fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'));
+  const configuredHost = manifest.server?.host ?? '127.0.0.1';
+  const host = configuredHost === '0.0.0.0' ? '127.0.0.1' : configuredHost === '::' ? '::1' : configuredHost;
+  const port = manifest.server?.port ?? 3000;
+  return { host, port, hasServer: manifest.server !== undefined || manifest.project?.template === 'backend' };
 }
 
 async function openRouteEndpoint(routeOrResource) {
@@ -79,7 +78,7 @@ async function openRouteEndpoint(routeOrResource) {
     endpointPath = endpointPath.replace(`:${parameter}`, encodeURIComponent(value));
   }
   const { host, port } = readServerAddress(root);
-  await vscode.commands.executeCommand('simpleBrowser.show', `http://${host}:${port}${endpointPath}`);
+  await vscode.commands.executeCommand('simpleBrowser.show', `http://${host.includes(':') ? `[${host}]` : host}:${port}${endpointPath}`);
 }
 
 function validateRoutePath(value) {

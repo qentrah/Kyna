@@ -9,12 +9,13 @@ const { executable } = require('./src/cli');
 const { createDiagnostics } = require('./src/diagnostics');
 const { validate, scheduleValidation, closeDocument, disposeValidation, dependencyChanged } = createDiagnostics(executable);
 const { createDocumentCommands } = require('./src/document-commands');
-const { findProjectRoot, resolveProjectRoot } = require('./src/project-context');
+const { initializeProjectSelection, rememberProject, findProjectRoot, resolveProjectRoot } = require('./src/project-context');
 const { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, readServerAddress, generateRoute, configureProject } = require('./src/project-commands');
 const { KynaProjectProvider, KynaRoutesProvider, projectDecorations } = require('./src/project-views');
 const { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider } = require('./src/language-features');
 
 function activate(context) {
+  initializeProjectSelection(context.workspaceState);
   const diagnostics = vscode.languages.createDiagnosticCollection('kyna');
   const inspectionOutput = vscode.window.createOutputChannel('Kyna Compiler');
   const documentCommands = createDocumentCommands(inspectionOutput);
@@ -36,6 +37,7 @@ function activate(context) {
     else runButton.hide();
     const root = editor ? findProjectRoot(editor.document.fileName) : undefined;
     if (root) {
+      rememberProject(root);
       try {
         const source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8');
         const name = source.match(/^name\s*=\s*"([^"]+)"/m)?.[1] || path.basename(root);
@@ -118,6 +120,8 @@ function activate(context) {
     }),
     vscode.window.onDidChangeActiveTextEditor(editor => {
       updateButton(editor);
+      projectProvider.refresh();
+      routesProvider.refresh();
       if (editor) scheduleValidation(editor.document, diagnostics);
     }),
     manifestWatcher.onDidCreate(() => projectProvider.refresh()),
