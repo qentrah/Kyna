@@ -40,3 +40,9 @@ Use `.t.ky` for declaration modules and `.ky` or `.kyna` for executable source. 
 - [Supported types and inference](https://github.com/qentrah/Kyna/blob/main/docs/type-system.md)
 - [Standard library namespaces and builtins](https://github.com/qentrah/Kyna/blob/main/docs/stdlib.md)
 - [HTTP, JSON, and request failures](https://github.com/qentrah/Kyna/blob/main/docs/networking.md)
+
+## Record language gaps when building with Kyna
+
+For each feature, identify which pieces run in Kyna and which rely on another language or runtime. Check the current SDK, CLI, standard library, and runnable examples for a native solution. Verify the limitation with a minimal example or the responsible implementation. Document the working alternative and why it was used.
+
+Search open and closed issues in qentrah/Kyna before filing. Link an existing issue when it covers the gap. For a new verified gap, file a focused GitHub issue with the observed behavior, proposed API or improvement, and an acceptance test. Keep credentials, private data, and local machine paths out of public reports. Record issue links alongside the feature documentation.
