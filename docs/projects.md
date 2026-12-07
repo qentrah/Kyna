@@ -1,5 +1,20 @@
 # Kyna projects
 
+## Create and run your first project
+
+With `ky` installed, run these commands from the directory where you want to keep your project.
+
+```sh
+ky new hello --template minimal
+cd hello
+ky check
+ky run
+```
+
+The program prints `Hello, Kyna`. In VS Code, choose **File → Open Folder**, select the folder containing `kyna.toml`, and open `src/main.kyna`. Then change the argument in `greet("Kyna")` to your name, and run `ky run` again. To start in an existing empty directory, run `ky init --template minimal` there.
+
+## Project manifest
+
 Kyna commands search upward from the working directory for `kyna.toml`, so `ky run`, `ky check`, `ky fmt`, `ky dev`, and dependency commands work from project subdirectories.
 
 ```toml
@@ -32,6 +47,7 @@ src/
 ├── app.kyna
 ├── middleware/request_logger.kyna
 └── routes/
+    ├── home.kyna             # GET /
     ├── index.kyna
     └── health.kyna
 ```
@@ -44,8 +60,7 @@ Use `ky dev` for the save-and-restart workflow. `ky run dev` is accepted as a co
 
 ```sh
 ky generate route users
-# `ky g route users` is the short form.
-ky generate route users --method post --path /api/users
+ky generate route create-user --method post --path /api/users
 ky generate route user-detail --path /teams/:team/users/:user
 ```
 

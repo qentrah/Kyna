@@ -49,6 +49,8 @@ Kyna Language Support is the official editor companion for `.kyna` files. It com
 
 ## 🚀 Quick start
 
+For a new project, run `ky new hello --template minimal` after installing the CLI. Choose **File → Open Folder** and select `hello`. Open `src/main.kyna`, then run `ky check` and `ky run` in the integrated terminal. The starter prints `Hello, Kyna`.
+
 ### Requirements
 
 - Visual Studio Code 1.85 or newer

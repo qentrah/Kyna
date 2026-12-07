@@ -117,7 +117,7 @@ fn new_project(command: &str, mut args: Vec<String>) -> Result<()> {
     }
     if !quiet {
         let next = if kind == "backend" { "dev" } else { "run" };
-        println!("Created {name}\n  Template  {kind}\n  Location  {}\n  Entry     src/main.kyna\n\n  ky {next}", root.display());
+        println!("Created {name}\n  Template  {kind}\n  Location  {}\n  Entry     src/main.kyna\n\nOpen the project directory and run `ky {next}`.", root.display());
     }
     Ok(())
 }
