@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>v1.0.17</code>&nbsp;&nbsp;
+  <code>v1.0.18</code>&nbsp;&nbsp;
   <code>VS Code 1.85+</code>&nbsp;&nbsp;
   <code>.kyna</code>&nbsp;&nbsp;
   <code>MIT</code>
@@ -86,7 +86,7 @@ You can also package and install the VSIX manually:
 
 ```sh
 make vscode-package
-code --install-extension editors/vscode-kyna/kyna-language-support-1.0.17.vsix --force
+code --install-extension editors/vscode-kyna/kyna-language-support-1.0.18.vsix --force
 ```
 
 ### Start coding

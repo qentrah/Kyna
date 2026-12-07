@@ -1,6 +1,6 @@
 {
   "name": "@kyna-language/cli",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "Verified native installer and command shims for the Kyna programming language",
   "license": "MIT",
   "homepage": "https://github.com/qentrah/Kyna#readme",

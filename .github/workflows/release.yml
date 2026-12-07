@@ -134,7 +134,7 @@ jobs:
           CANDIDATE_COMMIT: ${{ github.sha }}
           CANDIDATE_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          cp install.sh install.ps1 docs/releases/v1.0.17.md artifacts/
+          cp install.sh install.ps1 docs/releases/v1.0.18.md artifacts/
           cp tools/npm-installer/*.tgz artifacts/
           python3 - <<'PYCODE'
           import json,os,pathlib,re,sys
