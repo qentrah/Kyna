@@ -1,12 +1,12 @@
 {
   "function": {
     "prefix": "fn",
-    "body": ["fn ${1:name}(${2:parameter}: ${3:type}): ${4:void} {", "    $0", "}"],
+    "body": ["fn ${1:name}(${2:parameter}: ${3:str}): ${4:void} {", "    $0", "}"],
     "description": "Kyna function"
   },
   "class": {
     "prefix": "class",
-    "body": ["class ${1:Name} {", "    public init(${2:value}: ${3:type}) {", "        self.${2:value} = ${2:value};", "    }", "", "    $0", "}"],
+    "body": ["class ${1:Name} {", "    public ${2:value}: ${3:str};", "", "    public init(${2:value}: ${3:str}) {", "        self.${2:value} = ${2:value};", "    }", "", "    $0", "}"],
     "description": "Kyna class"
   },
   "if": {
@@ -63,7 +63,7 @@
       "import \"./routes/index.kyna\" as routes;",
       "",
       "export fn createApp(): any {",
-      "    const app = http.server({ host: \"${1:127.0.0.1}\", port: ${2:3000} });",
+      "    const app = http.server();",
       "    routes.register(app);",
       "    return app;",
       "}"

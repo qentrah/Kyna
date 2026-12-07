@@ -2,7 +2,7 @@
   "name": "kyna-language-support",
   "displayName": "Kyna by Qentrah",
   "description": "Kyna syntax, completions, live diagnostics, imports, comments, and run/check tools.",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "publisher": "kyna-lang",
   "license": "MIT",
   "icon": "assets/kyna-k.png",
@@ -19,12 +19,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Up-to-code/Kyna.git"
+    "url": "https://github.com/qentrah/Kyna.git"
   },
   "bugs": {
-    "url": "https://github.com/Up-to-code/Kyna/issues"
+    "url": "https://github.com/qentrah/Kyna/issues"
   },
-  "homepage": "https://github.com/Up-to-code/Kyna",
+  "homepage": "https://github.com/qentrah/Kyna",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -199,8 +199,13 @@
         "title": "Kyna: Open Project File"
       },
       {
+        "command": "kyna.testRoute",
+        "title": "Kyna: Test Route"
+      },
+      {
         "command": "kyna.openRoute",
-        "title": "Kyna: Open Route"
+        "title": "Kyna: Open Route Handler",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "kyna.openRouteEndpoint",
@@ -219,6 +224,7 @@
       }
     ],
     "menus": {
+      "commandPalette": [{ "command": "kyna.testRoute", "when": "false" }],
       "editor/title": [
         {
           "command": "kyna.runFile",
@@ -321,9 +327,10 @@
         }
       ],
       "view/item/context": [
+        { "command": "kyna.testRoute", "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/", "group": "kyna@1" },
         {
           "command": "kyna.openRoute",
-          "when": "view == kyna.routes && viewItem =~ /kynaRoute/",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
           "group": "inline@1"
         },
         {

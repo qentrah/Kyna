@@ -2,7 +2,7 @@
   <img src="assets/kyna-k.png" width="112" alt="Kyna logo">
 </p>
 
-<h1 align="center">Kyna Language Support</h1>
+<h1 align="center">Kyna by Qentrah</h1>
 
 <p align="center"><strong>Write · Check · Run · Inspect</strong></p>
 
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>v1.0.15</code>&nbsp;&nbsp;
+  <code>v1.0.17</code>&nbsp;&nbsp;
   <code>VS Code 1.85+</code>&nbsp;&nbsp;
   <code>.kyna</code>&nbsp;&nbsp;
   <code>MIT</code>
@@ -63,11 +63,11 @@ The extension searches the Cargo output directories `target/debug` and `target/r
 Install the CLI globally for the current user without cloning the repository:
 
 ```sh
-curl -fsSL https://github.com/Up-to-code/Kyna/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/qentrah/Kyna/releases/latest/download/install.sh | sh
 ```
 
 ```powershell
-irm https://github.com/Up-to-code/Kyna/releases/latest/download/install.ps1 | iex
+irm https://github.com/qentrah/Kyna/releases/latest/download/install.ps1 | iex
 ```
 
 From a source checkout, install the CLI and extension together:
@@ -86,29 +86,31 @@ You can also package and install the VSIX manually:
 
 ```sh
 make vscode-package
-code --install-extension editors/vscode-kyna/kyna-language-support-1.0.15.vsix --force
+code --install-extension editors/vscode-kyna/kyna-language-support-1.0.17.vsix --force
 ```
 
 ### Start coding
 
-Open or create a `.kyna` file:
+Replace the contents of `src/main.kyna` with this program. It uses an interface to describe each task and a typed array to hold the list.
 
 ```kyna
-fn greet(name: str): str {
-    return "Hello " + name;
+intf Task {
+    title: str;
+    done: bool;
 }
 
-var visits: int = 1;
-visits = visits + 1;
+fn describe(task: Task): str {
+    return match (task.done) {
+        true => "Done";
+        false => "Open";
+    };
+}
 
-const audience = if (visits > 1) {
-    "returning visitor"
-} else {
-    "new visitor"
-};
-
-console.log(greet("Kyna"), audience);
+const tasks: array<Task> = [{ title: "Try Kyna", done: false }];
+print(tasks[0].title + ": " + describe(tasks[0]));
 ```
+
+Run `ky check`, then `ky run`. The program prints `Try Kyna: Open`. Change `done` to `true` and run it again to see `Try Kyna: Done`. [Language specification](https://github.com/qentrah/Kyna/blob/main/docs/language-spec.md) · [Typed collections](https://github.com/qentrah/Kyna/blob/main/docs/typed-collections.md) · [Runnable examples](https://github.com/qentrah/Kyna/tree/main/examples/language)
 
 The editor immediately enables Kyna highlighting, comments, snippets, completion, symbols, hovers, definitions, CodeLens actions, and live compiler diagnostics.
 
@@ -147,7 +149,7 @@ Formatting is provided by the same local CLI used for diagnostics. Run **Format 
 - Inferred response members after `fetch` or `http.fetch`
 - Safe-result members—`ok`, `response`, and `error`—after `fetchResult` or `http.tryFetch`
 
-Completion retriggers automatically after `.`, `"`, and `/`.
+Type a dot after a namespace or import alias to see its members. Inside a local function call, use **Trigger Parameter Hints** to see its signature.
 
 ### ◇ Backend projects
 
@@ -159,15 +161,25 @@ src/main.kyna → src/app.kyna → src/routes/index.kyna → route modules
 
 The official injected `http` namespace creates the application. `app.get`, `post`, `put`, `patch`, `delete`, `use`, and `listen` receive contextual completion. Imports such as `import "./routes/users.kyna" as usersRoute;` receive path completion, exported-member completion, and cross-file Go to Definition.
 
+Create a backend with `ky new api --template backend`, open the `api` folder, and run `ky dev`. Visit `/health` at the host and port in `kyna.toml`. The generated handler in `src/routes/health.kyna` returns JSON.
+
+```kyna
+export fn show(request: any): any {
+    return http.json({ status: "ok" });
+}
+```
+
+In `src/app.kyna`, hover over `http.server` to see the optional `host: str` and `port: int` settings. Inside its options object, press **Ctrl+Space** for the remaining fields. Set the project address in `kyna.toml` or use **Kyna: Configure Backend**. [Networking guide](https://github.com/qentrah/Kyna/blob/main/docs/networking.md)
+
 Run **Kyna: Generate Route** or use the CLI to create and register a route without hand-editing the registry:
 
 ```sh
 ky generate route users
-ky generate route users --method post --path /api/users
+ky generate route create-user --method post --path /api/users
 ky generate route user-detail --path /teams/:team/users/:user
 ```
 
-The Kyna sidebar separates project information from a native **Routes** view. Routes are grouped by HTTP method, use method-specific colors, show their handler file and named parameters, and open the handler on click. The route wizard offers static, single-parameter, nested-parameter, and custom path shapes. Generated handlers expose `request.params` and `request.query`.
+The Kyna sidebar separates project information from a native **Routes** view. Routes are grouped by HTTP method, use method-specific colors, show their handler file and named parameters, and open an HTTP request tester when clicked. With the server running, edit the path and query (replace any `:parameter`), enter headers one per line, and add a body for methods such as POST. **Send request** shows the status, response headers, and formatted JSON or plain text. The file icon opens the handler. The route wizard offers static, single-parameter, nested-parameter, and custom path shapes. Generated handlers expose `request.params` and `request.query`.
 
 ### ⚡ Live diagnostics
 
@@ -259,7 +271,7 @@ The package includes the syntax grammar, snippets, icons, README artwork, docume
 
 The extension has no telemetry and sends no source code to an extension-owned service. All checking, execution, and inspection happens through the configured local Kyna executable.
 
-Running a Kyna program may use its filesystem, process, network, or database capabilities. Review untrusted source before running it. Report vulnerabilities through the repository's private process in [SECURITY.md](https://github.com/Up-to-code/Kyna/blob/main/SECURITY.md), not through a public issue.
+Running a Kyna program may use its filesystem, process, network, or database capabilities. Review untrusted source before running it. Report vulnerabilities through the repository's private process in [SECURITY.md](https://github.com/qentrah/Kyna/blob/main/SECURITY.md), not through a public issue.
 
 ---
 

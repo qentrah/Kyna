@@ -87,10 +87,11 @@ class KynaRoutesProvider {
     return routes.map(route => {
       const presentation = routeMethodPresentation[route.method];
       const item = new vscode.TreeItem(route.path, vscode.TreeItemCollapsibleState.None);
-      item.description = `${presentation.label} · ${path.basename(route.file)}`;
+      item.description = path.basename(route.file);
+      item.route = route;
       item.iconPath = routeIcon(route.method);
       item.contextValue = route.method === 'get' ? 'kynaRouteGet' : 'kynaRoute';
-      item.command = { command: 'kyna.openRoute', title: `Open ${presentation.label} ${route.path}`, arguments: [route] };
+      item.command = { command: 'kyna.testRoute', title: `Open ${presentation.label} ${route.path}`, arguments: [route] };
       item.accessibilityInformation = { label: `${presentation.label} route ${route.path}` };
       const details = [
         `**${presentation.label} ${route.path}**`, '',

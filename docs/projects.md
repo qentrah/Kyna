@@ -1,5 +1,7 @@
 # Kyna projects
 
+Install [Kyna by Qentrah for VS Code](https://marketplace.visualstudio.com/items?itemName=kyna-lang.kyna-language-support) for Kyna file icons, compiler diagnostics, and HTTP server parameter hints.
+
 ## Create and run your first project
 
 With `ky` installed, run these commands from the directory where you want to keep your project.
