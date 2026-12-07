@@ -235,7 +235,7 @@ function captureDocumentation(lines, index) {
 function collectDeclarations(text) {
   const declarations = new Map();
   const lines = text.split('\n');
-  const modifiers = '(?:export\\s+|public\\s+|private\\s+|protected\\s+|static\\s+|override\\s+|final\\s+|abstract\\s+)*';
+  const modifiers = '(?:export\\s+|default\\s+|public\\s+|private\\s+|protected\\s+|static\\s+|override\\s+|final\\s+|abstract\\s+)*';
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index].trim();
     const declaration = line.match(

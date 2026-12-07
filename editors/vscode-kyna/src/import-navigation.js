@@ -74,7 +74,18 @@ async function resolveImportedDeclaration(document, name, receiver, seen = new S
     const target = await openModule(document, match[2]);
     return target ? resolveExport(target, binding.original, seen) : undefined;
   }
-  if (!receiver) return undefined;
+  if (!receiver) {
+    for (const binding of text.matchAll(/\bimport\s+([A-Za-z_]\w*)\s+from\s*"([^"]+)"\s*;/g)) {
+      if (binding[1] !== name) continue;
+      const target = await openModule(document, binding[2]);
+      if (!target) return undefined;
+      for (const member of target.packageDocuments || [target]) {
+        const declaration = source(member).match(/^\s*export\s+default\s+(?:fn|func|class|var|let|const|set)\s+([A-Za-z_]\w*)/m);
+        if (declaration) return { document: member, name: declaration[1] };
+      }
+    }
+    return undefined;
+  }
   const patterns = [/\bimport\s+(?:type\s+)?"([^"]+)"\s+as\s+([A-Za-z_]\w*)\s*;/g,
     /\bimport\s+(?:type\s+)?\*\s+as\s+([A-Za-z_]\w*)\s+from\s*"([^"]+)"\s*;/g];
   for (let index = 0; index < patterns.length; index++) {

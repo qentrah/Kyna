@@ -50,9 +50,9 @@
   "Kyna backend entry": {
     "prefix": "backend-main",
     "body": [
-      "import \"./app.kyna\" as application;",
+      "import createApp from \"./app.kyna\";",
       "",
-      "const app = application.createApp();",
+      "const app = createApp();",
       "app.listen();"
     ],
     "description": "Express-style Kyna backend entry point"
@@ -62,7 +62,7 @@
     "body": [
       "import \"./routes/index.kyna\" as routes;",
       "",
-      "export fn createApp(): any {",
+      "export default fn createApp(): any {",
       "    const app = http.server();",
       "    routes.register(app);",
       "    return app;",

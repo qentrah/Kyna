@@ -161,3 +161,11 @@ test('request logger explains both console and log, with an example', async () =
     assert.match(result.contents.value,/console\.log\(request\.method, request\.path\);/);
   }
 });
+
+test('default import navigates and shows the factory signature under a local alias', async () => {
+  const app = document('app.kyna', 'export default fn createApp(): any { return http.server(); }');
+  const main = document('entry.kyna', 'import makeServer from "./app.kyna";\nconst app = makeServer();');
+  const at = {line:1,character:15};
+  assert.equal((await definitionProvider.provideDefinition(main,at)).uri.fsPath,app.fileName);
+  assert.match((await hoverProvider.provideHover(main,at)).contents.value,/fn createApp\(\) → any/);
+});

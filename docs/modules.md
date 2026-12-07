@@ -1,24 +1,23 @@
 # Modules
 
-Use `import "path" as name;` to bring a project file or installed package into scope. Use `import { name }` or a default import when you only need particular exports.
+Use a default export for a file’s main entry point. In the backend starter, the application factory is that entry point.
 
 ```kyna
-// namespace import for a project file
-import "./math.kyna" as math;
-
-// JavaScript-style named imports
-import { add, sub } from "./math.kyna";
-
-// default export import
-import greet from "./math.kyna";
-
-// alternate namespace spelling
-import * as math from "./math.kyna";
-
-export fn add(a: int, b: int): int { return a + b; }
-export default fn greet(name: str): str { return "hi " + name; }
-export { sub, someValue };
+# app.kyna
+export default fn createApp(): any { return http.server(); }
 ```
+
+```kyna
+# main.kyna
+import createApp from "./app.kyna";
+
+const app = createApp();
+app.listen();
+```
+
+The path selects the module. The name before `from` is local to the importing file, so `import makeServer from "./app.kyna";` lets you call `makeServer()`.
+
+Use a named export when callers select a declaration by name. For example, `export fn register(app: any): void` in the routes module pairs with `import { register } from "./routes/index.kyna";`. Use `import "./routes/index.kyna" as routes;` to group multiple exports under one name and call `routes.register(app)`.
 
 - one source file defines a module identity;
 - `export` adds a declaration to the module's public table; `export default` marks the default export; `export { a, b }` re-exports named declarations;

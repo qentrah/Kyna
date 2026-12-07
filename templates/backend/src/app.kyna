@@ -1,7 +1,7 @@
 import "./middleware/request_logger.kyna" as requestLogger;
 import "./routes/index.kyna" as routes;
 
-export fn createApp(): any {
+export default fn createApp(): any {
     # `ky run`, `ky serve`, and `ky dev` apply [server] from kyna.toml.
     const app = http.server();
     app.use(requestLogger.handle);
