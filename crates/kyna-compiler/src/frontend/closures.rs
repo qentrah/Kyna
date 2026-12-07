@@ -58,6 +58,26 @@ impl<'s> Parser<'s> {
         depth: usize,
     ) -> Result<Stmt, Diagnostic> {
         let (name, params, result, _) = self.signature()?;
+        let closure = self.closure_body(parent, name, &params, result, depth)?;
+        if let Some(binding) = parent.lookup(name.text) {
+            return Ok(Stmt::Assign(binding.slot, closure));
+        }
+        // Expression blocks resolve statements without predeclaring their tails.
+        let sig = self
+            .contracts
+            .signature(params.iter().map(|(_, t)| *t).collect(), result);
+        let slot = parent.bind(name, Type::Func(sig), false)?;
+        Ok(Stmt::Let(slot, closure))
+    }
+
+    pub(super) fn closure_body(
+        &mut self,
+        parent: &Scope<'s>,
+        name: Token<'s>,
+        params: &[(Token<'s>, Type)],
+        result: Type,
+        depth: usize,
+    ) -> Result<Expr, Diagnostic> {
         let start = self.cursor;
         self.skip_body()?;
         // Include references in descendant functions, so a grandparent binding can
@@ -76,7 +96,7 @@ impl<'s> Parser<'s> {
         visible.sort_by_key(|(_, binding)| binding.slot);
 
         let mut locals = Scope::default();
-        for (p, ty) in &params {
+        for (p, ty) in params {
             locals.bind(*p, *ty, false)?;
         }
         let mut captures = Vec::new();
@@ -106,15 +126,6 @@ impl<'s> Parser<'s> {
             body,
             cells: std::mem::replace(&mut self.cells, parent_cells),
         };
-        let closure = Expr::Closure(Box::new(function), captures);
-        if let Some(binding) = parent.lookup(name.text) {
-            return Ok(Stmt::Assign(binding.slot, closure));
-        }
-        // Expression blocks resolve statements without predeclaring their tails.
-        let sig = self
-            .contracts
-            .signature(params.iter().map(|(_, t)| *t).collect(), result);
-        let slot = parent.bind(name, Type::Func(sig), false)?;
-        Ok(Stmt::Let(slot, closure))
+        Ok(Expr::Closure(Box::new(function), captures))
     }
 }
