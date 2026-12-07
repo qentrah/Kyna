@@ -31,7 +31,7 @@ const vscode = { Position, Location, MarkdownString, Hover, CompletionItemKind: 
 const load = Module._load;
 Module._load = function(name, ...args) { return name === 'vscode' ? vscode : load.call(this, name, ...args); };
 const { resolveImportedDeclaration, exportedSymbols } = require('../src/import-navigation');
-const { hoverProvider, definitionProvider } = require('../src/language-features');
+const { hoverProvider, definitionProvider, completionProvider, signatureProvider } = require('../src/language-features');
 Module._load = load;
 test('named type aliases navigate to the unsaved exported declaration', async () => {
   const target = document('t.ky', 'export intf Shape { width: int; }\ntype Hidden = int;');
@@ -117,4 +117,19 @@ test('directory packages expose declarations from each source file', async () =>
     const main=document(path.join(root,'main.ky'),'import type { Second } from "./pkg";');
     assert.deepEqual(await resolveImportedDeclaration(main,'Second'),{document:target,name:'Second'});
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('server options and signature help survive a multiline backend comment', async () => {
+  class Item { constructor(label) { this.label = label; } }
+  Object.assign(vscode, { CompletionItem: Item, SnippetString: Item, SignatureHelp: Item,
+    SignatureInformation: Item, ParameterInformation: Item });
+  const text = 'const app = http.server(\n  # server (options);\n  { port: 8080,\n    h';
+  const source = document('app.kyna', text);
+  source.offsetAt = () => text.length;
+  const items = await completionProvider.provideCompletionItems(source, {});
+  assert.deepEqual(items.map(item => [item.label, item.detail]), [['host', 'host: str']]);
+  const help = signatureProvider.provideSignatureHelp(source, {});
+  assert.equal(help.activeSignature, 1);
+  assert.equal(help.signatures[1].parameters.length, 1);
+  assert.match(help.signatures[1].label, /host.*str.*port.*int/);
 });

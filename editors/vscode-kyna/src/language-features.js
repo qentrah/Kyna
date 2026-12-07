@@ -95,21 +95,34 @@ async function importedMemberCompletions(document, position) {
   }
 }
 
+const serverOptionsHelp = 'Optional settings: host (str, default "127.0.0.1") and port (int, default 3000). Project [server] settings in kyna.toml take precedence.';
+
+function callPrefix(document, position) {
+  // Keep quoted punctuation out of argument matching and ignore Kyna line comments.
+  return document.getText().slice(0, document.offsetAt(position))
+    .replace(/"(?:\\.|[^"\\])*"|#[^\n]*/g, token => token.startsWith('#') ? ' ' : '""');
+}
+
 const signatureProvider = {
   provideSignatureHelp(document, position) {
-    const before = document.getText().slice(0, document.offsetAt(position));
+    const before = callPrefix(document, position);
     const call = before.match(/\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\(\s*([^();]*)$/);
     if (!call) return undefined;
     const [, name, argumentsText] = call;
     const declaration = collectDeclarations(document.getText()).get(name);
     const signatures = name === 'http.server'
-      ? ['http.server()', 'http.server(options: object)']
+      ? ['http.server()', 'http.server(options: { host?: str, port?: int })']
       : declaration?.label === 'function' ? [declaration.signature] : [];
     if (!signatures.length) return undefined;
     const help = new vscode.SignatureHelp();
     help.signatures = signatures.map(label => {
       const signature = new vscode.SignatureInformation(label);
       const parameters = label.match(/\(([^)]*)\)/)?.[1];
+      if (name === 'http.server') {
+        signature.documentation = serverOptionsHelp;
+        signature.parameters = parameters ? [new vscode.ParameterInformation(parameters, serverOptionsHelp)] : [];
+        return signature;
+      }
       signature.parameters = parameters ? parameters.split(',').map(
         parameter => new vscode.ParameterInformation(parameter.trim())) : [];
       return signature;
@@ -123,14 +136,19 @@ const signatureProvider = {
 
 const completionProvider = {
   async provideCompletionItems(document, position) {
-    const before = document.getText().slice(0, document.offsetAt(position));
+    const before = callPrefix(document, position);
     if (/\bhttp\.server\(\s*$/.test(before))
       return [completionItem(['Server options', vscode.CompletionItemKind.Snippet,
         'Optional host and port. Project server settings take precedence.',
         '{ host: "${1:127.0.0.1}", port: ${2:3000} }'])];
-    if (/\bhttp\.server\(\s*\{(?:[^{};]*,)?\s*\w*$/.test(before))
-      return ['host', 'port'].map(name => completionItem([name,
-        vscode.CompletionItemKind.Property, name === 'host' ? 'host: str' : 'port: int']));
+    const options = before.match(/\bhttp\.server\(\s*\{((?:[^{};]*,)?\s*\w*)$/);
+    if (options) {
+      const assigned = new Set(Array.from(options[1].matchAll(/(?:^|,)\s*(host|port)\s*:/g), match => match[1]));
+      return ['host', 'port'].filter(name => !assigned.has(name)).map(name => completionItem([
+        name, vscode.CompletionItemKind.Property, name === 'host' ? 'host: str' : 'port: int',
+        name === 'host' ? 'host: "${1:127.0.0.1}"' : 'port: ${1:3000}'
+      ]));
+    }
     const paths = await importPathCompletions(document, position);
     if (paths) return paths;
     const members = await importedMemberCompletions(document, position);
@@ -261,6 +279,8 @@ const hoverProvider = {
     let fields = collectDeclarations(document.getText()).get(word);
     const prefix = document.lineAt(position.line).text.slice(0, range.start.character);
     const receiver = prefix.match(/([A-Za-z_][A-Za-z0-9_]*)\.$/)?.[1];
+    if (receiver === 'http' && word === 'server')
+      return new vscode.Hover(new vscode.MarkdownString(serverOptionsHelp), range);
     if (receiver) fields = undefined;
     if (receiver || !fields) {
       const imported = await resolveImportedDeclaration(document, word, receiver);
