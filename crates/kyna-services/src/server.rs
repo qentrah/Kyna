@@ -294,6 +294,12 @@ pub fn listen(host: &str, port: u16, callback: impl Fn(Incoming) -> Outgoing) ->
         .map_err(|_| ("KHTTP2001", format!("invalid bind address '{host}'")))?;
     let listener = TcpListener::bind((host, port))
         .map_err(|e| ("KHTTP2001", format!("bind {host}:{port}: {e}")))?;
+    eprintln!(
+        "Listening on http://{}",
+        listener
+            .local_addr()
+            .map_err(|e| ("KHTTP2001", e.to_string()))?
+    );
     for client in listener.incoming() {
         let mut stream = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
         // Incomplete or disconnected clients do not terminate the listener.

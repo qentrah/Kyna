@@ -20,8 +20,9 @@ async function launchProject(command, root) {
   if (command !== 'stop' && !await vscode.workspace.saveAll(false)) return;
   if (command !== 'install') {
     const running = vscode.tasks.taskExecutions.filter(({ task }) =>
-      task.definition.type === 'kyna' && task.definition.project === root &&
-      ['run', 'dev'].includes(task.definition.command));
+      task.definition.type === 'kyna' && ['run', 'dev'].includes(task.definition.command) &&
+      (task.definition.project === root || (!task.definition.project && task.execution?.options?.cwd &&
+        findProjectRoot(task.execution.options.cwd) === root)));
     await Promise.all(running.map(execution => new Promise(resolve => {
       const listener = vscode.tasks.onDidEndTask(event => {
         if (event.execution !== execution) return;

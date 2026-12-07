@@ -142,6 +142,7 @@ fn scaffold(root: &Path, kind: &str, force: bool) -> Result<String> {
                             | "src"
                             | "tests"
                             | ".env.example"
+                            | "AGENTS.md"
                     )
                 )
             {
