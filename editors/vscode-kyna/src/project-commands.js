@@ -17,12 +17,19 @@ async function runProjectTask(command, resource) {
 }
 
 async function launchProject(command, root) {
-  if (command !== 'stop' && !await vscode.workspace.saveAll(false)) return;
+  if (command !== 'stop' && !await vscode.workspace.saveAll(false)) {
+    vscode.window.showErrorMessage('Kyna could not save the project. Save your changes and run again.');
+    return;
+  }
   if (command !== 'install') {
     const running = vscode.tasks.taskExecutions.filter(({ task }) =>
       task.definition.type === 'kyna' && ['run', 'dev'].includes(task.definition.command) &&
       (task.definition.project === root || (!task.definition.project && task.execution?.options?.cwd &&
         findProjectRoot(task.execution.options.cwd) === root)));
+    if (command === 'stop' && !running.length) {
+      vscode.window.setStatusBarMessage('No Kyna project task is running', 4000);
+      return;
+    }
     await Promise.all(running.map(execution => new Promise(resolve => {
       const listener = vscode.tasks.onDidEndTask(event => {
         if (event.execution !== execution) return;

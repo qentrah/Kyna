@@ -1,0 +1,6 @@
+import type { UserSummary } from "../../types/user.kyna";
+
+export fn show(request: any): any {
+    const user: UserSummary = { id: request.params.id, displayName: "Example user" };
+    return http.json(user);
+}
