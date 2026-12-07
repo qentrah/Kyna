@@ -10,6 +10,10 @@ async function sendRequest(origin, method, input) {
     if (separator <= 0) throw new Error('Use one Name: value header per line.');
     headers.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
   }
+  if (input.token) {
+    if (headers.has('authorization')) throw new Error('Use the bearer field or an Authorization header, once.');
+    headers.set('Authorization', 'Bearer ' + input.token);
+  }
   const body = ['GET', 'HEAD'].includes(method) ? undefined : input.body || undefined;
   const response = await fetch(url, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(30000) });
   const chunks = [];
@@ -83,6 +87,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{resize:vertical}[hidden
 summary{cursor:pointer}
 </style></head><body><h1>Route tester</h1><p id="address"></p><form>
 <label>Path and query<input id="path" required></label>
+<label>Bearer token (optional)<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
 <label>Request headers<textarea id="headers" rows="3" placeholder="Accept: application/json"></textarea></label>
 <label id="bodyLabel">Request body<textarea id="body" rows="6"></textarea></label>
 <button id="send" disabled>Send request</button></form>
@@ -99,7 +104,7 @@ window.addEventListener('message',({data})=>{
   renderResponse(el('output'),data.body||'',data.isJson?'json':'');
 });
 document.querySelector('form').onsubmit=e=>{e.preventDefault();el('send').disabled=true;el('status').className='';el('status').textContent='Sending…';
-  api.postMessage({path:el('path').value,headers:el('headers').value,body:el('body').value});};
+  api.postMessage({path:el('path').value,headers:el('headers').value,token:el('token').value,body:el('body').value});};
 api.postMessage({ready:true});
 </script></body></html>`;
 }

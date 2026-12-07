@@ -278,3 +278,7 @@ Running a Kyna program may use its filesystem, process, network, or database cap
 ## License
 
 Kyna Language Support is available under the [MIT License](LICENSE).
+
+### Backend Explorer colors and authorization
+
+The Explorer marks route folders green (R), controllers blue (C), models orange (M), middleware yellow (W), and type declarations purple (T). Use `.t.ky` for type modules. Colors follow your theme and Explorer decoration settings. To test a protected endpoint, enter the token in the route tester’s masked **Bearer token** field.

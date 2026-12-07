@@ -1,6 +1,12 @@
-import type { UserSummary } from "../../types/user.kyna";
+import "../../controllers/users.ky" as users;
+import "../../middleware/bearer.ky" as bearer;
 
 export fn show(request: any): any {
-    const user: UserSummary = { id: request.params.id, displayName: "Example user" };
-    return http.json(user);
+    if (!bearer.authorized(request)) {
+        return http.response("Unauthorized", {
+            status: 401,
+            headers: { "WWW-Authenticate": "Bearer" }
+        });
+    }
+    return users.show(request.params.id);
 }

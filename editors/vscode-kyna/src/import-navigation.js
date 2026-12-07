@@ -16,7 +16,7 @@ async function openModule(document, specifier) {
   for (const root of roots) {
     const base = path.resolve(root, specifier);
     const candidates = path.extname(specifier) ? [base] :
-      [base, ...['.kyna.d', '.kyna', '.d.ky', '.ky.d', '.ky'].map(suffix => base + suffix)];
+      [base, ...['.kyna.d', '.kyna', '.d.ky', '.ky.d', '.ky', '.t.ky'].map(suffix => base + suffix)];
     for (const file of candidates) {
       try { return await vscode.workspace.openTextDocument(vscode.Uri.file(file)); } catch (_) {}
       try {
