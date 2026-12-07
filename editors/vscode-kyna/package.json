@@ -110,6 +110,7 @@
       }
     ],
     "commands": [
+      { "command": "kyna.stopProject", "title": "Kyna: Stop Project", "icon": "$(debug-stop)" },
       {
         "command": "kyna.runFile",
         "title": "Kyna: Run File",
@@ -156,7 +157,7 @@
       },
       {
         "command": "kyna.devProject",
-        "title": "Kyna: Watch & Restart Development Server",
+        "title": "Kyna: Toggle Restart on Save",
         "icon": {
           "light": "./assets/dev-light.svg",
           "dark": "./assets/dev-dark.svg"
@@ -226,9 +227,10 @@
     "menus": {
       "commandPalette": [{ "command": "kyna.testRoute", "when": "false" }],
       "editor/title": [
+        { "command": "kyna.stopProject", "when": "kyna.inProject && (editorLangId == kyna || editorLangId == kyna-manifest)", "group": "navigation@3" },
         {
           "command": "kyna.runFile",
-          "when": "editorLangId == kyna",
+          "when": "editorLangId == kyna && !kyna.inProject",
           "group": "navigation@1"
         },
         {
@@ -238,12 +240,12 @@
         },
         {
           "command": "kyna.runProject",
-          "when": "editorLangId == kyna-manifest",
+          "when": "editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject",
           "group": "navigation@1"
         },
         {
           "command": "kyna.devProject",
-          "when": "editorLangId == kyna-manifest",
+          "when": "editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject",
           "group": "navigation@2"
         },
         {

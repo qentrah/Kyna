@@ -23,3 +23,5 @@ Generate a GET route and a POST route with separate handlers.
 ky generate route users
 ky generate route create-user --method post --path /api/users
 ```
+
+Run the project from this folder so `ky` finds the entry in `kyna.toml`. After binding the socket, the server prints its listening URL. Request `/health` at that address. In VS Code, **Run Project** starts or restarts the entry point, **Stop Project** stops it, and **Toggle Restart on Save** watches project files. Open [AGENTS.md](AGENTS.md) for language syntax and project conventions.

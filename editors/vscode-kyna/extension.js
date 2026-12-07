@@ -9,12 +9,13 @@ const { executable } = require('./src/cli');
 const { createDiagnostics } = require('./src/diagnostics');
 const { validate, scheduleValidation, closeDocument, disposeValidation, dependencyChanged } = createDiagnostics(executable);
 const { createDocumentCommands } = require('./src/document-commands');
-const { findProjectRoot, resolveProjectRoot } = require('./src/project-context');
+const { initializeProjectSelection, rememberProject, findProjectRoot, resolveProjectRoot } = require('./src/project-context');
 const { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, readServerAddress, generateRoute, configureProject } = require('./src/project-commands');
 const { KynaProjectProvider, KynaRoutesProvider, projectDecorations } = require('./src/project-views');
 const { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider } = require('./src/language-features');
 
 function activate(context) {
+  initializeProjectSelection(context.workspaceState);
   const diagnostics = vscode.languages.createDiagnosticCollection('kyna');
   const inspectionOutput = vscode.window.createOutputChannel('Kyna Compiler');
   const documentCommands = createDocumentCommands(inspectionOutput);
@@ -35,7 +36,11 @@ function activate(context) {
     if (editor && editor.document.languageId === 'kyna') runButton.show();
     else runButton.hide();
     const root = editor ? findProjectRoot(editor.document.fileName) : undefined;
+    vscode.commands.executeCommand('setContext', 'kyna.inProject', Boolean(root));
+    runButton.command = root ? 'kyna.runProject' : 'kyna.runFile';
+    runButton.tooltip = root ? 'Run or restart the project entry point' : 'Run the active Kyna file';
     if (root) {
+      rememberProject(root);
       try {
         const source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8');
         const name = source.match(/^name\s*=\s*"([^"]+)"/m)?.[1] || path.basename(root);
@@ -65,6 +70,7 @@ function activate(context) {
     vscode.commands.registerCommand('kyna.showMir', () => inspectActive('mir', 'MIR')),
     vscode.commands.registerCommand('kyna.showBytecode', () => inspectActive('inspect', 'Source bytes')),
     vscode.commands.registerCommand('kyna.runProject', resource => runProjectTask('run', resource)),
+    vscode.commands.registerCommand('kyna.stopProject', resource => runProjectTask('stop', resource)),
     vscode.commands.registerCommand('kyna.devProject', resource => runProjectTask('dev', resource)),
     vscode.commands.registerCommand('kyna.installDependencies', resource => runProjectTask('install', resource)),
     vscode.commands.registerCommand('kyna.generateRoute', resource => generateRoute(resource).then(() => {
@@ -118,6 +124,8 @@ function activate(context) {
     }),
     vscode.window.onDidChangeActiveTextEditor(editor => {
       updateButton(editor);
+      projectProvider.refresh();
+      routesProvider.refresh();
       if (editor) scheduleValidation(editor.document, diagnostics);
     }),
     manifestWatcher.onDidCreate(() => projectProvider.refresh()),

@@ -331,7 +331,7 @@ const codeLensProvider = {
   provideCodeLenses(document) {
     const range = new vscode.Range(0, 0, 0, 0);
     const lenses = [
-      new vscode.CodeLens(range, { command: 'kyna.runFile', title: '$(play) Run Kyna' }),
+      new vscode.CodeLens(range, { command: findProjectRoot(document.fileName) ? 'kyna.runProject' : 'kyna.runFile', title: '$(play) Run Kyna', arguments: [document.uri] }),
       new vscode.CodeLens(range, { command: 'kyna.checkFile', title: '$(check) Check Kyna' })
     ];
     if (findProjectRoot(document.fileName))
@@ -345,8 +345,10 @@ const manifestCodeLensProvider = {
   provideCodeLenses(document) {
     const range = new vscode.Range(0, 0, 0, 0);
     const argument = [document.uri];
+    let port;
+    try { port = require('smol-toml').parse(document.getText()).server?.port; } catch { /* Still editing. */ }
     return [
-      new vscode.CodeLens(range, { command: 'kyna.runProject', title: '$(play) Run Project · port from kyna.toml', arguments: argument }),
+      new vscode.CodeLens(range, { command: 'kyna.runProject', title: `$(play) Run Project${port ? ' · port ' + port : ''}`, arguments: argument }),
       new vscode.CodeLens(range, { command: 'kyna.devProject', title: '$(sync) Watch & Restart', arguments: argument }),
       new vscode.CodeLens(range, { command: 'kyna.installDependencies', title: '$(cloud-download) Install Dependencies', arguments: argument }),
       new vscode.CodeLens(range, { command: 'kyna.generateRoute', title: '$(git-branch-create) Generate Route', arguments: argument }),

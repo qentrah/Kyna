@@ -14,8 +14,8 @@ class KynaProjectProvider {
     const manifestFile = path.join(root, 'kyna.toml');
     let source = '';
     try { source = fs.readFileSync(manifestFile, 'utf8'); } catch (_) { return []; }
-    const host = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-    const port = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
+    let address;
+    try { address = require('./project-commands').readServerAddress(root); } catch { /* Invalid manifest. */ }
     const entry = source.match(/^entry\s*=\s*"([^"]+)"/m)?.[1] || 'src/main.kyna';
     const dependencyBlock = source.match(/\[dependencies\]([\s\S]*?)(?=\n\[|$)/)?.[1] || '';
     const dependencyCount = dependencyBlock.split('\n').filter(line => /^\s*[A-Za-z0-9_-]+\s*=/.test(line)).length;
@@ -32,12 +32,13 @@ class KynaProjectProvider {
       arguments: [vscode.Uri.file(root)]
     };
     return [
-      (() => {
-        const item = detail('Backend', `http://${host}:${port}`, 'radio-tower');
+      ...(address?.hasServer ? [(() => {
+        const { host, port } = address;
+        const item = detail('Backend', `http://${host.includes(':') ? `[${host}]` : host}:${port}`, 'radio-tower');
         item.command = { command: 'kyna.openRouteEndpoint', title: 'Open Backend',
           arguments: [{ path: '/', parameters: [], registryFile: path.join(root, 'src', 'routes', 'index.kyna') }] };
         return item;
-      })(),
+      })()] : []),
       detail('Entry point', entry, 'file-code', path.join(root, entry)),
       routesItem,
       detail('Dependencies', `${dependencyCount}`, 'package'),
