@@ -10,7 +10,7 @@ const { createDiagnostics } = require('./src/diagnostics');
 const { validate, scheduleValidation, closeDocument, disposeValidation, dependencyChanged } = createDiagnostics(executable);
 const { createDocumentCommands } = require('./src/document-commands');
 const { findProjectRoot, resolveProjectRoot } = require('./src/project-context');
-const { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject } = require('./src/project-commands');
+const { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, readServerAddress, generateRoute, configureProject } = require('./src/project-commands');
 const { KynaProjectProvider, KynaRoutesProvider, projectDecorations } = require('./src/project-views');
 const { signatureProvider, completionProvider, definitionProvider, hoverProvider, symbolProvider, codeLensProvider, manifestCodeLensProvider, manifestCompletionProvider } = require('./src/language-features');
 
@@ -73,7 +73,15 @@ function activate(context) {
     vscode.commands.registerCommand('kyna.configureProject', resource => configureProject(resource).then(() => projectProvider.refresh())),
     vscode.commands.registerCommand('kyna.openManifest', resource => openManifest(resource)),
     vscode.commands.registerCommand('kyna.openProjectFile', (file, line) => openProjectFile(file, line)),
-    vscode.commands.registerCommand('kyna.openRoute', route => openProjectFile(route?.file, 0)),
+    vscode.commands.registerCommand('kyna.testRoute', item => {
+      const route = item?.route || item;
+      if (!route?.registryFile) return;
+      const root = path.resolve(path.dirname(route.registryFile), '../..');
+      const { host, port } = readServerAddress(root);
+      const address = host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host;
+      require('./src/route-tester').openTester(vscode, route, new URL('http://' + address + ':' + port).origin);
+    }),
+    vscode.commands.registerCommand('kyna.openRoute', item => openProjectFile((item?.route || item)?.file, 0)),
     vscode.commands.registerCommand('kyna.openRouteEndpoint', route => openRouteEndpoint(route)),
     vscode.commands.registerCommand('kyna.openRoutesFolder', async resource => {
       const root = await resolveProjectRoot(resource);

@@ -199,8 +199,13 @@
         "title": "Kyna: Open Project File"
       },
       {
+        "command": "kyna.testRoute",
+        "title": "Kyna: Test Route"
+      },
+      {
         "command": "kyna.openRoute",
-        "title": "Kyna: Open Route"
+        "title": "Kyna: Open Route Handler",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "kyna.openRouteEndpoint",
@@ -219,6 +224,7 @@
       }
     ],
     "menus": {
+      "commandPalette": [{ "command": "kyna.testRoute", "when": "false" }],
       "editor/title": [
         {
           "command": "kyna.runFile",
@@ -321,9 +327,10 @@
         }
       ],
       "view/item/context": [
+        { "command": "kyna.testRoute", "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/", "group": "kyna@1" },
         {
           "command": "kyna.openRoute",
-          "when": "view == kyna.routes && viewItem =~ /kynaRoute/",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
           "group": "inline@1"
         },
         {

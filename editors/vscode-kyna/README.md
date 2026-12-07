@@ -179,7 +179,7 @@ ky generate route create-user --method post --path /api/users
 ky generate route user-detail --path /teams/:team/users/:user
 ```
 
-The Kyna sidebar separates project information from a native **Routes** view. Routes are grouped by HTTP method, use method-specific colors, show their handler file and named parameters, and open the handler on click. The route wizard offers static, single-parameter, nested-parameter, and custom path shapes. Generated handlers expose `request.params` and `request.query`.
+The Kyna sidebar separates project information from a native **Routes** view. Routes are grouped by HTTP method, use method-specific colors, show their handler file and named parameters, and open an HTTP request tester when clicked. With the server running, edit the path and query (replace any `:parameter`), enter headers one per line, and add a body for methods such as POST. **Send request** shows the status, response headers, and formatted JSON or plain text. The file icon opens the handler. The route wizard offers static, single-parameter, nested-parameter, and custom path shapes. Generated handlers expose `request.params` and `request.query`.
 
 ### ⚡ Live diagnostics
 

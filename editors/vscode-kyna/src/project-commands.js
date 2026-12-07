@@ -200,4 +200,4 @@ async function configureProject(resource) {
 }
 
 
-module.exports = { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };
+module.exports = { readServerAddress, runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };
