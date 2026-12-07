@@ -222,6 +222,10 @@ numeric types match the values produced by `jsonParse`. Set `optional: true`
 on a field to allow omission and `nullable: true` on any shape to allow
 explicit null. Both flags default to false. Extra payload keys are kept.
 
+String fields accept inclusive `minLength` and `maxLength` bounds in Unicode code points. For example, `{ "type": "str", minLength: 1, maxLength: 100 }` accepts a name up to 100 code points long. A combining accent counts separately from its base letter. Bounds must be nonnegative integers and the minimum cannot exceed the maximum. A length failure reports `kind: "string_length"`, the field path, actual length, and both bounds (an omitted bound is null).
+
+Keep reusable runtime descriptors in `src/schemas/`. The backend starter exports `userSchema` and `decodeUser(body)` from `src/schemas/user.ky`. Use an interface for checked Kyna code and call the decoder when external JSON enters the application.
+
 Check `ok` before reading the dynamic `value` or the structured `error`.
 Each error has `operation: "json.decode"` and a stable `kind`. The decoder
 reports the first failure, visiting object fields in key order and array

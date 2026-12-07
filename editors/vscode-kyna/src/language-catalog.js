@@ -72,7 +72,7 @@ const namespaceMembers = {
   process: ['json', 'stringify', 'run', 'env'],
   fs: ['read', 'write', 'readJson', 'writeJson', 'createDirectory', 'exists', 'remove', 'list'],
   http: ['fetch', 'tryFetch', 'server', 'response', 'json', 'redirect'],
-  json: ['parse', 'stringify'],
+  json: ['parse', 'decode', 'stringify'],
   toml: ['parse', 'stringify'],
   xml: ['parse', 'stringify'],
   os: ['name', 'architecture', 'cwd'],

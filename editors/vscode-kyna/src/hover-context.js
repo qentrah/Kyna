@@ -24,6 +24,7 @@ const calls = {
   'http.tryFetch': ['(url: str, options?) → object', fetchOptions],
   'http.request': ['(url: str, options?) → object', fetchOptions],
   'json.stringify': ['(value: any) → str', 'Returns JSON text.'],
+  'json.decode': ['(text: str, shape: object) → object', 'Validates JSON against a schema. A str field accepts inclusive minLength and maxLength bounds in Unicode code points. Check ok before reading value or error.'],
   'json.parse': ['(text: str) → any', 'Parses JSON text.']
 };
 const cache = new WeakMap();
