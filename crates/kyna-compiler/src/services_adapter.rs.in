@@ -391,7 +391,7 @@ fn service_dispatch(
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, token)| token.trim_start_matches(' '))
         .filter(|token| !token.is_empty() && !token.chars().any(char::is_whitespace) && auth.next().is_none())
-        .map(|token| Value::Text(token.into())).unwrap_or(Value::Null);
+        .map(|token| Value::Text(token.into())).unwrap_or(Value::Null(Null));
     let request = object(vec![
         (
             "method".into(),
