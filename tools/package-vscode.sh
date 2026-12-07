@@ -7,8 +7,8 @@ version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' "$extension/package.json" |
 test -n "$version"
 
 release_ref=${KYNA_RELEASE_REF:-main}
-image_base="https://raw.githubusercontent.com/Up-to-code/Kyna/$release_ref/editors/vscode-kyna"
-content_base="https://github.com/Up-to-code/Kyna/blob/$release_ref/editors/vscode-kyna"
+image_base="https://raw.githubusercontent.com/qentrah/Kyna/$release_ref/editors/vscode-kyna"
+content_base="https://github.com/qentrah/Kyna/blob/$release_ref/editors/vscode-kyna"
 output="$extension/kyna-language-support-$version.vsix"
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT HUP INT TERM

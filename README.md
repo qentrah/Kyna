@@ -4,6 +4,8 @@ Kyna is a statically typed programming language for writing scripts, HTTP servic
 
 [Get started](#get-started) · [Benchmarks](#benchmarks) · [Language specification](docs/language-spec.md) · [VS Code](editors/vscode-kyna/README.md) · [Releases](https://github.com/qentrah/Kyna/releases)
 
+Install [Kyna by Qentrah for VS Code](https://marketplace.visualstudio.com/items?itemName=kyna-lang.kyna-language-support) for Kyna file icons, compiler diagnostics, and HTTP server parameter hints.
+
 ## Get started
 
 Build the native compiler from `main` with Rust, Cargo, and your platform’s linker. Then run the example below.
