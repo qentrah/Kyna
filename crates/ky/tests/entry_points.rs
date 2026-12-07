@@ -1709,3 +1709,28 @@ fn inferred_class_fields_require_a_usable_type_and_keep_member_checks() {
         }
     }
 }
+
+#[test]
+fn void_arrow_captures_and_runs_after_its_parent_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("callback.kyna");
+    fs::write(
+        &file,
+        include_str!("../../../examples/language/void_arrow.kyna"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("run")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "Shutting down..."
+    );
+}

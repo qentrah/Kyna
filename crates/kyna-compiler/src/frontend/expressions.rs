@@ -309,6 +309,13 @@ impl<'s> Parser<'s> {
             return Ok(Value::new(Expr::Not(Box::new(value)), Type::Bool));
         }
         if self.take("(") {
+            if self.peek().text == ")" && self.next_text() == "=>" {
+                self.cursor += 2;
+                let closure =
+                    self.closure_body(scope, token, &[], Type::Void, self.operand_depth)?;
+                let signature = self.contracts.signature(Vec::new(), Type::Void);
+                return Ok(Value::new(closure, Type::Func(signature)));
+            }
             let value = self.expression(scope, 0)?;
             self.expect(")")?;
             return Ok(value);

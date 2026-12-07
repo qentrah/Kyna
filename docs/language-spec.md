@@ -154,3 +154,14 @@ never assigned. Annotated class field reads are dynamic. A use that
 requires conversion of `null` to a non-nullable type can fail at runtime.
 
 `intf` declares a structural shape. Classes opt in with `implements A, B`; closed object values are checked structurally when used as interface values. Imports create immutable namespaces and expose only declarations explicitly marked `export`. Nested functions are lexical closures: captured bindings remain alive after their declaring call returns, mutable captures are shared by cell, and separate closure factories produce independent state. Traits, generics, richer patterns, and streaming/async networking remain future work.
+
+### Parameterless void callbacks
+
+A block arrow `() => { ... }` creates a function value with no parameters and a `void` result. The body runs when the callback is called. It can capture surrounding bindings, reach its closing brace, or exit early with `return;`.
+
+```kyna
+const shutdown = () => {
+    console.log("Shutting down...");
+};
+shutdown();
+```
