@@ -1,7 +1,19 @@
 //! Materializes and builds the generated Cargo application and its bundled GUI backend.
-use std::{fs, io, path::Path, process::Command};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 include!(concat!(env!("OUT_DIR"), "/gui_files.rs"));
+
+fn write_if_changed(path: PathBuf, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let contents = contents.as_ref();
+    if fs::read(&path).is_ok_and(|existing| existing == contents) {
+        return Ok(());
+    }
+    fs::write(path, contents)
+}
 
 pub(crate) fn write(
     project: &Path,
@@ -11,7 +23,7 @@ pub(crate) fn write(
     services: bool,
 ) -> io::Result<()> {
     fs::create_dir_all(project.join("src"))?;
-    fs::write(project.join("src/main.rs"), code)?;
+    write_if_changed(project.join("src/main.rs"), code)?;
     let mut manifest=String::from("[package]\nname = \"kyna-app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"kyna_app\"\npath = \"src/main.rs\"\n\n[workspace]\n\n[dependencies]\n");
     let mut features = Vec::new();
     for (enabled, name, files) in [
@@ -28,7 +40,7 @@ pub(crate) fn write(
         for (relative, bytes) in files {
             let dst = project.join(name).join(relative);
             fs::create_dir_all(dst.parent().unwrap())?;
-            fs::write(dst, bytes)?;
+            write_if_changed(dst, bytes)?;
         }
     }
     manifest.push_str(&format!(
@@ -62,8 +74,8 @@ fn android_main(app:kyna_gui::AndroidApp) { kyna_gui::android_entry(app,main); }
 "#,
         )?;
     }
-    fs::write(project.join("Cargo.toml"), manifest)?;
-    fs::write(project.join("Cargo.lock"), lock)
+    write_if_changed(project.join("Cargo.toml"), manifest)?;
+    write_if_changed(project.join("Cargo.lock"), lock)
 }
 
 pub(crate) fn build(
@@ -74,8 +86,6 @@ pub(crate) fn build(
     science: bool,
     services: bool,
 ) -> Result<(), String> {
-    write(project, code, gui, science, services)
-        .map_err(|e| format!("cannot write native project: {e}"))?;
     // rustc writes directly into this invocation's build directory. A shared
     // Cargo target caches dependencies but never selects the executable to publish.
     let name = project
@@ -95,6 +105,50 @@ pub(crate) fn build(
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    if services && !gui && !science {
+        // A stable source path lets Cargo reuse both the services crate and the
+        // linked application. Hold the target lock until our private copy exists.
+        let server = target.join("kyna-server-project");
+        write(&server, code, false, false, true).map_err(|e| e.to_string())?;
+        let output = Command::new(cargo)
+            .current_dir(&server)
+            .args([
+                "build",
+                "--release",
+                "--locked",
+                "--bin",
+                "kyna_app",
+                "--message-format=json-render-diagnostics",
+                "--target-dir",
+            ])
+            .arg(&target)
+            .output()
+            .map_err(|e| format!("cannot start Cargo for native build: {e}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "native Cargo build failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        let executable = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .rev()
+            .find_map(|line| {
+                let artifact: serde_json::Value = serde_json::from_str(line).ok()?;
+                if artifact["reason"] != "compiler-artifact"
+                    || artifact["target"]["name"] != "kyna_app"
+                {
+                    return None;
+                }
+                artifact["executable"].as_str().map(PathBuf::from)
+            })
+            .ok_or("Cargo did not report the server executable")?;
+        fs::copy(executable, destination)
+            .map_err(|e| format!("cannot stage server executable: {e}"))?;
+        return Ok(());
+    }
+    write(project, code, gui, science, services)
+        .map_err(|e| format!("cannot write native project: {e}"))?;
     let output = Command::new(cargo)
         .current_dir(project)
         .args([
