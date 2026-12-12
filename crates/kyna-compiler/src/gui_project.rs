@@ -113,7 +113,8 @@ pub(crate) fn build(
         // Match standalone optimization for the generated application only.
         // Keep Cargo's local ThinLTO for calls into the embedded runtime and
         // leave the release profile of the cached dependencies unchanged.
-        let output = Command::new(cargo)
+        let mut command = Command::new(cargo);
+        command
             .current_dir(&server)
             .args([
                 "rustc",
@@ -125,7 +126,13 @@ pub(crate) fn build(
                 "--target-dir",
             ])
             .arg(server.join("target"))
-            .args(["--", "-C", "opt-level=2"])
+            .args(["--", "-C", "opt-level=2"]);
+        // Cargo runs rustc from the package root. Keep a single cache under
+        // the locked server target, scoped to the generated binary only.
+        if std::env::var_os("KYNA_INCREMENTAL").is_some_and(|mode| mode == "1") {
+            command.args(["-C", "incremental=target/kyna-incremental"]);
+        }
+        let output = command
             .output()
             .map_err(|e| format!("cannot start Cargo for native build: {e}"))?;
         if !output.status.success() {

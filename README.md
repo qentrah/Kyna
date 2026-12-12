@@ -38,6 +38,8 @@ The program prints `one`. The parameter type is `int`, each branch returns a `st
 
 On Windows, use `.\target\release\ky.exe`, pass `-o label.exe`, and run `.\label.exe`.
 
+For repeated edits to programs using services such as JSON or HTTP, set `KYNA_INCREMENTAL=1` when running `ky build`, `ky run` or an SDK application. This enables rustc's incremental cache for the generated application. The first build can take longer. Unset the variable or set it to `0` to restore the default. Standalone, GUI and science builds are unaffected. See the [build measurements and cache location](docs/performance/incremental-services-m4.md).
+
 ### Create a Kyna project
 
 From the checkout, install the CLI you just built.
