@@ -151,8 +151,12 @@ pub fn service_xml_stringify(o: Object) -> Text {
     service_result(kyna_services::xml_stringify(&data)).into()
 }
 
-fn request_response(url: Text, options: Object) -> Result<Object, kyna_services::RequestError> {
-    let data = kyna_services::request(&url, &service_data(&options.into())?)?;
+fn request_response(url: Text, options: Option<Object>) -> Result<Object, kyna_services::RequestError> {
+    let options = match options {
+        Some(fields) => service_data(&fields.into())?,
+        None => ServiceData::Object(Default::default()),
+    };
+    let data = kyna_services::request(&url, &options)?;
     let response = Object::from_value(service_value(data));
     // Reuse the converted text without retaining the response in its own closures.
     let body = match response.0.borrow().get("__kynaResponseBody") {
@@ -168,16 +172,16 @@ fn request_response(url: Text, options: Object) -> Result<Object, kyna_services:
     Ok(response)
 }
 pub fn service_fetch_url(url: Text) -> Object {
-    service_fetch(url, object(vec![]))
+    request_response(url, None).unwrap_or_else(|error| fail(error.code, &error.message))
 }
 pub fn service_fetch(url: Text, options: Object) -> Object {
-    request_response(url, options).unwrap_or_else(|error| fail(error.code, &error.message))
+    request_response(url, Some(options)).unwrap_or_else(|error| fail(error.code, &error.message))
 }
 pub fn service_try_url(url: Text) -> Object {
     service_try_fetch(url, object(vec![]))
 }
 pub fn service_try_fetch(url: Text, options: Object) -> Object {
-    let (ok, response, error) = match request_response(url, options) {
+    let (ok, response, error) = match request_response(url, Some(options)) {
         Ok(r) => (member(r.clone().into(), "ok"), r.into(), Null.into()),
         Err(error) => (
             false.into(),
@@ -204,7 +208,7 @@ pub fn service_request_url(url: Text) -> Object {
     service_request(url, object(vec![]))
 }
 pub fn service_request(url: Text, options: Object) -> Object {
-    let (ok, value, error) = match request_response(url, options) {
+    let (ok, value, error) = match request_response(url, Some(options)) {
         Ok(response) => (true, response.into(), Null.into()),
         Err(error) => (
             false,

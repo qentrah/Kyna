@@ -130,9 +130,17 @@ pub fn request(url: &str, options: &Data) -> std::result::Result<Data, RequestEr
             .map_err(transfer_failure)?;
         (status, effective, Data::Object(headers), content)
     };
-    Ok(
-        json!({"ok":(200..300).contains(&status),"status":status,"url":final_url,"method":method,"headers":headers,"__kynaResponse":true,"__kynaResponseBody":content}),
-    )
+    // Move the body and header map into the result. json! serializes
+    // expressions by reference and would copy them before the host conversion.
+    Ok(Data::Object(serde_json::Map::from_iter([
+        ("ok".into(), Data::Bool((200..300).contains(&status))),
+        ("status".into(), status.into()),
+        ("url".into(), Data::String(final_url)),
+        ("method".into(), Data::String(method)),
+        ("headers".into(), headers),
+        ("__kynaResponse".into(), Data::Bool(true)),
+        ("__kynaResponseBody".into(), Data::String(content)),
+    ])))
 }
 
 pub fn parse_ip(s: &str) -> Option<String> {
