@@ -109,6 +109,8 @@ jobs:
         run: |
           python tests/tooling/verify_language_examples.py "$CLI" .
           python tests/tooling/verify_http_pool.py "$CLI"
+          python tests/tooling/verify_http_gc.py "$CLI"
+          python tests/tooling/test_benchmark_comparison.py
           python tests/tooling/verify_network_examples.py "$CLI" examples/network
 
   postgres:

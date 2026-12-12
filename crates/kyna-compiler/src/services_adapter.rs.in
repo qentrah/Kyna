@@ -146,16 +146,11 @@ fn request_response(url: Text, options: Object) -> Result<Object, kyna_services:
     let body: Text = data["__kynaResponseBody"].as_str().unwrap().into();
     let response = Object::from_value(service_value(data));
     let text = body.clone();
-    response.0.borrow_mut().insert(
-        "text".into(),
-        closure(0, vec![], move |_, _, _, _| Value::Text(text.clone())),
-    );
-    response.0.borrow_mut().insert(
-        "json".into(),
-        closure(0, vec![], move |_, _, _, _| {
-            service_json_parse(body.clone())
-        }),
-    );
+    // Creating a closure can run the collector, which reads live object maps.
+    let read_text = closure(0, vec![], move |_, _, _, _| Value::Text(text.clone()));
+    let read_json = closure(0, vec![], move |_, _, _, _| service_json_parse(body.clone()));
+    response.0.borrow_mut().insert("text".into(), read_text);
+    response.0.borrow_mut().insert("json".into(), read_json);
     Ok(response)
 }
 pub fn service_fetch_url(url: Text) -> Object {
@@ -425,10 +420,8 @@ fn service_dispatch(
             let Some(params) = route_params(&route.pattern, &incoming.path) else {
                 continue;
             };
-            request
-                .0
-                .borrow_mut()
-                .insert("params".into(), service_fields(params));
+            let fields = service_fields(params);
+            request.0.borrow_mut().insert("params".into(), fields);
         }
         match guard(|| {
             Flow::Return(invoke(
