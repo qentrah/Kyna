@@ -421,8 +421,21 @@ impl<'s> Parser<'s> {
         in_function: bool,
         depth: usize,
     ) -> Result<Vec<Stmt>, Diagnostic> {
+        self.guarded_block(scope, in_function, depth, None)
+    }
+
+    fn guarded_block(
+        &mut self,
+        scope: &mut Scope<'s>,
+        in_function: bool,
+        depth: usize,
+        present: Option<usize>,
+    ) -> Result<Vec<Stmt>, Diagnostic> {
         self.expect("{")?;
         scope.enter();
+        if let Some(slot) = present {
+            scope.mark_present(slot);
+        }
         let mut prefix = self.predeclare_functions(scope)?;
         let initially_visible = (!prefix.is_empty()).then(|| {
             scope
@@ -467,6 +480,8 @@ impl<'s> Parser<'s> {
             return Ok(Stmt::Block(self.block(scope, in_function, depth + 1)?));
         }
         if self.starts_loop_label() || matches!(self.peek().kind, "while" | "loop") {
+            // A later iteration can observe a reassignment from the loop body.
+            scope.forget_guards();
             return self.loop_statement(scope, in_function, depth);
         }
         if matches!(self.peek().text, "break" | "continue") {
@@ -518,16 +533,33 @@ impl<'s> Parser<'s> {
                 .statement_expression(scope)?
                 .require(Type::Bool, token)?;
             self.expect(")")?;
-            let yes = self.block(scope, in_function, depth + 1)?;
+            let guard = super::flow::null_guard(&condition);
+            let yes = self.guarded_block(
+                scope,
+                in_function,
+                depth + 1,
+                guard.and_then(|(slot, eq)| (!eq).then_some(slot)),
+            )?;
             let no = if self.take("else") {
                 if self.peek().text == "if" {
                     vec![self.statement(scope, in_function, depth + 1)?]
                 } else {
-                    self.block(scope, in_function, depth + 1)?
+                    self.guarded_block(
+                        scope,
+                        in_function,
+                        depth + 1,
+                        guard.and_then(|(slot, eq)| eq.then_some(slot)),
+                    )?
                 }
             } else {
                 Vec::new()
             };
+            if let Some((slot, equal)) = guard {
+                let (absent, present) = if equal { (&yes, &no) } else { (&no, &yes) };
+                if present.is_empty() && !can_fall_through(absent) {
+                    scope.mark_present(slot);
+                }
+            }
             return Ok(Stmt::If(condition, yes, no));
         }
         let statement = if matches!(self.peek().text, "var" | "let" | "const" | "set") {
@@ -613,7 +645,8 @@ impl<'s> Parser<'s> {
                     super::Expr::Index(container, key, array) => {
                         Stmt::SetIndex(*container, *key, rhs, array, lhs.field_type)
                     }
-                    super::Expr::Member(container, field) => {
+                    super::Expr::Member(container, field)
+                    | super::Expr::OptionalMember(container, field) => {
                         Stmt::SetMember(*container, field, rhs)
                     }
                     _ => return Err(at.error("invalid assignment target")),
@@ -784,6 +817,9 @@ impl<'s> Parser<'s> {
         }
         self.expect("=")?;
         let rhs = self.statement_expression(scope)?;
+        if !global {
+            scope.forget(binding.slot);
+        }
         let actual = rhs.ty;
         let value = self
             .coerce_at_path(rhs, binding.ty, name, name.text)

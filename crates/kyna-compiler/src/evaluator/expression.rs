@@ -47,6 +47,7 @@ impl Frame<'_> {
                 rt::instance(name, self.fields(fields)?, methods).into()
             }
             Index(x, i, _) => rt::index(self.expr(x)?, self.expr(i)?),
+            OptionalMember(x, k) => rt::optional_member(self.expr(x)?, k),
             Member(x, k) => rt::member(self.expr(x)?, k),
             If(c, yes, no) => {
                 if rt::coerce::<bool>(self.expr(c)?) {

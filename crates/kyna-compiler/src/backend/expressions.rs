@@ -120,6 +120,11 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_boxed(out, k);
             out.push(')');
         }
+        Expr::OptionalMember(x, k) => {
+            out.push_str("rt::optional_member(");
+            emit_boxed(out, x);
+            write!(out, ",{k:?})").unwrap();
+        }
         Expr::Member(x, k) => {
             out.push_str("rt::member(");
             emit_boxed(out, x);

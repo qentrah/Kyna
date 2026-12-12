@@ -152,7 +152,12 @@ impl Check<'_> {
                 self.expr(v)?;
             }
             Closure(f, _) => self.block(&f.body)?,
-            Member(v, _) | BoxValue(v) | UnboxValue(_, v) | Not(v) | ToFloat(v) => self.expr(v)?,
+            Member(v, _)
+            | OptionalMember(v, _)
+            | BoxValue(v)
+            | UnboxValue(_, v)
+            | Not(v)
+            | ToFloat(v) => self.expr(v)?,
             Array(values) | Call(_, values) => self.list(values)?,
             Invoke(f, args) => {
                 self.expr(f)?;

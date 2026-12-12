@@ -76,7 +76,14 @@ fn reject_incomplete_values_without_widening_aliases() {
     }
 }
 
-const PROGRAM: &str = r#"intf Position { x: int; }
+const PROGRAM: &str = r#"intf Params {limit:int; group?:int;}
+fn slot(p:Params):int {var g=p.group; if(g==null){return 0;} return g;}
+fn reverse(p:Params):int {const g=p.group; if(null!=g){return g;} return -1;}
+const omitted:Params={limit:1};
+const present:Params={limit:2,group:7};
+present.group=8;
+print(slot(omitted),slot(present),reverse(omitted),reverse(present),len(keys(omitted)));
+intf Position { x: int; }
 intf L extends Position {}
 intf R extends Position {}
 intf Body<T> extends L,R { value: T; }
@@ -112,7 +119,9 @@ fn check_diamond_generics_and_structural_arrays_in_native_and_repl() {
             .unwrap();
         let out = child.wait_with_output().unwrap();
         assert!(
-            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("2 4 11 5 true"),
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout).contains("0 8 -1 8 1")
+                && String::from_utf8_lossy(&out.stdout).contains("2 4 11 5 true"),
             "{out:?}"
         );
     }
@@ -152,4 +161,23 @@ fn adjacent_assignment_covers_class_fields_and_inferred_bindings() {
     }
     let source = "intf X{x:int;} intf Y extends X{x?:int;} const y:Y={};";
     assert!(kyna_sdk::check(source).is_err());
+}
+
+#[test]
+fn optional_fields_keep_their_write_contract_and_require_guarded_reads() {
+    for body in [
+        "return p.group;",
+        "p.group=null; return 1;",
+        "p.group=false; return 1;",
+        "var g=p.group; if(g==null){return 0;} g=null; return g;",
+        "var g=p.group; if(g!=null){print(g);} return g;",
+        "var g=p.group; if(g==null){return 0;} if(p.limit>0){g=null;} return g;",
+        "var g=p.group; if(g==null){return 0;} while(true){g=null; break;} return g;",
+        "var g=p.group; if(g==null){return 0;} return p.group;",
+        "var q:Params={limit:1,group:null}; return 1;",
+        "var q:Params={}; return 1;",
+    ] {
+        let source = format!("intf Params{{limit:int;group?:int;}} fn f(p:Params):int {{{body}}}");
+        assert!(kyna_sdk::check(&source).is_err(), "{source}");
+    }
 }

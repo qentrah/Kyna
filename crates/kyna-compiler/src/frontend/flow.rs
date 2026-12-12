@@ -4,6 +4,30 @@ pub(super) fn can_fall_through(body: &[Stmt]) -> bool {
     statements(body).next
 }
 
+// Only a comparison of a local binding with null proves anything about a
+// subsequent read. A field, global or function call could change in between.
+pub(super) fn null_guard(condition: &Expr) -> Option<(usize, bool)> {
+    use super::{BinaryOp, Comparison};
+    if let Expr::At(_, inner) = condition {
+        return null_guard(inner);
+    }
+    let Expr::DynamicBinary(BinaryOp::Compare(op), a, b) = condition else {
+        return None;
+    };
+    let equal = match op {
+        Comparison::Eq => true,
+        Comparison::Ne => false,
+        _ => return None,
+    };
+    let (local, null) = match (&**a, &**b) {
+        (Expr::Local(slot), Expr::BoxValue(v)) | (Expr::BoxValue(v), Expr::Local(slot)) => {
+            (*slot, v)
+        }
+        _ => return None,
+    };
+    matches!(**null, Expr::Null).then_some((local, equal))
+}
+
 enum Jump {
     Break(usize),
     Continue(usize),
@@ -162,9 +186,12 @@ fn expression(expr: &Expr) -> Exits {
     let mut exits = match expr {
         Block(body, value) => return statements(body).then(|| expression(value)),
         At(_, value) | BoxValue(value) => return expression(value),
-        UnboxValue(_, value) | Member(value, _) | Not(value) | ToFloat(value) | ArgInt(value) => {
-            expression(value)
-        }
+        UnboxValue(_, value)
+        | Member(value, _)
+        | OptionalMember(value, _)
+        | Not(value)
+        | ToFloat(value)
+        | ArgInt(value) => expression(value),
         If(condition, yes, no) => expression(condition).then(|| {
             let mut exits = expression(yes);
             exits.join(expression(no));

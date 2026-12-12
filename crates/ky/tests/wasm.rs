@@ -122,6 +122,10 @@ fn wasm_scalar_abi_and_per_instance_state() {
     fs::write(
         root.join("main.ky"),
         r#"import { twice } from "./dep.ky";
+        intf Params {limit:int;group?:int;}
+        fn slot(p:Params):int {var g=p.group;if(g==null){return 0;}return g;}
+        fn omitted():int {var p:Params={limit:1};return slot(p);}
+        fn present():int {return slot({limit:1,group:42});}
         var total = 7;
         fn add(x: int): int { total = total + twice(x); return total; }
         fn flip(x: bool): bool { return !x; }
@@ -165,6 +169,8 @@ fn wasm_scalar_abi_and_per_instance_state() {
         "magnitude",
         "larger",
         "positive",
+        "omitted",
+        "present",
         "guarded",
         "readScalar",
         "roundTrip",
@@ -197,6 +203,9 @@ fn wasm_scalar_abi_and_per_instance_state() {
         assert.deepEqual(WebAssembly.Module.imports(mod), []);
         const a = new WebAssembly.Instance(mod).exports, b = new WebAssembly.Instance(mod).exports;
         assert.equal(a.twice, undefined);
+        assert.equal(a.omitted(),0n);
+        assert.equal(a.present(),42n);
+        assert.equal(b.omitted(),0n);
         assert.equal(a.guarded(0n),32n);
         assert.equal(a.guarded(1n),33n);
         assert.equal(a.guarded(2n),-1n);

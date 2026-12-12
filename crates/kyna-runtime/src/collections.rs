@@ -235,6 +235,14 @@ pub fn index(v: Value, k: Value) -> Value {
         ),
     }
 }
+pub fn optional_member(v: Value, k: &str) -> Value {
+    if let Value::Object(o) = v {
+        o.0.borrow().get(k).cloned().unwrap_or(Value::Null(Null))
+    } else {
+        member(v, k)
+    }
+}
+
 pub fn member(v: Value, k: &str) -> Value {
     if let Value::Object(o) = v {
         if let Some(v) = o.0.borrow().get(k) {

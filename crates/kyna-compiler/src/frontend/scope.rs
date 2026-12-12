@@ -36,6 +36,19 @@ pub enum Scalar {
 }
 
 impl Scalar {
+    pub(super) fn ty(self) -> Type {
+        match self {
+            Self::Int => Type::Int,
+            Self::Float => Type::Float,
+            Self::Bool => Type::Bool,
+            Self::Text => Type::Text,
+            Self::Char => Type::Char,
+            Self::Num => Type::Num,
+            Self::Array => Type::Array,
+            Self::Object => Type::Object,
+        }
+    }
+
     pub(super) fn accepts(self, actual: Type) -> bool {
         actual == Type::Null
             || actual.scalar() == Some(self)
@@ -92,6 +105,7 @@ impl Binding {
 pub(super) struct Scope<'s> {
     frames: Vec<HashMap<&'s str, Binding>>,
     next_slot: usize,
+    non_null: Vec<(usize, usize)>,
 }
 
 impl<'s> Scope<'s> {
@@ -131,11 +145,30 @@ impl<'s> Scope<'s> {
         slot
     }
 
+    // Facts apply only to local slots. Never change the binding's write type.
+    pub fn mark_present(&mut self, slot: usize) {
+        self.non_null.push((slot, self.frames.len()));
+    }
+
+    pub fn present(&self, slot: usize) -> bool {
+        self.non_null.iter().any(|&(s, _)| s == slot)
+    }
+
+    pub fn forget(&mut self, slot: usize) {
+        self.non_null.retain(|&(s, _)| s != slot);
+    }
+
+    pub fn forget_guards(&mut self) {
+        self.non_null.clear();
+    }
+
     pub fn enter(&mut self) {
         self.frames.push(HashMap::new());
     }
     pub fn leave(&mut self) {
         self.frames.pop();
+        self.non_null
+            .retain(|&(_, depth)| depth <= self.frames.len());
     }
 }
 
@@ -157,22 +190,7 @@ impl std::fmt::Display for Type {
             Self::Func(_) => "func",
             Self::List(_) => "array",
             Self::Union(_) => "union",
-            Self::Optional(inner) => {
-                return write!(
-                    out,
-                    "{}?",
-                    match inner {
-                        Scalar::Char => "char",
-                        Scalar::Num => "num",
-                        Scalar::Int => "int",
-                        Scalar::Float => "float",
-                        Scalar::Bool => "bool",
-                        Scalar::Text => "str",
-                        Scalar::Array => "array",
-                        Scalar::Object => "object",
-                    }
-                )
-            }
+            Self::Optional(inner) => return write!(out, "{}?", inner.ty()),
         };
         out.write_str(word)
     }
