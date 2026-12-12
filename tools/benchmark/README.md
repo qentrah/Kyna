@@ -117,3 +117,7 @@ The checked-in C++ row comes from a separate Apple M4 run using Apple Clang with
 ## Choosing a benchmark
 
 Use the [suite inventory and language coverage](INVENTORY.md) to choose a comparison. Run `make bench` for local change detection or `make bench-compare` for the Kyna, Rust and Go phase comparison. See the [local workflow](local/README.md) and [cross-language measurements](phases/REPORT.md).
+
+## Native HTTP forwarding
+
+[Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/REPORT.md).

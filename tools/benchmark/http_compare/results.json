@@ -1,0 +1,335 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "revision": "4ceb5c74706409b8d0f63a0170958bd7cd004593",
+  "cli_sha256": "cf67f30efae113a0460271a5925428dbe7a0dae8364a65bc457ff3b93e80e41f",
+  "versions": [
+    "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "go version go1.26.7 darwin/arm64"
+  ],
+  "runs": [
+    {
+      "language": "Kyna",
+      "size": 2,
+      "requests": 1000,
+      "round": 1,
+      "rps": 5900.483913416701,
+      "p95_ms": 0.31999999919207767,
+      "process_cpu_ms": 79.56800000000008
+    },
+    {
+      "language": "Rust",
+      "size": 2,
+      "requests": 1000,
+      "round": 1,
+      "rps": 7181.874419846971,
+      "p95_ms": 0.17308300448348746,
+      "process_cpu_ms": 34.736999999999796
+    },
+    {
+      "language": "Go",
+      "size": 2,
+      "requests": 1000,
+      "round": 1,
+      "rps": 5686.278065516782,
+      "p95_ms": 0.28737499815179035,
+      "process_cpu_ms": 102.91599999999868
+    },
+    {
+      "language": "Rust",
+      "size": 2,
+      "requests": 1000,
+      "round": 2,
+      "rps": 7244.4957100973215,
+      "p95_ms": 0.15999999595806003,
+      "process_cpu_ms": 33.30200000000083
+    },
+    {
+      "language": "Go",
+      "size": 2,
+      "requests": 1000,
+      "round": 2,
+      "rps": 6529.2104633847985,
+      "p95_ms": 0.17558299441589043,
+      "process_cpu_ms": 85.22600000000047
+    },
+    {
+      "language": "Kyna",
+      "size": 2,
+      "requests": 1000,
+      "round": 2,
+      "rps": 5952.025176972732,
+      "p95_ms": 0.2018329978454858,
+      "process_cpu_ms": 71.23299999999944
+    },
+    {
+      "language": "Go",
+      "size": 2,
+      "requests": 1000,
+      "round": 3,
+      "rps": 6383.481225558186,
+      "p95_ms": 0.18004100274993107,
+      "process_cpu_ms": 83.94499999999994
+    },
+    {
+      "language": "Kyna",
+      "size": 2,
+      "requests": 1000,
+      "round": 3,
+      "rps": 5770.330727397889,
+      "p95_ms": 0.21066699991934001,
+      "process_cpu_ms": 72.28699999999932
+    },
+    {
+      "language": "Rust",
+      "size": 2,
+      "requests": 1000,
+      "round": 3,
+      "rps": 6802.3470517095775,
+      "p95_ms": 0.15858400001889095,
+      "process_cpu_ms": 32.761000000000706
+    },
+    {
+      "language": "Go",
+      "size": 2,
+      "requests": 1000,
+      "round": 4,
+      "rps": 6735.098999014756,
+      "p95_ms": 0.17099999968195334,
+      "process_cpu_ms": 83.15800000000095
+    },
+    {
+      "language": "Rust",
+      "size": 2,
+      "requests": 1000,
+      "round": 4,
+      "rps": 7959.715877914181,
+      "p95_ms": 0.15629200061084703,
+      "process_cpu_ms": 31.270999999998494
+    },
+    {
+      "language": "Kyna",
+      "size": 2,
+      "requests": 1000,
+      "round": 4,
+      "rps": 6283.658495263739,
+      "p95_ms": 0.19254200014984235,
+      "process_cpu_ms": 68.97600000000104
+    },
+    {
+      "language": "Kyna",
+      "size": 2,
+      "requests": 1000,
+      "round": 5,
+      "rps": 5760.55531744229,
+      "p95_ms": 0.22970799909671769,
+      "process_cpu_ms": 72.71599999999978
+    },
+    {
+      "language": "Go",
+      "size": 2,
+      "requests": 1000,
+      "round": 5,
+      "rps": 6260.68064282083,
+      "p95_ms": 0.2629590017022565,
+      "process_cpu_ms": 86.61600000000114
+    },
+    {
+      "language": "Rust",
+      "size": 2,
+      "requests": 1000,
+      "round": 5,
+      "rps": 6944.840348782557,
+      "p95_ms": 0.16850000247359276,
+      "process_cpu_ms": 32.17699999999901
+    },
+    {
+      "language": "Rust",
+      "size": 2,
+      "requests": 1000,
+      "round": 6,
+      "rps": 7261.3951128604185,
+      "p95_ms": 0.16529199638171121,
+      "process_cpu_ms": 34.05799999999992
+    },
+    {
+      "language": "Kyna",
+      "size": 2,
+      "requests": 1000,
+      "round": 6,
+      "rps": 6023.004842860126,
+      "p95_ms": 0.1919999995152466,
+      "process_cpu_ms": 70.52700000000023
+    },
+    {
+      "language": "Go",
+      "size": 2,
+      "requests": 1000,
+      "round": 6,
+      "rps": 6896.145469823595,
+      "p95_ms": 0.1846250015660189,
+      "process_cpu_ms": 80.36599999999972
+    },
+    {
+      "language": "Kyna",
+      "size": 131072,
+      "requests": 256,
+      "round": 1,
+      "rps": 5247.6894022521055,
+      "p95_ms": 0.22004199854563922,
+      "process_cpu_ms": 29.493999999999687
+    },
+    {
+      "language": "Rust",
+      "size": 131072,
+      "requests": 256,
+      "round": 1,
+      "rps": 4749.954773451541,
+      "p95_ms": 0.24904099700506777,
+      "process_cpu_ms": 26.68100000000173
+    },
+    {
+      "language": "Go",
+      "size": 131072,
+      "requests": 256,
+      "round": 1,
+      "rps": 3976.5471943850425,
+      "p95_ms": 0.36770899896509945,
+      "process_cpu_ms": 77.85699999999807
+    },
+    {
+      "language": "Rust",
+      "size": 131072,
+      "requests": 256,
+      "round": 2,
+      "rps": 5216.093481852996,
+      "p95_ms": 0.2327920010429807,
+      "process_cpu_ms": 24.79400000000176
+    },
+    {
+      "language": "Go",
+      "size": 131072,
+      "requests": 256,
+      "round": 2,
+      "rps": 4607.9146985481875,
+      "p95_ms": 0.3019580035470426,
+      "process_cpu_ms": 66.97899999999812
+    },
+    {
+      "language": "Kyna",
+      "size": 131072,
+      "requests": 256,
+      "round": 2,
+      "rps": 5286.580140539872,
+      "p95_ms": 0.23520799732068554,
+      "process_cpu_ms": 29.6150000000015
+    },
+    {
+      "language": "Go",
+      "size": 131072,
+      "requests": 256,
+      "round": 3,
+      "rps": 3877.0255947498194,
+      "p95_ms": 0.3844169987132773,
+      "process_cpu_ms": 75.88899999999832
+    },
+    {
+      "language": "Kyna",
+      "size": 131072,
+      "requests": 256,
+      "round": 3,
+      "rps": 4493.507697400602,
+      "p95_ms": 0.2565419999882579,
+      "process_cpu_ms": 31.90400000000082
+    },
+    {
+      "language": "Rust",
+      "size": 131072,
+      "requests": 256,
+      "round": 3,
+      "rps": 4725.056179192004,
+      "p95_ms": 0.24108400248223916,
+      "process_cpu_ms": 26.45500000000034
+    },
+    {
+      "language": "Go",
+      "size": 131072,
+      "requests": 256,
+      "round": 4,
+      "rps": 3998.7322144533105,
+      "p95_ms": 0.3551250047166832,
+      "process_cpu_ms": 77.47800000000105
+    },
+    {
+      "language": "Rust",
+      "size": 131072,
+      "requests": 256,
+      "round": 4,
+      "rps": 4697.944553657652,
+      "p95_ms": 0.2462920019752346,
+      "process_cpu_ms": 27.087999999999113
+    },
+    {
+      "language": "Kyna",
+      "size": 131072,
+      "requests": 256,
+      "round": 4,
+      "rps": 4485.4343845839585,
+      "p95_ms": 0.26891700690612197,
+      "process_cpu_ms": 32.55999999999837
+    },
+    {
+      "language": "Kyna",
+      "size": 131072,
+      "requests": 256,
+      "round": 5,
+      "rps": 4472.784347973601,
+      "p95_ms": 0.2598330029286444,
+      "process_cpu_ms": 31.966999999999857
+    },
+    {
+      "language": "Go",
+      "size": 131072,
+      "requests": 256,
+      "round": 5,
+      "rps": 3842.44475583525,
+      "p95_ms": 0.35525000566849485,
+      "process_cpu_ms": 77.85800000000087
+    },
+    {
+      "language": "Rust",
+      "size": 131072,
+      "requests": 256,
+      "round": 5,
+      "rps": 4787.302398882596,
+      "p95_ms": 0.23687499924562871,
+      "process_cpu_ms": 26.098000000001065
+    },
+    {
+      "language": "Rust",
+      "size": 131072,
+      "requests": 256,
+      "round": 6,
+      "rps": 4809.449787507082,
+      "p95_ms": 0.24529200163669884,
+      "process_cpu_ms": 25.731999999999644
+    },
+    {
+      "language": "Kyna",
+      "size": 131072,
+      "requests": 256,
+      "round": 6,
+      "rps": 4733.403264057195,
+      "p95_ms": 0.2705830047489144,
+      "process_cpu_ms": 31.178999999999846
+    },
+    {
+      "language": "Go",
+      "size": 131072,
+      "requests": 256,
+      "round": 6,
+      "rps": 3906.038891547231,
+      "p95_ms": 0.36125000042375177,
+      "process_cpu_ms": 76.16900000000015
+    }
+  ]
+}
