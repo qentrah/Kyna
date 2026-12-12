@@ -1,0 +1,7 @@
+const file = "sqlite:harbor.db";
+db.execute(file, "CREATE TABLE IF NOT EXISTS docks(id INTEGER PRIMARY KEY, name TEXT NOT NULL)");
+const saved = db.transaction(file, [
+    {sql: "INSERT OR REPLACE INTO docks VALUES (?1, ?2)", params: [1, "O'Brien"]},
+    {sql: "SELECT name FROM docks WHERE id = ?1", params: [1]}
+]);
+print(saved.results[1].rows[0].name);

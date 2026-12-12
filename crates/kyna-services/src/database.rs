@@ -43,6 +43,9 @@ pub fn query(connection: &str, sql: &str, values: &Data) -> Result<Data> {
     if connection.is_empty() || sql.is_empty() {
         return Err(("KDB2001","database configuration error: database connection string and SQL statement must not be empty".into()));
     }
+    if connection.starts_with("sqlite:") {
+        return crate::sqlite::query(connection, sql, values);
+    }
     let params = values
         .as_array()
         .ok_or(("KDB1001", "database parameters must be an array".into()))?

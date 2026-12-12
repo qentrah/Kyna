@@ -26,6 +26,8 @@ pub struct Outgoing {
     pub status: u16,
     pub body: String,
     pub headers: Fields,
+    pub binary: Option<std::sync::Arc<[u8]>>,
+    pub repeated_headers: Vec<(String, String)>,
 }
 impl Outgoing {
     pub fn text(status: u16, body: impl Into<String>) -> Self {
@@ -33,11 +35,13 @@ impl Outgoing {
             status,
             body: body.into(),
             headers: Fields::new(),
+            binary: None,
+            repeated_headers: Vec::new(),
         }
     }
 }
 
-fn decode(input: &str, query: bool) -> String {
+pub(crate) fn decode(input: &str, query: bool) -> String {
     let mut bytes = input.bytes().peekable();
     let mut decoded = Vec::with_capacity(input.len());
     while let Some(byte) = bytes.next() {
@@ -215,16 +219,17 @@ fn send(stream: &mut TcpStream, reply: Reply<ProvideResponse>, out: Outgoing) ->
     let mut response = Response::new(());
     *response.status_mut() =
         ureq::http::StatusCode::from_u16(out.status).map_err(io::Error::other)?;
-    for (key, value) in out.headers {
+    for (key, value) in out.headers.into_iter().chain(out.repeated_headers) {
         if let (Ok(key), Ok(value)) = (HeaderName::try_from(key), HeaderValue::try_from(value)) {
             if key != header::TRANSFER_ENCODING
                 && key != header::CONTENT_LENGTH
                 && key != header::CONNECTION
             {
-                response.headers_mut().insert(key, value);
+                response.headers_mut().append(key, value);
             }
         }
     }
+    let payload = out.binary.as_deref().unwrap_or(out.body.as_bytes());
     let status = response.status().as_u16();
     response
         .headers_mut()
@@ -236,7 +241,7 @@ fn send(stream: &mut TcpStream, reply: Reply<ProvideResponse>, out: Outgoing) ->
     if status >= 200 && status != 204 {
         response
             .headers_mut()
-            .insert(header::CONTENT_LENGTH, out.body.len().into());
+            .insert(header::CONTENT_LENGTH, payload.len().into());
     }
     let mut headers = reply.provide(response).map_err(http_error)?;
     let mut buffer = [0; 16384];
@@ -248,7 +253,7 @@ fn send(stream: &mut TcpStream, reply: Reply<ProvideResponse>, out: Outgoing) ->
         write_timed(stream, &buffer[..n], deadline)?;
     }
     if let SendResponseResult::SendBody(mut body) = headers.proceed() {
-        let mut input = out.body.as_bytes();
+        let mut input = payload;
         while !body.is_finished() {
             let (used, n) = body.write(input, &mut buffer).map_err(http_error)?;
             if used == 0 && n == 0 {

@@ -17,6 +17,7 @@ pub fn namespace(space: &str, member: &str) -> Option<&'static str> {
         ("http", "redirect") => "httpRedirect",
         ("http", "fetch") => "fetch",
         ("http", "tryFetch") => "fetchResult",
+        ("db", "transaction") => "dbTransaction",
         ("db", "query") | ("db", "execute") => "dbQuery",
         _ => return None,
     })
@@ -52,6 +53,7 @@ pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Ty
         "httpRedirect" if count == 1 => ("service_redirect", &[Text], Object),
         "httpRedirect" => ("service_redirect_status", &[Text, Int], Object),
         "parseIP" => ("service_parse_ip", &[Text], Any),
+        "dbTransaction" => ("service_db_transaction", &[Text, Array], Object),
         "dbQuery" if count == 2 => ("service_db", &[Text, Text], Object),
         "dbQuery" => ("service_db_params", &[Text, Text, Array], Object),
         _ => return None,

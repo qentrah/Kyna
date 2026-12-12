@@ -231,6 +231,10 @@ pub fn service_parse_ip(text: Text) -> Value {
         .map(|v| Value::Text(v.into()))
         .unwrap_or_else(|| Null.into())
 }
+pub fn service_db_transaction(s: Text, steps: Array) -> Object {
+    let values = service_data(&steps.into()).unwrap_or_else(|(_, m)| fail("KDB1002", &m));
+    Object::from_value(service_value(service_result(kyna_services::transaction(&s, &values))))
+}
 pub fn service_db(s: Text, sql: Text) -> Object {
     service_db_params(s, sql, array(vec![]))
 }
@@ -357,8 +361,18 @@ fn service_outgoing(value: Value) -> kyna_services::server::Outgoing {
     );
     if let Some(Value::Object(headers)) = fields.get("headers") {
         for (key, value) in headers.0.borrow().iter() {
-            if let Value::Text(text) = value {
-                reply.headers.insert(key.to_string(), text.to_string());
+            match value {
+                Value::Text(text) => {
+                    reply.headers.insert(key.to_string(), text.to_string());
+                }
+                Value::Array(values) => {
+                    for item in values.0.borrow().iter() {
+                        if let Value::Text(text) = item {
+                            reply.repeated_headers.push((key.to_string(), text.to_string()));
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -366,7 +380,13 @@ fn service_outgoing(value: Value) -> kyna_services::server::Outgoing {
 }
 
 #[derive(Clone)]
-struct ServiceRoute {
+enum ServiceRoute {
+    Mount(Rc<kyna_services::StaticFiles>),
+    Handler(ServiceHandler),
+}
+
+#[derive(Clone)]
+struct ServiceHandler {
     method: &'static str,
     pattern: Text,
     handler: Value,
@@ -412,7 +432,18 @@ fn service_dispatch(
             }),
         ),
     ]);
-    for route in routes {
+    for entry in routes {
+        let route = match entry {
+            ServiceRoute::Mount(files) => {
+                if matches!(incoming.method.as_str(), "GET" | "HEAD") {
+                    if let Some(reply) = files.lookup(&incoming.path) {
+                        return reply;
+                    }
+                }
+                continue;
+            }
+            ServiceRoute::Handler(route) => route,
+        };
         if route.method != "*" {
             if route.method != incoming.method {
                 continue;
@@ -466,7 +497,7 @@ pub fn service_server_options(options: Object) -> Object {
     } else {
         3000
     };
-    let routes = Rc::new(RefCell::new(Vec::<ServiceRoute>::new()));
+    let routes = Rc::new(RefCell::new(Rc::new(Vec::<ServiceRoute>::new())));
     let mut server = Vec::new();
     for (key, method) in [
         ("get", "GET"),
@@ -507,15 +538,27 @@ pub fn service_server_options(options: Object) -> Object {
                 ) {
                     invalid();
                 }
-                routes.borrow_mut().push(ServiceRoute {
+                Rc::make_mut(&mut *routes.borrow_mut()).push(ServiceRoute::Handler(ServiceHandler {
                     method,
                     pattern,
                     handler,
-                });
+                }));
                 Null.into()
             }),
         ));
     }
+    let mounts = routes.clone();
+    server.push((
+        "mount".into(),
+        closure(2, vec![], move |_, _, _, args| {
+            let [Value::Text(prefix), Value::Text(directory)] = args.as_slice() else {
+                fail("KHTTP1105", "app.mount expects a URL prefix and directory");
+            };
+            let files = service_result(kyna_services::StaticFiles::load(prefix, directory));
+            Rc::make_mut(&mut *mounts.borrow_mut()).push(ServiceRoute::Mount(Rc::new(files)));
+            Null.into()
+        }),
+    ));
     server.push((
         "listen".into(),
         closure(0, vec![], move |_, g, depth, args| {

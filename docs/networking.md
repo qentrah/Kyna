@@ -337,3 +337,19 @@ describes the current synchronous `await` behavior and follow-up concurrency wor
 ### Incoming bearer credentials
 
 HTTP route handlers can read `request.bearerToken`. It contains the token from an Authorization header using the Bearer scheme, or `null` when absent or malformed. The backend starter checks it against `KYNA_API_TOKEN` before serving `GET /users/:id`.
+
+### Public files and repeated response headers
+
+```kyna
+const app = http.server();
+fn cookies(req: any): any {
+    return http.response("ok", {headers: {"Set-Cookie": ["sid=one; HttpOnly", "theme=night; SameSite=Lax"]}});
+}
+app.get("/cookies", cookies);
+app.mount("/assets", "public");
+app.listen();
+```
+
+The native Rust host snapshots the directory at registration. Only mount a trusted public directory. Keep secrets outside it. Reload the server after edits. The snapshot skips hidden names and symlinks and allows up to 32 MiB, 4,096 entries and 32 directory levels. GET and HEAD look up files in registration order and directory paths try index.html. A missing file falls through to later routes. See [#62](https://github.com/qentrah/Kyna/issues/62).
+
+A text header still emits one field. Arrays of strings emit separate fields in order, including cookie attributes ([#63](https://github.com/qentrah/Kyna/issues/63)).
