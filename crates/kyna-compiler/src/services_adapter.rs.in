@@ -411,6 +411,7 @@ fn service_dispatch(
     depth: usize,
     routes: &[ServiceRoute],
     incoming: kyna_services::server::Incoming,
+    stream: Option<kyna_services::server::BodyStream>,
 ) -> kyna_services::server::Outgoing {
     use kyna_services::server::{route_params, Outgoing};
     let body: Text = incoming.body.into();
@@ -421,7 +422,7 @@ fn service_dispatch(
         .map(|(_, token)| token.trim_start_matches(' '))
         .filter(|token| !token.is_empty() && !token.chars().any(char::is_whitespace) && auth.next().is_none())
         .map(|token| Value::Text(token.into())).unwrap_or(Value::Null(Null));
-    let request = object(vec![
+    let mut fields = vec![
         (
             "method".into(),
             Value::Text(incoming.method.as_str().into()),
@@ -430,22 +431,41 @@ fn service_dispatch(
         ("headers".into(), service_fields(incoming.headers)),
         ("bearerToken".into(), bearer),
         ("query".into(), service_fields(incoming.query)),
-        ("body".into(), body.clone().into()),
-        (
-            "text".into(),
-            closure(0, vec![], move |_, _, _, args| {
-                arity(0, args.len());
-                text.clone().into()
-            }),
-        ),
-        (
-            "json".into(),
-            closure(0, vec![], move |_, _, _, args| {
-                arity(0, args.len());
-                service_json_parse(body.clone())
-            }),
-        ),
-    ]);
+    ];
+    if let Some(reader) = stream {
+        let cursor = reader.clone();
+        fields.push(("read".into(), closure(1, vec![], move |_, _, _, args| {
+            let [Value::Int(n)] = args.as_slice() else {
+                fail("KHTTP1106", "request.read expects a byte count");
+            };
+            let bytes = service_result(cursor.read(usize::try_from(*n).unwrap_or(0)));
+            array(bytes.into_iter().map(|b| Value::Int(i64::from(b))).collect()).into()
+        })));
+        fields.push(("cancel".into(), closure(0, vec![], move |_, _, _, args| {
+            arity(0, args.len());
+            reader.cancel();
+            Null.into()
+        })));
+    } else {
+        fields.extend([
+            ("body".into(), body.clone().into()),
+            (
+                "text".into(),
+                closure(0, vec![], move |_, _, _, args| {
+                    arity(0, args.len());
+                    text.clone().into()
+                }),
+            ),
+            (
+                "json".into(),
+                closure(0, vec![], move |_, _, _, args| {
+                    arity(0, args.len());
+                    service_json_parse(body.clone())
+                }),
+            ),
+        ]);
+    }
+    let request = object(fields);
     for entry in routes {
         let route = match entry {
             ServiceRoute::Mount(files) => {
@@ -489,6 +509,11 @@ pub fn service_server() -> Object {
 }
 pub fn service_server_options(options: Object) -> Object {
     let fields = options.0.borrow();
+    let streaming = match fields.get("streamBody") {
+        None => false,
+        Some(Value::Bool(enabled)) => *enabled,
+        _ => fail("KHTTP1106", "streamBody must be a boolean"),
+    };
     let host = std::env::var("KYNA_SERVER_HOST")
         .ok()
         .unwrap_or_else(|| match fields.get("host") {
@@ -579,10 +604,10 @@ pub fn service_server_options(options: Object) -> Object {
             if !args.is_empty() {
                 fail("KHTTP1103", "app.listen expects no arguments")
             }
-            service_result(kyna_services::server::listen(&host, port, |incoming| {
+            service_result(kyna_services::server::listen_with_body(&host, port, streaming, |incoming, stream| {
                 // A handler may register another route, which applies to subsequent requests.
                 let snapshot = routes.borrow().clone();
-                service_dispatch(g, depth, &snapshot, incoming)
+                service_dispatch(g, depth, &snapshot, incoming, stream)
             }));
             Null.into()
         }),

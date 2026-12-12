@@ -118,6 +118,8 @@ jobs:
         run: |
           python tests/tooling/verify_language_examples.py "$CLI" .
           python tests/tooling/verify_http_pool.py "$CLI"
+          "$CLI" build tools/benchmark/uploads/server.ky -o "$RUNNER_TEMP/upload"
+          python tools/benchmark/uploads/check.py "$RUNNER_TEMP/upload"
           python tests/tooling/verify_http_gc.py "$CLI"
           python tests/tooling/test_benchmark_comparison.py
           python tests/tooling/verify_network_examples.py "$CLI" examples/network

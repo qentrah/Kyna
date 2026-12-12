@@ -11,6 +11,10 @@ use ureq_proto::server::{
     RecvRequestResult, Reply, SendResponseResult,
 };
 
+mod body;
+pub use body::BodyStream;
+use body::Start;
+
 pub type Fields = BTreeMap<String, String>;
 const BODY_LIMIT: usize = 1024 * 1024;
 
@@ -78,7 +82,7 @@ pub fn route_params(pattern: &str, path: &str) -> Option<Fields> {
     parts.next().is_none().then_some(params)
 }
 
-fn incoming(req: Request<()>, headers: Fields, body: Vec<u8>) -> Incoming {
+fn incoming(req: Request<()>, headers: Fields) -> Incoming {
     let mut fields = Fields::new();
     for pair in req.uri().query().unwrap_or("").split_terminator('&') {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -89,7 +93,7 @@ fn incoming(req: Request<()>, headers: Fields, body: Vec<u8>) -> Incoming {
         path: req.uri().path().to_string(),
         query: fields,
         headers,
-        body: String::from_utf8_lossy(&body).into_owned(),
+        body: String::new(),
     }
 }
 
@@ -120,29 +124,7 @@ impl Reader<'_> {
         self.data.extend_from_slice(&buffer[..n]);
         Ok(())
     }
-    fn body(
-        &mut self,
-        mut recv: Reply<RecvBody>,
-    ) -> Result<(Reply<ProvideResponse>, Vec<u8>), Outgoing> {
-        let mut body = Vec::new();
-        let mut buffer = [0; 8192];
-        while !recv.is_ended() {
-            let (used, n) = recv.read(&self.data, &mut buffer).map_err(bad_request)?;
-            if body.len() + n > BODY_LIMIT {
-                return Err(too_large());
-            }
-            body.extend_from_slice(&buffer[..n]);
-            self.data.drain(..used);
-            if used == 0 && !recv.is_ended() {
-                if self.data.len() >= HEADER_LIMIT {
-                    return Err(bad_request(()));
-                }
-                self.more().map_err(bad_request)?;
-            }
-        }
-        Ok((recv.proceed().map_err(bad_request)?, body))
-    }
-    fn receive(&mut self) -> Result<(Reply<ProvideResponse>, Incoming), Outgoing> {
+    fn receive(&mut self) -> Result<(Start, Incoming), Outgoing> {
         let mut recv = Reply::new().map_err(bad_request)?;
         let (request, headers) = loop {
             let (used, req) = recv.try_request(&self.data).map_err(bad_request)?;
@@ -176,9 +158,9 @@ impl Reader<'_> {
         {
             return Err(too_large());
         }
-        let (reply, body) = match recv.proceed().ok_or_else(|| bad_request(()))? {
-            RecvRequestResult::ProvideResponse(reply) => (reply, Vec::new()),
-            RecvRequestResult::RecvBody(body) => self.body(body)?,
+        let start = match recv.proceed().ok_or_else(|| bad_request(()))? {
+            RecvRequestResult::ProvideResponse(reply) => Start::Empty(reply),
+            RecvRequestResult::RecvBody(body) => Start::Body(body),
             RecvRequestResult::Send100(reply) => {
                 let mut buf = [0; 128];
                 let (n, body) = reply.accept(&mut buf).map_err(bad_request)?;
@@ -186,10 +168,10 @@ impl Reader<'_> {
                     .set_write_timeout(Some(remaining(self.deadline).map_err(bad_request)?))
                     .map_err(bad_request)?;
                 self.stream.write_all(&buf[..n]).map_err(bad_request)?;
-                self.body(body)?
+                Start::Body(body)
             }
         };
-        Ok((reply, incoming(request, headers, body)))
+        Ok((start, incoming(request, headers)))
     }
 }
 fn bad_request<T>(_: T) -> Outgoing {
@@ -268,15 +250,19 @@ fn send(stream: &mut TcpStream, reply: Reply<ProvideResponse>, out: Outgoing) ->
 fn connection(
     stream: &mut TcpStream,
     timeout: Duration,
-    callback: &impl Fn(Incoming) -> Outgoing,
+    streaming: bool,
+    callback: &impl Fn(Incoming, Option<BodyStream>) -> Outgoing,
 ) -> io::Result<()> {
     let mut reader = Reader {
         stream,
         data: Vec::new(),
         deadline: Instant::now() + timeout,
     };
-    match reader.receive() {
-        Ok((reply, request)) => send(stream, reply, callback(request)),
+    match reader
+        .receive()
+        .and_then(|(start, request)| reader.dispatch(start, request, streaming, callback))
+    {
+        Ok((reply, response)) => send(stream, reply, response),
         Err(error) => {
             let reason = if error.status == 413 {
                 "Payload Too Large"
@@ -294,6 +280,15 @@ fn connection(
 }
 
 pub fn listen(host: &str, port: u16, callback: impl Fn(Incoming) -> Outgoing) -> crate::Result<()> {
+    listen_with_body(host, port, false, |req, _| callback(req))
+}
+
+pub fn listen_with_body(
+    host: &str,
+    port: u16,
+    streaming: bool,
+    callback: impl Fn(Incoming, Option<BodyStream>) -> Outgoing,
+) -> crate::Result<()> {
     let host: IpAddr = host
         .parse()
         .map_err(|_| ("KHTTP2001", format!("invalid bind address '{host}'")))?;
@@ -308,7 +303,7 @@ pub fn listen(host: &str, port: u16, callback: impl Fn(Incoming) -> Outgoing) ->
     for client in listener.incoming() {
         let mut stream = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
         // Incomplete or disconnected clients do not terminate the listener.
-        let _ = connection(&mut stream, REQUEST_TIMEOUT, &callback);
+        let _ = connection(&mut stream, REQUEST_TIMEOUT, streaming, &callback);
     }
     Ok(())
 }
@@ -324,7 +319,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let (mut client, _) = listener.accept().unwrap();
-            connection(&mut client, timeout, &handler).unwrap();
+            connection(&mut client, timeout, false, &|req, _| handler(req)).unwrap();
         });
         let client = TcpStream::connect(addr).unwrap();
         client

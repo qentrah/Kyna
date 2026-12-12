@@ -359,3 +359,14 @@ A text header still emits one field. Arrays of strings emit separate fields in o
 For repeated bodies, create `const validator = json.prepare(shape);` once and call `validator.decode(text)`. The host snapshots the descriptor during preparation. Later edits to it have no effect on the validator. Each decode returns the same structured outcome as `json.decode(text, shape)`, including invalid shapes and malformed input. Use the one-shot version for changing descriptors. Both APIs run in native programs and interactive sessions. The return value is still dynamic.
 
 See [#70](https://github.com/qentrah/Kyna/issues/70) and the [timing and allocation benchmark](../tools/benchmark/json_validator/README.md).
+
+## Incremental request bodies
+
+Use `http.server({streamBody:true})` when a handler must consume binary data before the sender finishes. The default buffered server keeps `req.body`, `req.text()` and `req.json()`. Streaming mode replaces them with two operations.
+
+- `req.read(n)` returns up to `n` bytes as an integer array. Request 1 through 8,192 bytes. A short read is normal. Only an empty array means end of input.
+- `req.cancel()` stops reading, closes the connection with HTTP 400 and discards the handler response.
+
+Middleware and the route share one cursor. A saved reader expires when dispatch ends. The host drains remaining input before returning success. A declared or cumulative decoded size above 1 MiB yields 413. Incomplete input and read timeouts yield 400. The 30 second request deadline starts at accept. Validate the complete input before committing side effects because a later chunk can fail. Streaming retains serial callback scheduling.
+
+See the [upload handler](../tools/benchmark/uploads/server.ky) and [loopback check](../tools/benchmark/uploads/README.md) for [#78](https://github.com/qentrah/Kyna/issues/78).
