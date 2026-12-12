@@ -20,6 +20,7 @@ macro_rules! runtime_modules {
 runtime_modules!(
     "integer.rs",
     "integer_loops.rs",
+    "integer_slices.rs",
     "float.rs",
     "text.rs",
     "value.rs",

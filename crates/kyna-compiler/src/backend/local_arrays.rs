@@ -8,6 +8,7 @@ mod binary;
 mod dot;
 mod integer;
 mod scaled_add;
+mod slices;
 mod windows;
 
 pub(super) struct LocalArray {
@@ -278,9 +279,9 @@ struct CountedLoop<'a> {
     pub body: &'a [Stmt],
 }
 
-fn counted_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<CountedLoop<'a>> {
+fn indexed_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<(&'a Expr, CountedLoop<'a>)> {
     let arrays = &out.frame.local_arrays;
-    let [Stmt::Let(counter, Expr::Int(0)), Stmt::Loop {
+    let [Stmt::Let(counter, init), Stmt::Loop {
         condition: Some(condition),
         step: Some(step),
         body,
@@ -320,12 +321,15 @@ fn counted_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<CountedLoop<'a>> 
     {
         return None;
     }
-    Some(CountedLoop {
-        counter: *counter,
-        limit,
-        length_source,
-        body,
-    })
+    Some((
+        init,
+        CountedLoop {
+            counter: *counter,
+            limit,
+            length_source,
+            body,
+        },
+    ))
 }
 
 fn float_read(expr: &Expr) -> Option<(usize, &Expr)> {
@@ -420,14 +424,16 @@ fn array_loop<'a>(
 // Keep the original block for tracing and failed guards. A search replaces
 // only the zero initializer, so its first possible match runs the original loop.
 pub(super) fn emit_block(out: &mut Source, body: &[Stmt]) {
-    if let Some(counted) = counted_loop(body, out) {
-        if integer::search(out, &counted).is_some() {
-            super::emit_statements(out, &body[1..]);
-            out.push_str("}\n");
-            return;
+    if let Some((init, counted)) = indexed_loop(body, out) {
+        if slices::indexed(out, init, &counted).is_none() && matches!(init, Expr::Int(0)) {
+            if integer::search(out, &counted).is_some() {
+                super::emit_statements(out, &body[1..]);
+                out.push_str("}\n");
+                return;
+            }
+            emit_guard(out, &counted);
         }
-        emit_guard(out, &counted);
-    } else {
+    } else if slices::shift(out, body).is_none() && slices::fill_run(out, body).is_none() {
         binary::emit(out, body);
     }
     out.push_str("{\n");
@@ -436,7 +442,8 @@ pub(super) fn emit_block(out: &mut Source, body: &[Stmt]) {
 }
 
 fn emit_guard(out: &mut Source, counted: &CountedLoop<'_>) {
-    if integer::reduction(out, counted).is_some()
+    if slices::histogram(out, counted).is_some()
+        || integer::reduction(out, counted).is_some()
         || dot::emit(out, counted).is_some()
         || scaled_add::emit(out, counted).is_some()
     {
