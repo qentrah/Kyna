@@ -96,6 +96,7 @@ pub(super) fn bundled_member(namespace: &str, member: &str) -> Option<&'static s
 
 pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'static str> {
     Some(match (namespace, member) {
+        ("math", "intDiv") => "intDiv",
         ("math", "sqrt") => "mathSqrt",
         ("os", "name") => "osName",
         ("os", "cwd") => "osWorkingDirectory",
@@ -204,6 +205,7 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "@array.slice" => ("array_slice", &[Array, Int, Int], Array),
         "len" => ("value_len", &[Any], Int),
         "typeOf" => ("type_of", &[Any], Text),
+        "intDiv" => ("int_div", &[Int, Int], Int),
         "mathSqrt" => ("float_sqrt", &[Float], Float),
         "toString" => ("to_string", &[Any], Text),
         "error" => ("user_error", &[Any], Void),

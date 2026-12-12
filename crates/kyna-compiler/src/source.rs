@@ -221,6 +221,7 @@ fn classify(s: &str) -> Classification {
 pub fn tokenize(source: &str) -> Vec<SourceToken<'_>> {
     let (mut offset, mut line, mut column) = (0, 1, 1);
     let mut result = Vec::new();
+    let mut has_for = false;
     loop {
         let rest = &source[offset..];
         let (kind, len, error) = if rest.is_empty() {
@@ -230,6 +231,7 @@ pub fn tokenize(source: &str) -> Vec<SourceToken<'_>> {
         };
         let text = &rest[..len];
         if !kind.is_empty() {
+            has_for |= text == "for";
             result.push(SourceToken {
                 kind,
                 text,
@@ -252,7 +254,45 @@ pub fn tokenize(source: &str) -> Vec<SourceToken<'_>> {
         }
         offset += len;
     }
+    if has_for {
+        mark_for_headers(&mut result);
+    }
     result
+}
+
+// A separator at header depth distinguishes a counted loop from a call to
+// a function named "for". Semicolons in nested closures belong to their block.
+fn mark_for_headers(tokens: &mut [SourceToken<'_>]) {
+    let mut stack = Vec::new();
+    for i in 0..tokens.len() {
+        match tokens[i].text {
+            "(" | "[" | "{" => {
+                // An initializer declaration is unambiguous even if both separators
+                // are missing. Let the loop parser point to the missing semicolon.
+                if i > 0
+                    && tokens[i - 1].text == "for"
+                    && tokens[i].text == "("
+                    && tokens
+                        .get(i + 1)
+                        .is_some_and(|t| matches!(t.kind, "var" | "const"))
+                {
+                    tokens[i - 1].kind = "loop";
+                }
+                stack.push(i);
+            }
+            ")" | "]" | "}" => {
+                stack.pop();
+            }
+            ";" => {
+                if let Some(&open) = stack.last() {
+                    if open > 0 && tokens[open].text == "(" && tokens[open - 1].text == "for" {
+                        tokens[open - 1].kind = "loop";
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A file-local binding of a compiler-provided namespace.

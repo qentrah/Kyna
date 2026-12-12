@@ -50,7 +50,7 @@ Use `--published-spectral` for the Benchmarks Game spectral-norm workload. This 
 
 ## Precompiled Kyna runtime
 
-Set `KYNA_PRECOMPILE_RUNTIME=1` to reuse a statically linked runtime library when building standalone Kyna programs. The first build prepares the library for the current Rust toolchain. Subsequent fresh executables can reuse it. Programs that use GUI, science, or service crates continue through their regular Cargo build. Keep the cache private to the build user because it contains linkable code.
+Standalone builds automatically reuse a statically linked runtime after checking its SHA-256 digest. If the cache is unavailable, they compile from source. Set `KYNA_PRECOMPILE_RUNTIME=1` to require caching or `0` to disable it. The first build prepares the library for the current Rust toolchain. Subsequent fresh executables can reuse it. Programs that use GUI, science, or service crates continue through their regular Cargo build. Keep the cache private to the build user because it contains linkable code.
 
 Pass `--compare-precompiled` to the benchmark runner to measure both Kyna build paths. The benchmark uses a new cache, reports the first build including runtime precompilation separately, and compares subsequent fresh app builds in rotating order. Either path can be timed alongside an existing C++ executable without recompiling C++.
 

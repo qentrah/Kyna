@@ -442,7 +442,7 @@ impl<'s> Parser<'s> {
         if self.peek().text == "{" {
             return Ok(Stmt::Block(self.block(scope, in_function, depth + 1)?));
         }
-        if self.starts_loop_label() || matches!(self.peek().text, "while" | "loop") {
+        if self.starts_loop_label() || matches!(self.peek().kind, "while" | "loop") {
             return self.loop_statement(scope, in_function, depth);
         }
         if matches!(self.peek().text, "break" | "continue") {
@@ -607,7 +607,7 @@ impl<'s> Parser<'s> {
             && self
                 .tokens
                 .get(self.cursor + 2)
-                .is_some_and(|t| matches!(t.text, "loop" | "while"))
+                .is_some_and(|t| matches!(t.kind, "loop" | "while"))
     }
 
     pub(super) fn declaration(

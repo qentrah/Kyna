@@ -71,7 +71,8 @@ impl<'s> Parser<'s> {
                     | "fn"
                     | "func"
                     | "print"
-            ) || matches!(self.next_text(), "=" | ":")
+            ) || start.kind == "loop"
+                || matches!(self.next_text(), "=" | ":")
             {
                 stmts.push(self.statement(scope, self.result.is_some(), self.operand_depth)?);
                 continue;

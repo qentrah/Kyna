@@ -3,6 +3,7 @@ const functions = {
   print: ['(...values: any): void', 'Writes the values to the terminal.', 'print("Ready", 3100);'],
   log: ['(...values: any): void', 'Writes the values to the terminal in argument order.', 'log("GET", "/health");'],
   logColor: ['(color: str, message: str): void', 'Writes a colored terminal message.', 'logColor("green", "Ready");'],
+  intDiv: ['(a: int, b: int): int', 'Returns the signed integer quotient truncated toward zero.', 'intDiv(-7, 2)'],
   typeOf: ['(value: any): str', 'Returns the runtime type name.', 'typeOf(42)'],
   len: ['(value: any): int', 'Counts elements or text characters.', 'len("hello")'],
   push: ['(values: array, value: any): void', 'Appends one element to the array.', 'push(items, "new");'],

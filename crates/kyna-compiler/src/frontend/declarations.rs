@@ -26,6 +26,7 @@ pub(super) fn declaration(tokens: &[Token<'_>], first_assignment: bool) -> Decla
         "{" => ("block", "", first),
         "if" => ("if", "", first),
         "while" => ("while", "", first),
+        "for" if first.kind == "loop" => ("loop", "", first),
         "loop" => ("loop", "", first),
         "switch" => ("switch", "", first),
         "throw" => ("throw", "", first),

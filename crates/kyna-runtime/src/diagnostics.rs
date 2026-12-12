@@ -6,8 +6,9 @@ pub struct Site {
     pub start: usize,
     pub end: usize,
 }
+// Generated sites are static. Each operation saves one pointer, even in nested expressions.
 thread_local! {
-    static CALLS: RefCell<Vec<(&'static str, Option<Site>)>> = const { RefCell::new(Vec::new()) };
+    static CALLS: RefCell<Vec<(&'static str, Option<&'static Site>)>> = const { RefCell::new(Vec::new()) };
 }
 pub struct CallFrame;
 pub fn frame(name: &'static str) -> CallFrame {
@@ -17,15 +18,15 @@ pub fn frame(name: &'static str) -> CallFrame {
 impl Drop for CallFrame {
     fn drop(&mut self) { CALLS.with_borrow_mut(|calls| calls.pop()); }
 }
-pub fn at(site: Site) {
+pub fn at(site: &'static Site) {
     CALLS.with_borrow_mut(|calls| {
         if let Some(call) = calls.last_mut() {call.1 = Some(site);}
     });
 }
 
-pub struct OperationSite(Option<Site>);
+pub struct OperationSite(Option<&'static Site>);
 
-pub fn operation(site: Site) -> OperationSite {
+pub fn operation(site: &'static Site) -> OperationSite {
     OperationSite(CALLS.with_borrow_mut(|calls| calls.last_mut().and_then(|call| call.1.replace(site))))
 }
 

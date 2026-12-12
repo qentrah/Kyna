@@ -1,9 +1,5 @@
 //! Materializes and builds the generated Cargo application and its bundled GUI backend.
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{fs, io, path::Path, process::Command};
 
 include!(concat!(env!("OUT_DIR"), "/gui_files.rs"));
 
@@ -70,18 +66,6 @@ fn android_main(app:kyna_gui::AndroidApp) { kyna_gui::android_entry(app,main); }
     fs::write(project.join("Cargo.lock"), lock)
 }
 
-pub(crate) fn cache_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
-        return std::path::absolute(dir).map_err(|e| e.to_string());
-    }
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
-    Ok(base.join("kyna/native-gui"))
-}
-
 pub(crate) fn build(
     project: &Path,
     code: &str,
@@ -99,7 +83,7 @@ pub(crate) fn build(
         .and_then(|s| s.to_str())
         .ok_or("invalid build directory")?;
     let staging = format!("native{name}{}", std::env::consts::EXE_SUFFIX);
-    let target = cache_dir()?;
+    let target = crate::build_cache::target_dir()?;
     // Older compilers and raw Cargo commands may also use this cache.
     fs::create_dir_all(&target).map_err(|e| e.to_string())?;
     let lock = fs::OpenOptions::new()
