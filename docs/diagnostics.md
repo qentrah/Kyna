@@ -4,6 +4,15 @@ Diagnostics carry severity, a stable code, message, byte-accurate primary `Sourc
 
 Text output prints the source line and an underline. `--diagnostic-format json` emits schema version 1 with the same code, severity, file, and range data; this is the contract used by the VS Code extension. Errors produce exit status `1`, warnings do not prevent checking or execution, and CLI usage or module/file resolution failures produce status `2`.
 
+## Return type errors
+
+For [KSEM1507](https://github.com/qentrah/Kyna/issues/92), the primary range
+selects the incompatible value. In `fn testError(): int { return false; }`,
+the JSON range covers `false` from column 30 up to, but excluding, column 35.
+If a nested array element is the problem, Kyna selects that element. A missing
+value still points to `return`. Imported files retain both ends of the range
+even when the returned expression spans lines.
+
 ## Best-practice warnings
 
 The retired C++ checker implemented the warnings below. All seven codes are

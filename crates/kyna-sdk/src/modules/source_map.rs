@@ -74,18 +74,26 @@ impl Sources {
 
     pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
         let at = self.origin_at(d.start);
+        // The end is exclusive. A linked expression can span many tokens,
+        // with renamed identifiers of different lengths in generated source.
+        let last = self.origin_at(d.end.saturating_sub(1));
+        let last = if last.module == at.module && last.start >= at.start {
+            last
+        } else {
+            at
+        };
         if let Some(binding) = &mut d.binding_origin {
             binding.file = self.map_location(binding).to_string_lossy().into_owned();
         }
         d.start = at.start;
-        d.end = at.end;
+        d.end = last.end;
         d.line = at.line;
         d.column = at.column;
         ModuleReport {
             file: self.files[at.module].clone(),
             code: d.code,
-            end_line: at.line,
-            end_column: at.column + at.end - at.start,
+            end_line: last.line,
+            end_column: last.column + last.end - last.start,
             diagnostic: Box::new(d),
         }
     }

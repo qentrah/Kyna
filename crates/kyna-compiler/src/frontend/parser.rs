@@ -547,16 +547,24 @@ impl<'s> Parser<'s> {
                 }
                 Stmt::ReturnVoid
             } else {
-                {
-                    let value = self.statement_expression(scope)?;
-                    if let Some((_, types)) = &mut self.inferring {
-                        types.push(value.ty);
-                    }
-                    Stmt::Return(
-                        self.coerce(value, result, token)
-                            .map_err(|e| e.with_code("KSEM1507"))?,
-                    )
+                let value = self.statement_expression(scope)?;
+                if let Some((_, types)) = &mut self.inferring {
+                    types.push(value.ty);
                 }
+                let range = value.tokens.clone();
+                Stmt::Return(self.coerce(value, result, token).map_err(|mut error| {
+                    // Move only the fallback diagnostic. A nested mismatch
+                    // already identifies the precise offending element.
+                    if error.start == token.offset {
+                        let first = self.token_at(range.start);
+                        let last = self.token_at(range.end - 1);
+                        error.start = first.offset;
+                        error.line = first.line;
+                        error.column = first.column;
+                        error.end = last.offset + last.text.len();
+                    }
+                    error.with_code("KSEM1507")
+                })?)
             }
         } else if self.peek().text == "print"
             && self.find_binding(scope, "print").is_none()
