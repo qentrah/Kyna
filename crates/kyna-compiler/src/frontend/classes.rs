@@ -329,7 +329,7 @@ impl<'s> Parser<'s> {
                     )));
                 }
                 let annotation = annotated.then(|| self.type_name()).transpose()?;
-                let (ty, initial) = if self.take("=") {
+                let (ty, initial) = if self.take_initializer() {
                     let at = self.peek();
                     let value = self.statement_expression(&mut Scope::default())?;
                     if let Some(ty) = annotation {

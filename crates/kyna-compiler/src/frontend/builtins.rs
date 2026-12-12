@@ -97,6 +97,9 @@ pub(super) fn bundled_member(namespace: &str, member: &str) -> Option<&'static s
 pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'static str> {
     Some(match (namespace, member) {
         ("math", "intDiv") => "intDiv",
+        ("math", "sin") => "mathSin",
+        ("math", "cos") => "mathCos",
+        ("math", "clamp") => "mathClamp",
         ("math", "sqrt") => "mathSqrt",
         ("os", "name") => "osName",
         ("os", "cwd") => "osWorkingDirectory",
@@ -138,7 +141,12 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
     })
 }
 
-pub(super) fn call(name: Token<'_>, args: Vec<Value>, at: Token<'_>) -> Result<Value, Diagnostic> {
+pub(super) fn call<'s>(
+    name: Token<'s>,
+    args: Vec<Value>,
+    at: Token<'s>,
+    token_at: impl Fn(usize) -> Token<'s>,
+) -> Result<Value, Diagnostic> {
     use Type::{Array, Int, Void};
     if name.text == "argInt" {
         let [arg]: [Value; 1] = args
@@ -168,18 +176,43 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>, at: Token<'_>) -> Result<V
             Void,
         ));
     }
-    let (runtime, params, result) = signature(name.text, args.len())
+    // Select a homogeneous clamp overload before unboxing dynamic operands.
+    // Keeping integer arguments in i64 avoids rounding values above 2^53.
+    let key = if name.text == "mathClamp" && args.len() == 3 {
+        match args.iter().find(|v| v.ty != Type::Any).map(|v| v.ty) {
+            Some(Int) => "@math.clampInt",
+            None => {
+                return Err(at.coded(
+                    "KSEM1205",
+                    "clamp needs an int or float argument to determine its type",
+                ))
+            }
+            _ => name.text,
+        }
+    } else {
+        name.text
+    };
+    let (runtime, params, result) = signature(key, args.len())
         .ok_or_else(|| at.error(format!("unknown function '{}'", name.text)))?;
     if params.len() != args.len() {
         return Err(at.coded(
             "KSEM1204",
-            format!("incorrect argument count for '{}'", name.text),
+            format!("incorrect argument count for '{}'", at.text),
         ));
     }
     let operands = args
         .into_iter()
         .zip(params)
-        .map(|(a, t)| a.require(*t, at).map_err(|e| e.with_code("KSEM1205")))
+        .map(|(a, t)| {
+            let site = if matches!(name.text, "mathSin" | "mathCos" | "mathClamp")
+                && !a.tokens.is_empty()
+            {
+                token_at(a.tokens.start)
+            } else {
+                at
+            };
+            a.require(*t, site).map_err(|e| e.with_code("KSEM1205"))
+        })
         .collect::<Result<_, _>>()?;
     Ok(Value::new(
         Expr::Builtin(Builtin { runtime }, operands),
@@ -206,6 +239,10 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "len" => ("value_len", &[Any], Int),
         "typeOf" => ("type_of", &[Any], Text),
         "intDiv" => ("int_div", &[Int, Int], Int),
+        "mathSin" => ("float_sin", &[Float], Float),
+        "mathCos" => ("float_cos", &[Float], Float),
+        "mathClamp" => ("float_clamp", &[Float, Float, Float], Float),
+        "@math.clampInt" => ("int_clamp", &[Int, Int, Int], Int),
         "mathSqrt" => ("float_sqrt", &[Float], Float),
         "toString" => ("to_string", &[Any], Text),
         "error" => ("user_error", &[Any], Void),

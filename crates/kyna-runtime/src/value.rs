@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fmt::{self, Display};
 use std::rc::Rc;
 
@@ -12,8 +12,10 @@ impl Display for Null {
     }
 }
 
+// Queue operations accept any array. All aliases must share the same head.
+type ArrayData = RefCell<VecDeque<Value>>;
 #[derive(Clone, Default)]
-pub struct Array(Rc<RefCell<Vec<Value>>>);
+pub struct Array(Rc<ArrayData>);
 #[derive(Clone, Default)]
 pub struct Object(Rc<RefCell<BTreeMap<Text, Value>>>, Option<Rc<Class>>);
 struct Class {
@@ -67,7 +69,7 @@ pub enum Value {
 }
 
 pub fn array(values: Vec<Value>) -> Array {
-    let data = Rc::new(RefCell::new(values));
+    let data = Rc::new(RefCell::new(VecDeque::from(values)));
     track_node(WeakNode::Array(Rc::downgrade(&data)));
     Array(data)
 }
@@ -140,7 +142,7 @@ impl Value {
     fn display_with(
         &self,
         f: &mut fmt::Formatter<'_>,
-        seen: &mut HashSet<*const RefCell<Vec<Value>>>,
+        seen: &mut HashSet<*const ArrayData>,
     ) -> fmt::Result {
         match self {
             Self::Null(v) => Display::fmt(v, f),
@@ -174,13 +176,22 @@ impl Object {
 impl Array {
     /// Copy the current elements, preserving the identity of nested Kyna values.
     pub fn elements(&self) -> Vec<Value> {
-        self.0.borrow().clone()
+        let mut items = Vec::with_capacity(self.0.borrow().len());
+        self.append_to(&mut items);
+        items
+    }
+
+    fn append_to(&self, items: &mut Vec<Value>) {
+        let data = self.0.borrow();
+        let (left, right) = data.as_slices();
+        items.extend_from_slice(left);
+        items.extend_from_slice(right);
     }
 
     fn display_with(
         &self,
         f: &mut fmt::Formatter<'_>,
-        seen: &mut HashSet<*const RefCell<Vec<Value>>>,
+        seen: &mut HashSet<*const ArrayData>,
     ) -> fmt::Result {
         let id = Rc::as_ptr(&self.0);
         if !seen.insert(id) {

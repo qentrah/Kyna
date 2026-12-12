@@ -4,6 +4,7 @@ See the [integrated compiler measurements](../../docs/performance/compiler-integ
 
 | Question | Runner or report | Language coverage and limits |
 |---|---|---|
+| How expensive is a checked orientation call? | [Geometry measurements](geometry/README.md) | Native Kyna and direct Rust, process startup measured separately. |
 | Which stages did my local edit affect? | [Local runner](local/README.md) | Kyna type-heavy check, prime build and execution, interactive arithmetic, headless GUI, science and service probes. |
 | What do check, build and launch cost on the same machine? | [Phase comparison](phases/REPORT.md) | Kyna and Rust checking; Kyna, Rust and Go building and launching the prime counter. |
 | Did a compiler update change CLI time or memory? | [CLI runner](run_benchmark.py) | Startup, loops, primes, dispatch, closures, callbacks, collections, Unicode, objects, imports and type contracts. Rust companions exist for a subset. Legacy ratios include compilation on the Kyna side. |

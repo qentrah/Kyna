@@ -1,0 +1,220 @@
+use std::{fs, path::Path, process::Command};
+use tempfile::tempdir;
+
+const TARGET: &str = "wasm32-unknown-unknown";
+
+fn build(root: &Path, names: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ky"));
+    cmd.current_dir(root).args([
+        "build", "main.ky", "--json", "--target", TARGET, "-o", "lib.wasm",
+    ]);
+    for name in names {
+        cmd.args(["--export", name]);
+    }
+    cmd
+}
+
+#[test]
+fn reject_invalid_abi_and_host_operations_before_publishing() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("lib.wasm");
+    fs::write(&file, "keep").unwrap();
+    let pure = "fn value(): int {return 1;}";
+    for (text, names, expected) in [
+        (pure, vec![], "KWASM1001"),
+        (pure, vec!["unknown"], "KWASM1001"),
+        (pure, vec!["value", "value"], "KWASM1001"),
+        ("fn memory(): int {return 0;}", vec!["memory"], "KWASM1001"),
+        (
+            "fn value(x: str): int { return len(x); }",
+            vec!["value"],
+            "KWASM1001",
+        ),
+        (
+            "fn value(): array<int> {return [1];}",
+            vec!["value"],
+            "KWASM1001",
+        ),
+        (
+            "fn value(): int {return 1;}\nfn unused(): int {return len(readFile(\"x\"));}",
+            vec!["value"],
+            "KWASM1002",
+        ),
+        (
+            "fn value(): void { if (true) { print(1); } }",
+            vec!["value"],
+            "KWASM1002",
+        ),
+    ] {
+        fs::write(dir.path().join("main.ky"), text).unwrap();
+        let output = build(dir.path(), &names).output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        let json: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let d = &json["diagnostics"][0];
+        assert_eq!(d["code"], expected, "{d}");
+        assert!(d["file"].as_str().unwrap().ends_with("main.ky"));
+        if text.contains("readFile") {
+            assert_eq!(d["range"]["start"]["line"], 2);
+        }
+        if text.contains("x: str") {
+            assert_eq!(d["range"]["bytes"]["start"], 3);
+        }
+        assert_eq!(fs::read(&file).unwrap(), b"keep");
+    }
+}
+
+#[test]
+fn respect_module_boundaries_and_preserve_source_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let library = "export fn twice(x: int): int {return x * 2;}";
+    fs::write(root.join("dep.ky"), library).unwrap();
+    fs::write(
+        root.join("main.ky"),
+        r#"import { twice } from "./dep.ky"; fn run(): int {return twice(3);}"#,
+    )
+    .unwrap();
+    let output = build(root, &["twice"]).output().unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("KWASM1001"),
+        "{output:?}"
+    );
+    let output = build(root, &["run"])
+        .args(["-o", "dep.ky"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(root.join("dep.ky")).unwrap(), library);
+    fs::write(
+        root.join("dep.ky"),
+        "export fn twice(x: int): int {print(x);return x * 2;}",
+    )
+    .unwrap();
+    let output = build(root, &["run"]).output().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    let d = &json["diagnostics"][0];
+    assert_eq!(d["code"], "KWASM1002", "{d}");
+    assert!(d["file"].as_str().unwrap().ends_with("dep.ky"), "{d}");
+}
+
+#[test]
+fn wasm_scalar_abi_and_per_instance_state() {
+    let libdir = Command::new("rustc")
+        .args(["--target", TARGET, "--print", "target-libdir"])
+        .output()
+        .unwrap();
+    if !Path::new(String::from_utf8_lossy(&libdir.stdout).trim()).is_dir() {
+        eprintln!("install the {TARGET} Rust stdlib to exercise WebAssembly execution");
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("dep.ky"),
+        "export fn twice(x: int): int {return x * 2;}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("main.ky"),
+        r#"import { twice } from "./dep.ky";
+        var total = 7;
+        fn add(x: int): int { total = total + twice(x); return total; }
+        fn flip(x: bool): bool { return !x; }
+        fn half(x: float): float {return x * 0.5;}
+        fn sine(x: float): float {return math.sin(x);}
+        fn cosine(x: float): float {return math.cos(x);}
+        fn limit(x: float, lo: float, hi: float): float {return math.clamp(x,lo,hi);}
+        fn exact(x: int): int {return math.clamp(x,0,9007199254740993);}
+        fn clear(): void {total = 0;}"#,
+    )
+    .unwrap();
+    let output = build(
+        root,
+        &[
+            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(fs::read(root.join("lib.wasm"))
+        .unwrap()
+        .starts_with(b"\0asm"));
+    let first = fs::read(root.join("lib.wasm")).unwrap();
+    let repeated = build(
+        root,
+        &[
+            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(repeated.status.success(), "{repeated:?}");
+    assert!(
+        first == fs::read(root.join("lib.wasm")).unwrap(),
+        "output should be stable across staging directories"
+    );
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("install Node.js for the host checks");
+        return;
+    }
+    let host = Command::new("node")
+        .current_dir(root)
+        .args([
+            "-e",
+            r#"
+        const assert = require('node:assert/strict');
+        const mod = new WebAssembly.Module(require('node:fs').readFileSync('lib.wasm'));
+        assert.deepEqual(WebAssembly.Module.imports(mod), []);
+        const a = new WebAssembly.Instance(mod).exports, b = new WebAssembly.Instance(mod).exports;
+        assert.equal(a.twice, undefined);
+        assert.equal(a.add(9007199254740993n), 18014398509481993n);
+        assert.equal(a.add(1n), 18014398509481995n);
+        assert.equal(b.add(0n), 7n);
+        assert.equal(a.clear(), undefined);
+        assert.equal(a.add(0n), 0n);
+        assert.equal(a.flip(0), 1);
+        assert.equal(a.flip(1), 0);
+        assert.equal(a.half(7), 3.5);
+        for(const x of [0, -Math.PI/2, Math.PI/2, Math.PI, 12345.678]) {
+            assert.ok(Math.abs(a.sine(x)-Math.sin(x)) < 1e-12);
+            assert.ok(Math.abs(a.cosine(x)-Math.cos(x)) < 1e-12);
+        }
+        assert.equal(a.exact(9007199254740994n),9007199254740993n);
+        assert.equal(a.limit(Infinity,0,1),1);
+        assert.equal(a.limit(-Infinity,0,1),0);
+        assert.equal(a.limit(0.4,0,1),0.4);
+        assert.ok(Number.isNaN(a.limit(NaN,0,1)));
+        assert.throws(()=>a.limit(0,1,0),WebAssembly.RuntimeError);
+        assert.throws(()=>b.limit(0,NaN,1),WebAssembly.RuntimeError);
+    "#,
+        ])
+        .output()
+        .unwrap();
+    assert!(host.status.success(), "{host:?}");
+}
+
+#[test]
+fn sdk_reports_invalid_exports_and_cli_requires_explicit_target_and_path() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("lib.wasm");
+    let source = "fn value(): int { return 1; }";
+    let error = kyna_sdk::build_wasm(source, &out, &["missing"]).unwrap_err();
+    assert!(error.contains("no entry function 'missing'"));
+    fs::write(dir.path().join("main.ky"), source).unwrap();
+    for args in [
+        &["--export", "value"][..],
+        &["--target", TARGET, "--export", "value"],
+        &["--target", "unknown", "-o", "lib.wasm"],
+        &["--target", TARGET, "--bundle", "pkg", "-o", "lib.wasm"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_ky"))
+            .current_dir(dir.path())
+            .args(["build", "main.ky"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        assert!(!out.exists());
+    }
+}

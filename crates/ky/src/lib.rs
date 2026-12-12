@@ -20,7 +20,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky build <source> --target wasm32-unknown-unknown --export NAME... -o <library.wasm>\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
 
 const CHECK_HELP: &str = "Usage: ky check [<source>|-] [options]
 
@@ -39,7 +39,9 @@ With no source, use the current project's entry.
 Options:
   -o, --output PATH               Write a native executable (required for native builds from stdin)
   --bundle DIRECTORY              Write a standalone bundle
-  --gui-project DIRECTORY         Export a GUI project";
+  --gui-project DIRECTORY         Export a GUI project
+  --target wasm32-unknown-unknown  Build a standalone WebAssembly library with -o
+  --export NAME                   Export a scalar function (repeat for each name)";
 
 const COMPILATION_HELP_OPTIONS: &str = "  --module-path PATH              Add a module search path
   --diagnostic-format text|json    Select the diagnostic format
@@ -66,6 +68,8 @@ struct Options {
     source: Option<PathBuf>,
     output: Option<PathBuf>,
     gui_project: Option<PathBuf>,
+    wasm: bool,
+    exports: Vec<String>,
     bundle: Option<PathBuf>,
     source_name: Option<PathBuf>,
     overlay: Option<PathBuf>,
@@ -93,6 +97,8 @@ impl Options {
             source: None,
             output: None,
             gui_project: None,
+            wasm: false,
+            exports: vec![],
             bundle: None,
             source_name: None,
             overlay: None,
@@ -133,6 +139,15 @@ impl Options {
                 Some("--bundle") if action == Action::Build => {
                     options.bundle = Some(value()?.into())
                 }
+                Some("--target") if action == Action::Build => {
+                    if value()?.to_str() != Some("wasm32-unknown-unknown") {
+                        return Err("expected --target wasm32-unknown-unknown".into());
+                    }
+                    options.wasm = true;
+                }
+                Some("--export") if action == Action::Build => options
+                    .exports
+                    .push(value()?.to_string_lossy().into_owned()),
                 Some("--gui-project") if action == Action::Build => {
                     options.gui_project = Some(value()?.into())
                 }
@@ -177,6 +192,16 @@ impl Options {
                 _ if options.source.is_none() => options.source = Some(arg.into()),
                 _ => return Err(USAGE.into()),
             }
+        }
+        if options.wasm
+            && (options.output.is_none()
+                || options.bundle.is_some()
+                || options.gui_project.is_some())
+        {
+            return Err("WebAssembly requires -o <library.wasm> and cannot be bundled or exported as a GUI project".into());
+        }
+        if !options.wasm && !options.exports.is_empty() {
+            return Err("--export requires --target wasm32-unknown-unknown".into());
         }
         Ok(Some(options))
     }
@@ -334,9 +359,21 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                         .into(),
                 );
             }
-            program
-                .build(&output)
-                .map_err(|e| format!("{}: {e}", name.display()))?;
+            if options.wasm {
+                let exports = options
+                    .exports
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
+                program
+                    .build_wasm(&output, &exports)
+                    .map_err(|error| check::render(&error, options.json))?;
+                metrics.record("wasm_build");
+            } else {
+                program
+                    .build(&output)
+                    .map_err(|e| format!("{}: {e}", name.display()))?;
+            }
         }
         Action::Run | Action::Serve => {
             let environment = if stdin {

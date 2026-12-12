@@ -361,7 +361,20 @@ impl<'s> Parser<'s> {
             ));
         }
         if self.take("[") {
-            let items = self.arguments(scope, "]")?;
+            // Array elements are sibling expressions. Charge the brackets to
+            // the parent, give each item its own budget and keep nesting depth.
+            let parent = self.cursor - self.expression_start;
+            let mut items = Vec::new();
+            if !self.take("]") {
+                loop {
+                    items.push(self.statement_expression(scope)?);
+                    if self.take("]") {
+                        break;
+                    }
+                    self.expect(",")?;
+                }
+                self.expression_start = self.cursor - parent - 1;
+            }
             let ty = items
                 .first()
                 .map(|v| v.ty)
@@ -512,12 +525,16 @@ impl<'s> Parser<'s> {
                 let value = self.static_member(id, member, scope)?;
                 return Ok(value.at(self.site_id(self.previous())));
             }
+            builtin_at = member;
             name.text = super::builtins::namespace_builtin(name.text, member.text)
                 .ok_or_else(|| member.coded("KSEM2404", "unknown builtin namespace member"))?;
         }
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
-            let call = if bundled.is_some() {
+            let call = if bundled.is_some()
+                || matches!(name.text, "mathSin" | "mathCos" | "mathClamp")
+                    && builtin_at.text != name.text
+            {
                 self.call_builtin_at(name, args, builtin_at)?
             } else {
                 self.call(name, args)?
@@ -533,11 +550,17 @@ impl<'s> Parser<'s> {
         if let Some((runtime, params, result)) = super::builtins::signature(name.text, 0) {
             // Builtin values carry the same stable function identity and checked
             // signature as a named function. Overloads require a direct call.
-            if (1..=4).any(|arity| {
-                super::builtins::signature(name.text, arity) != Some((runtime, params, result))
-            }) {
-                return Err(if bundled.is_some() { builtin_at } else { name }
-                    .error("overloaded builtin value requires an explicit function wrapper"));
+            if name.text == "mathClamp"
+                || (1..=4).any(|arity| {
+                    super::builtins::signature(name.text, arity) != Some((runtime, params, result))
+                })
+            {
+                return Err(if bundled.is_some() || name.text == "mathClamp" {
+                    builtin_at
+                } else {
+                    name
+                }
+                .error("overloaded builtin value requires an explicit function wrapper"));
             }
             let body = Expr::Builtin(
                 super::Builtin { runtime },
@@ -595,12 +618,15 @@ impl<'s> Parser<'s> {
             "push" | "setAt" | "reverse" | "clear" | "slice"
         ) || member.text == "concat"
             && values.iter().all(|value| value.ty == receiver_ty);
-        let mut call = self.call_builtin(
+        // The internal callee can be longer than the source member. Keep the
+        // original token for diagnostics even for zero-argument calls.
+        let mut call = self.call_builtin_at(
             Token {
                 text: canonical,
                 ..member
             },
             values,
+            member,
         )?;
         if preserves_receiver {
             call.ty = receiver_ty;

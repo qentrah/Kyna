@@ -19,6 +19,7 @@ pub(super) struct Parser<'s> {
     tokens: Vec<Token<'s>>,
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
+    pending_assignment: Option<usize>,
     pub(super) operand_depth: usize,
     pub(super) globals: Scope<'s>,
     private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
@@ -58,6 +59,7 @@ pub(super) fn program<'s>(
         tokens,
         cursor: 0,
         expression_start: 0,
+        pending_assignment: None,
         operand_depth: 0,
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
@@ -272,6 +274,28 @@ impl<'s> Parser<'s> {
 
     pub(super) fn peek(&self) -> Token<'s> {
         self.tokens[self.cursor]
+    }
+
+    // The lexer uses longest matches for comparisons. In a type such as
+    // array<int>=[1], return only the closing angle and leave '=' for the
+    // initializer. Keep token indices stable for declarations and source maps.
+    pub(super) fn take_type_close(&mut self) -> bool {
+        if self.peek().text == ">=" && self.pending_assignment != Some(self.cursor) {
+            self.pending_assignment = Some(self.cursor);
+            return true;
+        }
+        self.take(">")
+    }
+
+    // Only initializers can consume the second half. Other token lookups,
+    // including every ordinary comparison, stay on the normal lexer path.
+    pub(super) fn take_initializer(&mut self) -> bool {
+        if self.pending_assignment == Some(self.cursor) {
+            self.pending_assignment = None;
+            self.cursor += 1;
+            return true;
+        }
+        self.take("=")
     }
 
     pub(super) fn take(&mut self, text: &str) -> bool {
@@ -523,16 +547,24 @@ impl<'s> Parser<'s> {
                 }
                 Stmt::ReturnVoid
             } else {
-                {
-                    let value = self.statement_expression(scope)?;
-                    if let Some((_, types)) = &mut self.inferring {
-                        types.push(value.ty);
-                    }
-                    Stmt::Return(
-                        self.coerce(value, result, token)
-                            .map_err(|e| e.with_code("KSEM1507"))?,
-                    )
+                let value = self.statement_expression(scope)?;
+                if let Some((_, types)) = &mut self.inferring {
+                    types.push(value.ty);
                 }
+                let range = value.tokens.clone();
+                Stmt::Return(self.coerce(value, result, token).map_err(|mut error| {
+                    // Move only the fallback diagnostic. A nested mismatch
+                    // already identifies the precise offending element.
+                    if error.start == token.offset {
+                        let first = self.token_at(range.start);
+                        let last = self.token_at(range.end - 1);
+                        error.start = first.offset;
+                        error.line = first.line;
+                        error.column = first.column;
+                        error.end = last.offset + last.text.len();
+                    }
+                    error.with_code("KSEM1507")
+                })?)
             }
         } else if self.peek().text == "print"
             && self.find_binding(scope, "print").is_none()
@@ -626,7 +658,7 @@ impl<'s> Parser<'s> {
         } else {
             None
         };
-        let value = if self.take("=") {
+        let value = if self.take_initializer() {
             self.statement_expression(scope)?
         } else if annotation == Some(Type::Any) {
             Value::new(Expr::Null, Type::Null)
@@ -706,7 +738,9 @@ impl<'s> Parser<'s> {
         } else {
             None
         };
-        self.expect("=")?;
+        if !self.take_initializer() {
+            return Err(self.peek().error("expected '='"));
+        }
         let rhs = self.statement_expression(scope)?;
         let ty = annotation.unwrap_or(rhs.ty);
         let value = self.coerce_at_path(rhs, ty, name, name.text)?;
@@ -810,6 +844,14 @@ impl<'s> Parser<'s> {
         at: Token<'s>,
         path: &str,
     ) -> Result<super::Expr, Diagnostic> {
+        if value.ty != expected
+            && value
+                .literal
+                .as_ref()
+                .is_some_and(|items| items.fits_array(self, expected))
+        {
+            return Ok(value.expr);
+        }
         let literal = value.literal.take();
         self.coerce_value(value, expected, at).map_err(|error| {
             match literal
@@ -884,7 +926,15 @@ impl<'s> Parser<'s> {
             if index < args.len() {
                 let value = args.remove(index);
                 let element = self.contracts.elements[id];
-                args.insert(index, Value::new(self.coerce(value, element, at)?, element));
+                let origin = if name.text.starts_with("@array.") && !value.tokens.is_empty() {
+                    self.token_at(value.tokens.start)
+                } else {
+                    at
+                };
+                args.insert(
+                    index,
+                    Value::new(self.coerce(value, element, origin)?, element),
+                );
             }
         }
         if matches!(
@@ -894,7 +944,7 @@ impl<'s> Parser<'s> {
             .is_some_and(|(_, params, _)| params.len() == args.len())
         {
             let result = self.collection_result(name, &args)?;
-            let mut call = super::builtins::call(name, args, at)?;
+            let mut call = super::builtins::call(name, args, at, |i| self.token_at(i))?;
             if name.text == "reduce"
                 && (!result.dynamic() || matches!(result, Type::Num | Type::Optional(_)))
             {
@@ -903,7 +953,7 @@ impl<'s> Parser<'s> {
             call.ty = result;
             return Ok(call);
         }
-        super::builtins::call(name, args, at)
+        super::builtins::call(name, args, at, |i| self.token_at(i))
     }
 
     fn collection_result(&mut self, name: Token<'s>, args: &[Value]) -> Result<Type, Diagnostic> {

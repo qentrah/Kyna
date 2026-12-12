@@ -2,6 +2,8 @@ use super::ModuleReport;
 use crate::{DiagnosticReport, SourceToken};
 use std::path::PathBuf;
 
+pub(super) const ENTRY_PREFIX: &str = "__ky_module_0_";
+
 struct Origin {
     offset: usize,
     module: usize,
@@ -72,18 +74,26 @@ impl Sources {
 
     pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
         let at = self.origin_at(d.start);
+        // The end is exclusive. A linked expression can span many tokens,
+        // with renamed identifiers of different lengths in generated source.
+        let last = self.origin_at(d.end.saturating_sub(1));
+        let last = if last.module == at.module && last.start >= at.start {
+            last
+        } else {
+            at
+        };
         if let Some(binding) = &mut d.binding_origin {
             binding.file = self.map_location(binding).to_string_lossy().into_owned();
         }
         d.start = at.start;
-        d.end = at.end;
+        d.end = last.end;
         d.line = at.line;
         d.column = at.column;
         ModuleReport {
             file: self.files[at.module].clone(),
             code: d.code,
-            end_line: at.line,
-            end_column: at.column + at.end - at.start,
+            end_line: last.line,
+            end_column: last.column + last.end - last.start,
             diagnostic: Box::new(d),
         }
     }
@@ -114,11 +124,7 @@ impl Sources {
                 1
             };
             result.push(Declaration {
-                name: d
-                    .name
-                    .strip_prefix("__ky_module_0_")
-                    .unwrap_or(&d.name)
-                    .into(),
+                name: d.name.strip_prefix(ENTRY_PREFIX).unwrap_or(&d.name).into(),
                 exported: t
                     .checked_sub(decoration)
                     .is_some_and(|i| tokens[i].text == "export"),

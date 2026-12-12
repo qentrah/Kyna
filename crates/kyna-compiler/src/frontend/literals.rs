@@ -1,4 +1,4 @@
-//! Locate failed array element checks without changing literal coercion.
+//! Contextual checks and source paths for freshly constructed array literals.
 use super::lexer::decode_string;
 use super::parser::Parser;
 use super::{Diagnostic, Type};
@@ -17,6 +17,28 @@ pub(super) struct LiteralValue {
 }
 
 impl Literal {
+    // Fresh array elements are already boxed. Apply the same structural check
+    // used for an individual record, but never widen an existing mutable list.
+    pub(super) fn fits_array(&self, parser: &Parser<'_>, expected: Type) -> bool {
+        let (Self::Array(items), Type::List(id)) = (self, expected) else {
+            return false;
+        };
+        let element = parser.contracts.elements[id];
+        items.iter().all(|item| {
+            item.ty == element
+                || match (item.ty, element) {
+                    (Type::Record(actual), Type::Record(required)) => {
+                        parser.record_fits(actual, required)
+                    }
+                    (_, Type::List(_)) => item
+                        .literal
+                        .as_ref()
+                        .is_some_and(|lit| lit.fits_array(parser, element)),
+                    _ => false,
+                }
+        })
+    }
+
     pub fn mismatch(
         &self,
         parser: &Parser<'_>,
@@ -78,6 +100,25 @@ impl LiteralValue {
             || matches!((self.ty, expected), (Type::Record(actual), Type::Record(expected)) if parser.record_fits(actual, expected))
         {
             return None;
+        }
+        // An absent member has no token. Point at the containing object and
+        // include the missing field in the path, preserving existing errors
+        // for non-array bindings and nonliteral assignments.
+        if let (true, Some(Literal::Object(_)), Type::Record(actual), Type::Record(required)) =
+            (in_array, &self.literal, self.ty, expected)
+        {
+            let fields = &parser.interfaces.records[actual].fields;
+            for (name, (ty, optional)) in &parser.interfaces.records[required].fields {
+                if !optional && !fields.contains_key(name) {
+                    let expected = parser.literal_type_name(*ty);
+                    let mut error = parser.token_at(self.tokens.start).error(format!(
+                        "{path}.{name}: missing required field of type {expected}"
+                    ));
+                    let last = parser.token_at(self.tokens.end - 1);
+                    error.end = last.offset + last.text.len();
+                    return Some(error);
+                }
+            }
         }
         match (&self.literal, expected) {
             (Some(literal @ Literal::Array(_)), Type::List(_))

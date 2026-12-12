@@ -18,6 +18,14 @@ pub fn check(source: &str) -> Result<(), String> {
     kyna_compiler::check(source)
 }
 
+/// Build a standalone WebAssembly library with named scalar exports.
+pub fn build_wasm(source: &str, output: &Path, exports: &[&str]) -> Result<(), String> {
+    kyna_compiler::compile(source)
+        .map_err(|e| e.to_string())?
+        .build_wasm(output, exports)
+        .map_err(|e| e.to_string())
+}
+
 /// Build a host executable at the requested path, returning a diagnostic on failure.
 pub fn build(source: &str, output: &Path) -> Result<(), String> {
     kyna_compiler::build(source, output)

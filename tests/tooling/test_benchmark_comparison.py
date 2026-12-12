@@ -12,6 +12,29 @@ benchmark = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(benchmark)
 
 class ComparisonTests(unittest.TestCase):
+    def test_unpaired_output_requires_independent_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "startup.kyna"
+            source.write_text("print(99)")
+            with self.assertRaisesRegex(RuntimeError, "independent reference"):
+                benchmark.expected_output(source)
+            source.with_suffix(".expected").write_text("42\n")
+            with self.assertRaisesRegex(RuntimeError, "output mismatch"):
+                benchmark.measure(sys.executable, source, 1, source.parent, warmups=0,
+                                  reference=benchmark.expected_output(source))
+
+    def test_wrong_first_result_cannot_seed_baseline(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "startup.kyna").write_text("print(99)")
+            (root / "startup.expected").write_text("42")
+            result = subprocess.run([sys.executable, benchmark.__file__, "--ky", sys.executable,
+                                     "--programs", directory, "--reps", "1", "--warmups", "0"],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("OUTPUT MISMATCH", result.stdout)
+
     def report(self, seconds):
         return {'schema':'kyna.benchmark/v1','platform':'test','architecture':'arm64',
                 'build_configuration':'Release','mode':'run',

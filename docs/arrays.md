@@ -7,6 +7,32 @@ nonempty literal contains elements of the same type, Kyna can infer that type.
 For example, `[10, 20]` gives `array<int>` and `["red", "blue"]` gives
 `array<str>`.
 
+Each item in a literal gets its own expression budget. A literal can hold
+1,024 integer samples while deeply nested literals and overly complex individual
+expressions still produce diagnostics. See [#86](https://github.com/qentrah/Kyna/issues/86).
+
+When a fresh array has an interface element type, Kyna checks each element
+against that contract. Optional fields can differ between elements.
+Compact assignments such as `xs:array<int>=[1];` work too. A space before
+the equals sign improves readability. Comparisons still use `>=`.
+
+```kyna
+intf Actor { x: float; label?: str; }
+const actors: array<Actor> = [{x: 1.0}, {x: 2.0, label: "Lift"}];
+actors[1].x = actors[1].x + 0.5;
+print(actors[1].x);
+```
+
+Kyna keeps existing mutable arrays invariant. Assigning an existing array
+with a more specific element type to a wider one could let a caller write
+values that the original reader cannot handle. Missing required fields in
+literals identify the element path. An invalid `push` or `setAt` points to
+the value in the original source.
+See [#44](https://github.com/qentrah/Kyna/issues/44),
+[#87](https://github.com/qentrah/Kyna/issues/87),
+[#89](https://github.com/qentrah/Kyna/issues/89) and
+[#90](https://github.com/qentrah/Kyna/issues/90).
+
 An `array<array<int>>` stores integer arrays as its elements. The inner arrays
 can have different lengths. Indexes start at zero, so `grid[0]` gives the first
 row as an `array<int>`, and `grid[0][1]` gives its second cell as an `int`.

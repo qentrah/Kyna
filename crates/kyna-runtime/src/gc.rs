@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Weak;
 
 enum WeakNode {
-    Array(Weak<RefCell<Vec<Value>>>),
+    Array(Weak<ArrayData>),
     Capture(Weak<dyn TraceCapture>),
     Closure(Weak<Closure>),
     Object(Weak<RefCell<BTreeMap<Text, Value>>>, bool),

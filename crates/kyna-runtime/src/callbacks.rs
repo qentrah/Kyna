@@ -71,7 +71,7 @@ fn callback_loop(
         }
         let out = native_callback(g, f.clone(), depth + 1, args);
         match op {
-            Operation::Map => result.as_ref().unwrap().0.borrow_mut().push(out),
+            Operation::Map => result.as_ref().unwrap().0.borrow_mut().push_back(out),
             Operation::Reduce => accum = out,
             Operation::Any if out.truthy() => return true.into(),
             Operation::All if !out.truthy() => return false.into(),
@@ -87,7 +87,7 @@ fn callback_loop(
                     if matches!(op, Operation::Find) {
                         return current;
                     }
-                    result.as_ref().unwrap().0.borrow_mut().push(current);
+                    result.as_ref().unwrap().0.borrow_mut().push_back(current);
                 }
             }
             _ => {}
@@ -121,7 +121,7 @@ pub fn array_reduce(g: &Globals, d: usize, a: Array, f: Value, z: Value) -> Valu
     callback_loop(Operation::Reduce, g, d, a, f, z)
 }
 pub fn apply(g: &Globals, d: usize, f: Value, a: Array) -> Value {
-    let args = a.0.borrow().clone();
+    let args = a.elements();
     native_callback(g, f, d + 1, args)
 }
 pub fn measure(g: &Globals, d: usize, f: Value) -> Float {
@@ -130,7 +130,7 @@ pub fn measure(g: &Globals, d: usize, f: Value) -> Float {
     Float(start.elapsed().as_secs_f64() * 1e3)
 }
 pub fn sort_with(g: &Globals, d: usize, a: Array, f: Value) -> Array {
-    let mut v = a.0.borrow().clone();
+    let mut v = a.elements();
     let comes_after = |left: &Value, right: &Value| {
         native_callback(g, f.clone(), d + 1, vec![left.clone(), right.clone()]).truthy()
     };

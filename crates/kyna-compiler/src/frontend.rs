@@ -13,6 +13,7 @@ mod closures;
 mod contracts;
 mod flow;
 mod interfaces;
+mod intern;
 mod lexer;
 mod literals;
 mod parser;
