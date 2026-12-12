@@ -263,10 +263,16 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
 pub(super) fn scalar_without_mutation(expr: &Expr) -> bool {
     match expr {
         Expr::At(_, inner) => scalar_without_mutation(inner),
-        Expr::Int(_) | Expr::Local(_) => true,
-        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Rem(a, b) => {
-            scalar_without_mutation(a) && scalar_without_mutation(b)
-        }
+        Expr::Int(_) | Expr::Float(_) | Expr::Local(_) => true,
+        Expr::ToFloat(v) | Expr::UnboxValue(_, v) => scalar_without_mutation(v),
+        Expr::Index(a, b, true)
+        | Expr::FloatAdd(a, b)
+        | Expr::FloatSub(a, b)
+        | Expr::FloatMul(a, b)
+        | Expr::Add(a, b)
+        | Expr::Sub(a, b)
+        | Expr::Mul(a, b)
+        | Expr::Rem(a, b) => scalar_without_mutation(a) && scalar_without_mutation(b),
         _ => false,
     }
 }

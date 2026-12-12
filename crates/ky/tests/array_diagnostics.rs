@@ -83,3 +83,39 @@ fn missing_member_in_an_array_points_at_the_incomplete_item() {
     );
     assert_eq!(&source[d.start..d.end], "{z:2}");
 }
+
+#[test]
+fn typed_float_updates_preserve_shared_slots_and_report_bad_accesses() {
+    let source = r#"fn update(a:array<float>,k:int):float {
+    a[k]=a[k]*0.5+1.0;
+    return a[k];
+}
+fn fill(a:array<float>,k:int,n:float):void {a[k]=n;}
+const values:array<float>=[2.0,4.0];
+const alias:array=values;
+alias[0]="old";
+fill(values,0,5.0);
+print(update(values,0), update(values,1),alias[0]);
+"#;
+    for args in [["run", "-"], ["repl", "--no-interactive"]] {
+        let out = invoke(&args, source);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("3.5 3 3.5"),
+            "{out:?}"
+        );
+    }
+    for (suffix, code) in [
+        ("fill(values,-1,0.0);", "KRT2104"),
+        ("alias[1]=\"bad\"; update(values,1);", "KRT2200"),
+        ("fill(values,2,0.0);", "KRT2104"),
+    ] {
+        let out = invoke(&["run", "-", "--json"], &format!("{source}{suffix}"));
+        assert!(!out.status.success(), "{out:?}");
+        let json: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(json["diagnostics"][0]["code"], code, "{json}");
+        assert!(!json["diagnostics"][0]["callFrames"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+}

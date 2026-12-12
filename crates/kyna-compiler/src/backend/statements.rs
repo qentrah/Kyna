@@ -147,21 +147,15 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                     out.push_str(";let item=");
                     emit_expr(out, v);
                     writeln!(out, ";rt::local_scalar_write(&mut v{slot},key,item);}}").unwrap();
-                } else if *ty == Type::Int {
-                    emit_array_index(
-                        out,
-                        "array_index_write_int",
-                        x,
-                        k,
-                        scalar_without_mutation(v),
-                    );
+                } else {
+                    let write = match ty {
+                        Type::Int => "array_index_write_int",
+                        Type::Float => "array_index_write_float",
+                        _ => unreachable!(),
+                    };
+                    emit_array_index(out, write, x, k, scalar_without_mutation(v));
                     out.push(',');
                     emit_expr(out, v);
-                    out.push_str(");\n");
-                } else {
-                    emit_array_index(out, "array_index_write", x, k, false);
-                    out.push(',');
-                    emit_boxed(out, v);
                     out.push_str(");\n");
                 }
                 continue;

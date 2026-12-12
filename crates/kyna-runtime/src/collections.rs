@@ -186,20 +186,28 @@ pub fn array_index_write(array: &Array, key: i64, new: Value) {
     let slot = checked_array_slot(key, values.len());
     values[slot] = new;
 }
-#[inline]
-pub fn array_index_write_int(array: &Array, key: i64, new: i64) {
-    let mut values = array.0.borrow_mut();
-    let slot = checked_array_slot(key, values.len());
-    match &mut values[slot] {
-        Value::Int(value) => *value = new,
-        value => replace_array_element_with_int(value, new),
-    }
+// A typed write can update a matching payload in place. Through a dynamic
+// alias a slot can still contain a different variant, which must be dropped.
+macro_rules! array_scalar_write {
+    ($write:ident, $ty:ty, $variant:ident) => {
+        #[inline]
+        pub fn $write(array: &Array, key: i64, new: $ty) {
+            #[cold]
+            #[inline(never)]
+            fn replace(slot: &mut Value, new: $ty) {
+                *slot = Value::$variant(new);
+            }
+            let mut values = array.0.borrow_mut();
+            let slot = checked_array_slot(key, values.len());
+            match &mut values[slot] {
+                Value::$variant(value) => *value = new,
+                value => replace(value, new),
+            }
+        }
+    };
 }
-#[cold]
-#[inline(never)]
-fn replace_array_element_with_int(value: &mut Value, new: i64) {
-    *value = Value::Int(new);
-}
+array_scalar_write!(array_index_write_int, i64, Int);
+array_scalar_write!(array_index_write_float, Float, Float);
 fn object_key(key: Value) -> Text {
     if let Value::Text(k) = key {
         k
