@@ -14,6 +14,14 @@ pub fn text_from_code_point(value: i64) -> Text {
     Text::from(&*scalar.encode_utf8(&mut bytes))
 }
 
+pub fn text_code_point_at(text: Text, index: i64) -> i64 {
+    let Some(scalar) = text_offset(&text, index).and_then(|offset| text[offset..].chars().next()) else {
+        let length = text.chars().count();
+        fail("KTEXT2006", &format!("text index {index} is outside length {length}"));
+    };
+    i64::from(u32::from(scalar))
+}
+
 pub fn text_contains(text: Text, needle: Text) -> bool {
     text.contains(&*needle)
 }

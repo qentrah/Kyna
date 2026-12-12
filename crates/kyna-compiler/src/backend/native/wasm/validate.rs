@@ -114,6 +114,7 @@ impl Check<'_> {
                     | "int_clamp"
                     | "to_string"
                     | "text_from_code_point"
+                    | "text_code_point_at"
                     | "text_contains"
                     | "text_find"
                     | "text_slice"

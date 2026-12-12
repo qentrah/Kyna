@@ -32,6 +32,7 @@ EXPECTED = {
     "missing_file.kyna": ("KFS2001", 1, 71, ")"),
     "negative_sleep.kyna": ("KTIME2002", 1, 9, ")"),
     "remainder_by_zero.kyna": ("KRT2201", 1, 17, "%"),
+    "text_index_out_of_bounds.kyna": ("KTEXT2006", 1, 30, ")"),
     "text_slice_out_of_bounds.kyna": ("KTEXT2002", 1, 36, ")"),
     "write_missing_parent.kyna": ("KFS2002", 1, 76, ")"),
 }

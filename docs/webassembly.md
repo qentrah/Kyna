@@ -77,6 +77,15 @@ fn matchesName(first: int, second: int): bool {
 
 Export `matchesName` and call it as `matchesName(65n, 128578n)` from JavaScript. The result is `1`. Iterate a JavaScript string by code point with `for...of` and use `BigInt(character.codePointAt(0))`. Reject lone surrogates before entering Wasm. [Unicode input limits](stdlib.md#constructing-unicode-text) apply. A function returning `str` can be called inside the module but cannot be exported directly.
 
+To transfer a tag between isolated instances, export its scalar count and a [scalar getter](stdlib.md#reading-unicode-text) from the sender. The host can forward each returned integer directly to a receiver that uses `text.fromCodePoint`. This preserves characters outside printable ASCII without shared memory or a character table.
+
+```kyna
+fn tagLength(): int { return len("水🙂"); }
+fn tagScalar(index: int): int { return text.codePointAt("水🙂", index); }
+```
+
+Read `tagLength()` once and pass indices from `0n` up to the count, excluding the count itself. For example, `tagScalar(1n)` returns `128578n`.
+
 ## Verification
 
 Run `cargo test --locked -p ky --test wasm --test flat_arrays` with Node and

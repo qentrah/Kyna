@@ -111,3 +111,28 @@ KTEXT2005",
     let d = kyna_sdk::check_detailed(source).unwrap_err();
     assert_eq!(&source[d.start..d.end], "false");
 }
+
+#[test]
+fn unicode_scalar_indices_match_text_slices() {
+    check_both(
+        r#"use std::text as unicode;
+print(text.codePointAt("A🙂",1),unicode.codePointAt("🙂A",-1),textCodePointAt("é🙂ة",-3));
+print(text.codePointAt("e"+text.fromCodePoint(769),1),text.codePointAt(text.fromCodePoint(0),0));
+try { text.codePointAt("",0); } catch (e) { print(e.code,e.message); }
+try { text.codePointAt("🙂",1); } catch (e) { print(e.code,e.message); }
+try { text.codePointAt("🙂",-2); } catch (e) { print(e.code,e.message); }
+"#,
+        "128578 65 233
+769 0
+KTEXT2006 text index 0 is outside length 0
+KTEXT2006 text index 1 is outside length 1
+KTEXT2006 text index -2 is outside length 1",
+    );
+    for source in [
+        r#"print(text.codePointAt(false,0));"#,
+        r#"print(text.codePointAt("abc",false));"#,
+    ] {
+        let d = kyna_sdk::check_detailed(source).unwrap_err();
+        assert_eq!(&source[d.start..d.end], "false");
+    }
+}

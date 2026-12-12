@@ -40,6 +40,7 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::db` | `query`, `execute` → `dbQuery` | `service_db` / `service_db_params` for both |
 | `std::gui` | `window` → `guiWindow`, `row` → `guiRow`, `column` → `guiColumn`, `text` → `guiText`, `input` → `guiInput`, `read` → `guiRead`, `button` → `guiButton`, `after` → `guiAfter`, `run` → `guiRun`, `quit` → `guiQuit`, `icon` → `guiIcon`, `onLifecycle` → `guiOnLifecycle`, `unsubscribe` → `guiUnsubscribe`, `draw` → `guiDraw` | `gui_window`, `gui_row`, `gui_column`, `gui_text`, `gui_input`, `gui_read`, `gui_button`, `gui_after`, `gui_run`, `gui_quit`, `gui_icon`, `gui_on_lifecycle`, `gui_unsubscribe`, `gui_draw` |
 | `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify`, `decode` → `jsonDecode` | `service_json_parse`, `service_json_stringify`, `service_json_decode` |
+| `std::text` | `codePointAt` → `textCodePointAt` | `text_code_point_at` |
 | `std::text` | `fromCodePoint` → `textFromCodePoint` | `text_from_code_point` |
 | `std::math` | `intDiv` | `int_div` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
@@ -212,3 +213,14 @@ print(len(textFromCodePoint(0)));  # 1
 ```
 
 Valid inputs are U+0000 through U+D7FF and U+E000 through U+10FFFF. A combining mark counts as its own scalar. The function does no normalization. Negative integers, UTF-16 surrogate values and integers above 1114111 raise `KTEXT2005` in native programs and the REPL. Invalid inputs trap in standalone WebAssembly.
+
+### Reading Unicode text
+
+[`text.codePointAt(s: str, index: int): int`](https://github.com/qentrah/Kyna/issues/101) reads one Unicode scalar using the same coordinates as `textSlice`. Indices start at zero. Negative indices count from the end. A combining mark has its own index.
+
+```kyna
+print(text.codePointAt("A🙂", 1));  # 128578
+print(textCodePointAt("A🙂", -2));  # 65
+```
+
+For nonempty text, valid indices run from `-len(s)` through `len(s) - 1`. An empty string has no valid index. An invalid index raises `KTEXT2006` in native programs and the REPL and traps in standalone Wasm. Repeated indexed reads can rescan UTF-8 prefixes, so use this API for individual lookups and short labels.

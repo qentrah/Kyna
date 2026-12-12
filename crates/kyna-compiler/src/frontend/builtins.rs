@@ -8,6 +8,10 @@ use super::expressions::Value;
 use super::lexer::Token;
 use super::{Diagnostic, Expr, Type};
 
+pub(super) fn uses_argument_spans(name: &str) -> bool {
+    name.starts_with("math") || matches!(name, "textFromCodePoint" | "textCodePointAt")
+}
+
 /// The runtime name is always selected from this compiler-owned catalog.
 #[derive(Debug, Clone, Copy)]
 pub struct Builtin {
@@ -110,6 +114,7 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
         ("os", "name") => "osName",
         ("os", "cwd") => "osWorkingDirectory",
         ("os", "architecture") => "osArchitecture",
+        ("text", "codePointAt") => "textCodePointAt",
         ("text", "fromCodePoint") => "textFromCodePoint",
         ("terminal", "interactive") => "terminalIsInteractive",
         ("terminal", "supportsColor") => "terminalSupportsColor",
@@ -221,9 +226,7 @@ pub(super) fn call<'s>(
         .into_iter()
         .zip(params)
         .map(|(a, t)| {
-            let site = if (name.text.starts_with("math") || name.text == "textFromCodePoint")
-                && !a.tokens.is_empty()
-            {
+            let site = if uses_argument_spans(name.text) && !a.tokens.is_empty() {
                 token_at(a.tokens.start)
             } else {
                 at
@@ -270,6 +273,7 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "mathSqrt" => ("float_sqrt", &[Float], Float),
         "toString" => ("to_string", &[Any], Text),
         "error" => ("user_error", &[Any], Void),
+        "textCodePointAt" => ("text_code_point_at", &[Text, Int], Int),
         "textFromCodePoint" => ("text_from_code_point", &[Int], Text),
         "textContains" => ("text_contains", &[Text, Text], Bool),
         "textFind" => ("text_find", &[Text, Text], Any),
