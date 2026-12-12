@@ -4,6 +4,7 @@ import hashlib
 import platform
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import socket
 import statistics
@@ -64,7 +65,13 @@ print("ok");
         for label, ky in [("current", args.ky), ("baseline", args.baseline)]:
             if ky:
                 binaries[label] = Path(tmp) / label
-                subprocess.run([ky.resolve(), "build", source, "-o", binaries[label]], check=True)
+                # Cargo's path dependencies use identical package names across
+                # compilers. Never let a baseline link the candidate's artifacts.
+                env = os.environ.copy()
+                if label == "baseline":
+                    env["CARGO_TARGET_DIR"] = str(Path(tmp) / "baseline-target")
+                subprocess.run([ky.resolve(), "build", source, "-o", binaries[label]],
+                               env=env, check=True)
                 identity[label] = {
                     "compiler_sha256": hashlib.sha256(ky.read_bytes()).hexdigest(),
                     "executable_sha256": hashlib.sha256(binaries[label].read_bytes()).hexdigest(),
