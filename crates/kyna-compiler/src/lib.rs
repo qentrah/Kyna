@@ -119,7 +119,11 @@ impl CheckedProgram {
     }
 
     pub fn build(&self, output: &Path) -> Result<(), String> {
-        backend::build(&self.0, output)
+        self.build_with_phases(output, |_| {})
+    }
+    /// Notify a caller when a native build stage completes.
+    pub fn build_with_phases(&self, output: &Path, phase: impl FnMut(&str)) -> Result<(), String> {
+        backend::build(&self.0, output, phase)
     }
 }
 

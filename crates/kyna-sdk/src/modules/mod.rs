@@ -213,12 +213,16 @@ impl ModuleProgram {
     }
 
     pub fn build(&self, path: &Path) -> Result<(), String> {
+        self.build_with_phases(path, |_| {})
+    }
+    /// Report native stage boundaries without changing publication checks.
+    pub fn build_with_phases(&self, path: &Path, phase: impl FnMut(&str)) -> Result<(), String> {
         if self.inputs.contains(&canonical(path)) {
             return Err(
                 "source and output refer to the same file; choose another output with -o".into(),
             );
         }
-        self.program.build(path)
+        self.program.build_with_phases(path, phase)
     }
     /// Build a WebAssembly library, exporting only functions from this entry.
     pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), ModuleReport> {

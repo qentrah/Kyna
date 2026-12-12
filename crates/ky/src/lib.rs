@@ -371,7 +371,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                 metrics.record("wasm_build");
             } else {
                 program
-                    .build(&output)
+                    .build_with_phases(&output, metrics.native_stages())
                     .map_err(|e| format!("{}: {e}", name.display()))?;
             }
         }
