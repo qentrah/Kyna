@@ -142,7 +142,7 @@ def run(force):
     context = [platform.node(), platform.platform(), output("rustc", "-Vv"), output("cargo", "-V"),
                {k: v for k, v in os.environ.items() if k.startswith("CARGO_PROFILE_")
                 or k in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER",
-                         "CARGO_BUILD_TARGET", "CARGO_INCREMENTAL"}},
+                         "CARGO_BUILD_TARGET", "CARGO_INCREMENTAL", "KYNA_PRECOMPILE_RUNTIME"}},
                "cargo dev CLI / ky build default native"]
     compatible = context == old.get("context") and all(
         not p.startswith(("tools/benchmark/local/", "tools/benchmark/programs/")) for p in changes)

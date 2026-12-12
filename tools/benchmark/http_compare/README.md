@@ -15,4 +15,6 @@ The Go reference explicitly sets Content-Length after buffering so that large re
 
 Render a visual summary with `python3 tools/benchmark/http_compare/chart.py /tmp/http-results.json /tmp/http-results.html`. Bar lengths are normalized separately within each workload and metric.
 
-See the [measured results and comparison chart](REPORT.md). The recorded Kyna run requires the connection-reuse implementation tracked in #61.
+See the [measured results and comparison chart](REPORT.md). The recorded run used an experimental client. Kyna now pools connections per runtime thread using the existing Rust HTTP library. Request headers and timeouts remain local to each call. The Cargo build cache contains generated service source, so keep it private to the build user.
+
+To reproduce the [connection reuse check](https://github.com/qentrah/Kyna/issues/61), run `python3 tests/tooling/verify_http_pool.py target/debug/ky`. Pass `--baseline /path/to/previous/ky --output /tmp/pool.json` for alternating measurements. The test verifies edited service rebuilds, checks that credentials and cookies stay isolated, and counts upstream TCP connections for 64 requests per process.
