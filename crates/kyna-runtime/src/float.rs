@@ -94,6 +94,24 @@ pub fn float_sqrt(value: Float) -> Float {
 }
 
 #[inline]
+pub fn float_sin(value: Float) -> Float {
+    Float(value.0.sin())
+}
+
+#[inline]
+pub fn float_cos(value: Float) -> Float {
+    Float(value.0.cos())
+}
+
+#[inline]
+pub fn float_clamp(value: Float, low: Float, high: Float) -> Float {
+    if low.0.is_nan() || high.0.is_nan() || low.0 > high.0 {
+        fail("KRT2205", "clamp requires ordered, non-NaN bounds");
+    }
+    Float(value.0.clamp(low.0, high.0))
+}
+
+#[inline]
 pub fn divide(a: Float, b: Float) -> Float {
     if b.0 == 0.0 {
         fail("KRT2201", "division by zero");

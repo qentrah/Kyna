@@ -97,9 +97,10 @@ impl Check<'_> {
             ArgInt(_) => return Err(self.reject("argInt")),
             Builtin(b, args) => {
                 match b.runtime {
-                    "value_len" | "type_of" | "int_div" | "float_sqrt" | "to_string"
-                    | "text_contains" | "text_find" | "text_slice" | "text_tail" | "text_trim"
-                    | "text_lower" | "text_upper" | "text_replace" | "text_split" | "gc_stats"
+                    "value_len" | "type_of" | "int_div" | "float_sqrt" | "float_sin"
+                    | "float_cos" | "float_clamp" | "int_clamp" | "to_string" | "text_contains"
+                    | "text_find" | "text_slice" | "text_tail" | "text_trim" | "text_lower"
+                    | "text_upper" | "text_replace" | "text_split" | "gc_stats"
                     | "collect_garbage" | "push" | "pop" | "keys" | "unique" | "sorted"
                     | "sort_with" | "create_queue" | "dequeue" | "peek_queue"
                     | "queue_is_empty" | "apply" | "user_error" => (),

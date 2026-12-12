@@ -121,20 +121,34 @@ fn wasm_scalar_abi_and_per_instance_state() {
         fn add(x: int): int { total = total + twice(x); return total; }
         fn flip(x: bool): bool { return !x; }
         fn half(x: float): float {return x * 0.5;}
+        fn sine(x: float): float {return math.sin(x);}
+        fn cosine(x: float): float {return math.cos(x);}
+        fn limit(x: float, lo: float, hi: float): float {return math.clamp(x,lo,hi);}
+        fn exact(x: int): int {return math.clamp(x,0,9007199254740993);}
         fn clear(): void {total = 0;}"#,
     )
     .unwrap();
-    let output = build(root, &["add", "flip", "half", "clear"])
-        .output()
-        .unwrap();
+    let output = build(
+        root,
+        &[
+            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
+        ],
+    )
+    .output()
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(fs::read(root.join("lib.wasm"))
         .unwrap()
         .starts_with(b"\0asm"));
     let first = fs::read(root.join("lib.wasm")).unwrap();
-    let repeated = build(root, &["add", "flip", "half", "clear"])
-        .output()
-        .unwrap();
+    let repeated = build(
+        root,
+        &[
+            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
+        ],
+    )
+    .output()
+    .unwrap();
     assert!(repeated.status.success(), "{repeated:?}");
     assert!(
         first == fs::read(root.join("lib.wasm")).unwrap(),
@@ -162,6 +176,17 @@ fn wasm_scalar_abi_and_per_instance_state() {
         assert.equal(a.flip(0), 1);
         assert.equal(a.flip(1), 0);
         assert.equal(a.half(7), 3.5);
+        for(const x of [0, -Math.PI/2, Math.PI/2, Math.PI, 12345.678]) {
+            assert.ok(Math.abs(a.sine(x)-Math.sin(x)) < 1e-12);
+            assert.ok(Math.abs(a.cosine(x)-Math.cos(x)) < 1e-12);
+        }
+        assert.equal(a.exact(9007199254740994n),9007199254740993n);
+        assert.equal(a.limit(Infinity,0,1),1);
+        assert.equal(a.limit(-Infinity,0,1),0);
+        assert.equal(a.limit(0.4,0,1),0.4);
+        assert.ok(Number.isNaN(a.limit(NaN,0,1)));
+        assert.throws(()=>a.limit(0,1,0),WebAssembly.RuntimeError);
+        assert.throws(()=>b.limit(0,NaN,1),WebAssembly.RuntimeError);
     "#,
         ])
         .output()

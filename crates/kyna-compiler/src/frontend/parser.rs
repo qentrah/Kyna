@@ -944,7 +944,7 @@ impl<'s> Parser<'s> {
             .is_some_and(|(_, params, _)| params.len() == args.len())
         {
             let result = self.collection_result(name, &args)?;
-            let mut call = super::builtins::call(name, args, at)?;
+            let mut call = super::builtins::call(name, args, at, |i| self.token_at(i))?;
             if name.text == "reduce"
                 && (!result.dynamic() || matches!(result, Type::Num | Type::Optional(_)))
             {
@@ -953,7 +953,7 @@ impl<'s> Parser<'s> {
             call.ty = result;
             return Ok(call);
         }
-        super::builtins::call(name, args, at)
+        super::builtins::call(name, args, at, |i| self.token_at(i))
     }
 
     fn collection_result(&mut self, name: Token<'s>, args: &[Value]) -> Result<Type, Diagnostic> {

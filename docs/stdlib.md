@@ -42,6 +42,8 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify`, `decode` → `jsonDecode` | `service_json_parse`, `service_json_stringify`, `service_json_decode` |
 | `std::math` | `intDiv` | `int_div` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
+| `std::math` | `sin` → `mathSin`, `cos` → `mathCos` | `float_sin`, `float_cos` |
+| `std::math` | `clamp` → `mathClamp` | `int_clamp`, `float_clamp` |
 | `std::os` | `name` → `osName`, `architecture` → `osArchitecture`, `cwd` → `osWorkingDirectory` | `os_name`, `os_architecture`, `working_directory` |
 | `std::process` | `env` → `processEnv`, `run` → `processRun`, `json` → `jsonParse`, `stringify` → `jsonStringify` | `process_env`, `process_run`, `service_json_parse`, `service_json_stringify` |
 | `std::slog` | `info` → `slogInfo`, `warn` → `slogWarn`, `error` → `slogError` | `service_info` / `service_info_fields`, `service_warn` / `service_warn_fields`, `service_error` / `service_error_fields` |
@@ -154,8 +156,21 @@ Run [the sorting example](../examples/standard_library/sorting.kyna) with
 numbers, records sorted by a typed price field with ties in input order, and
 the original arrays.
 
-### Square root
+### Numeric operations
 
 `intDiv(a: int, b: int): int` divides integers exactly and truncates toward zero. With `use std::math;`, `math.intDiv(-7, 2)` returns `-3`. A zero divisor raises `KRT2201`. Dividing the minimum integer by `-1` raises `KRT2204`. The `/` operator still produces a floating-point result.
 
 `math.sqrt(value: float): float` computes the floating-point square root. Negative inputs other than negative zero produce NaN.
+
+`math.sin(angle: float): float` and `math.cos(angle: float): float` take radians. Infinite and NaN inputs yield NaN. Rounding can vary between targets. The WebAssembly tests compare representative finite angles against JavaScript within 1e-12 absolute error. See [#96](https://github.com/qentrah/Kyna/issues/96).
+
+`math.clamp(value, low, high)` returns the nearest endpoint for out-of-range values and preserves values inside the inclusive interval. Use three integers or three floats. The result keeps that type and integer comparisons retain all 64 bits. At least one argument must have a known numeric type. Dynamic operands are checked at runtime. Use an explicitly typed wrapper to pass this overloaded operation as a callback.
+
+Reversed limits or NaN limits raise `KRT2205` in native code and the REPL and trap in standalone Wasm. Infinite bounds are valid. A NaN value propagates through a valid interval. See [#97](https://github.com/qentrah/Kyna/issues/97).
+
+```kyna
+use std::math as m;
+const phase = 1.5707963267948966;
+print(m.sin(phase), m.cos(0.0));
+print(m.clamp(1.2, 0.0, 1.0), m.clamp(12, 0, 10));
+```

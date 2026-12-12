@@ -1,3 +1,11 @@
+#[inline]
+pub fn int_clamp(value: i64, low: i64, high: i64) -> i64 {
+    if low > high {
+        fail("KRT2205", "clamp requires ordered, non-NaN bounds");
+    }
+    value.clamp(low, high)
+}
+
 pub fn argument_int(index: i64) -> i64 {
     let position = usize::try_from(index)
         .unwrap_or_else(|_| fail("KRTARGS", "argument index must be nonnegative"));
