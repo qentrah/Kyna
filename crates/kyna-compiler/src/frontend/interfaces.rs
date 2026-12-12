@@ -2,6 +2,7 @@
 use super::lexer::Token;
 use super::parser::Parser;
 use super::{Diagnostic, Type};
+mod members;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Default, PartialEq)]
@@ -56,7 +57,7 @@ impl<'s> Parser<'s> {
                     return Err(p.error("duplicate generic parameter"));
                 }
                 params.push(p.text);
-                if self.take(">") {
+                if self.take_type_close() {
                     break;
                 }
                 self.expect(",")?;
@@ -85,7 +86,7 @@ impl<'s> Parser<'s> {
         if self.take("<") {
             loop {
                 args.push(self.nested_type(depth + 1)?);
-                if self.take(">") {
+                if self.take_type_close() {
                     break;
                 }
                 self.expect(",")?;
@@ -119,29 +120,18 @@ impl<'s> Parser<'s> {
         let mut record = Record::default();
         if self.take("extends") {
             loop {
-                let parent = self.identifier()?;
-                if self.interfaces.contains(parent.text) {
-                    let id = self.interface_ref(parent, 0)?;
-                    let base = &self.interfaces.records[id];
-                    record.fields.extend(base.fields.clone());
-                    record.methods.extend(base.methods.clone());
-                    record.calls.extend_from_slice(&base.calls);
-                    record.indexes.extend_from_slice(&base.indexes);
-                } else if self.take("<") {
-                    loop {
-                        self.type_name()?;
-                        if self.take(">") {
-                            break;
-                        }
-                        self.expect(",")?;
-                    }
-                }
+                let parent = self.peek();
+                let Type::Record(id) = self.type_name()? else {
+                    return Err(parent.coded("KSEM1506", "expected an interface after extends"));
+                };
+                record.inherit(&self.interfaces.records[id], parent)?;
                 if !self.take(",") {
                     break;
                 }
             }
         }
         self.expect("{")?;
+        let mut declared = HashSet::new();
         while !self.take("}") {
             if self.peek().text == "(" {
                 let params = self.parameters()?.into_iter().map(|(_, t)| t).collect();
@@ -164,19 +154,26 @@ impl<'s> Parser<'s> {
             }
             let method = self.take("fn") || self.take("func");
             let member = self.identifier()?;
+            if !declared.insert(member.text) {
+                return Err(member.coded(
+                    "KSEM1509",
+                    format!("duplicate interface member '{}'", member.text),
+                ));
+            }
             let optional = self.take("?");
             if method || self.peek().text == "(" {
                 let params = self.parameters()?.into_iter().map(|(_, ty)| ty).collect();
                 self.expect(":")?;
                 let result = self.type_name()?;
-                record.methods.insert(
-                    member.text.to_owned(),
+                record.add_method(
+                    member.text,
                     self.contracts.signature(params, result),
-                );
+                    member,
+                )?;
             } else {
                 self.expect(":")?;
                 let ty = self.type_name()?;
-                record.fields.insert(member.text.to_owned(), (ty, optional));
+                record.add_field(member.text, (ty, optional), member)?;
             }
             self.expect(";")?;
         }

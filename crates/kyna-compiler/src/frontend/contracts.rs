@@ -147,7 +147,9 @@ impl<'s> Parser<'s> {
                     "object" => Type::Object,
                     "array" if self.take("<") => {
                         let element = self.nested_type(depth + 1)?;
-                        self.expect(">")?;
+                        if !self.take_type_close() {
+                            return Err(self.peek().error("expected '>'"));
+                        }
                         self.contracts.list(element)
                     }
                     "array" => Type::Array,

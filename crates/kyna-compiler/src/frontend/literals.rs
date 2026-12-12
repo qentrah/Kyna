@@ -1,4 +1,4 @@
-//! Locate failed array element checks without changing literal coercion.
+//! Contextual checks and source paths for freshly constructed array literals.
 use super::lexer::decode_string;
 use super::parser::Parser;
 use super::{Diagnostic, Type};
@@ -17,6 +17,28 @@ pub(super) struct LiteralValue {
 }
 
 impl Literal {
+    // Fresh array elements are already boxed. Apply the same structural check
+    // used for an individual record, but never widen an existing mutable list.
+    pub(super) fn fits_array(&self, parser: &Parser<'_>, expected: Type) -> bool {
+        let (Self::Array(items), Type::List(id)) = (self, expected) else {
+            return false;
+        };
+        let element = parser.contracts.elements[id];
+        items.iter().all(|item| {
+            item.ty == element
+                || match (item.ty, element) {
+                    (Type::Record(actual), Type::Record(required)) => {
+                        parser.record_fits(actual, required)
+                    }
+                    (_, Type::List(_)) => item
+                        .literal
+                        .as_ref()
+                        .is_some_and(|lit| lit.fits_array(parser, element)),
+                    _ => false,
+                }
+        })
+    }
+
     pub fn mismatch(
         &self,
         parser: &Parser<'_>,

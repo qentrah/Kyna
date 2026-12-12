@@ -19,6 +19,7 @@ pub(super) struct Parser<'s> {
     tokens: Vec<Token<'s>>,
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
+    pending_assignment: Option<usize>,
     pub(super) operand_depth: usize,
     pub(super) globals: Scope<'s>,
     private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
@@ -58,6 +59,7 @@ pub(super) fn program<'s>(
         tokens,
         cursor: 0,
         expression_start: 0,
+        pending_assignment: None,
         operand_depth: 0,
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
@@ -271,13 +273,35 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn peek(&self) -> Token<'s> {
-        self.tokens[self.cursor]
+        let token = self.tokens[self.cursor];
+        if self.pending_assignment == Some(self.cursor) {
+            return Token {
+                text: "=",
+                kind: "'='",
+                offset: token.offset + 1,
+                column: token.column + 1,
+                ..token
+            };
+        }
+        token
+    }
+
+    // The lexer uses longest matches for comparisons. In a type such as
+    // array<int>=[1], return only the closing angle and leave '=' for the
+    // initializer. Keep token indices stable for declarations and source maps.
+    pub(super) fn take_type_close(&mut self) -> bool {
+        if self.peek().text == ">=" {
+            self.pending_assignment = Some(self.cursor);
+            return true;
+        }
+        self.take(">")
     }
 
     pub(super) fn take(&mut self, text: &str) -> bool {
         if self.peek().text != text {
             return false;
         }
+        self.pending_assignment = None;
         self.cursor += 1;
         true
     }
@@ -810,6 +834,14 @@ impl<'s> Parser<'s> {
         at: Token<'s>,
         path: &str,
     ) -> Result<super::Expr, Diagnostic> {
+        if value.ty != expected
+            && value
+                .literal
+                .as_ref()
+                .is_some_and(|items| items.fits_array(self, expected))
+        {
+            return Ok(value.expr);
+        }
         let literal = value.literal.take();
         self.coerce_value(value, expected, at).map_err(|error| {
             match literal
