@@ -96,21 +96,31 @@ fn service_value(data: ServiceData) -> Value {
 pub fn service_json_parse(s: Text) -> Value {
     service_value(service_result(kyna_services::json_parse(&s)))
 }
+fn json_descriptor(shape: Object) -> Result<ServiceData, ServiceData> {
+    encode_service_data(&shape.into(), false).map_err(|(_, message)| kyna_services::json!({
+        "ok": false, "value": null,
+        "error": {"kind":"invalid_shape","operation":"json.decode","path":"$","message":message},
+    }))
+}
 pub fn service_json_decode(s: Text, shape: Object) -> Object {
-    let outcome = match encode_service_data(&shape.into(), false) {
+    let outcome = match json_descriptor(shape) {
         Ok(shape) => kyna_services::json_decode(&s, &shape),
-        Err((_, message)) => kyna_services::json!({
-            "ok": false,
-            "value": null,
-            "error": {
-                "kind": "invalid_shape",
-                "operation": "json.decode",
-                "path": "$",
-                "message": message,
-            },
-        }),
+        Err(error) => error,
     };
     Object::from_value(service_value(outcome))
+}
+pub fn service_json_prepare(shape: Object) -> Object {
+    let validator = json_descriptor(shape).map(|data| kyna_services::JsonValidator::prepare(&data));
+    object(vec![("decode".into(), closure(1, vec![], move |_, _, _, args| {
+        arity(1, args.len());
+        let Value::Text(source) = &args[0] else {
+            fail("K5100", "prepared decode expects JSON text");
+        };
+        service_value(match &validator {
+            Ok(prepared) => prepared.decode(source),
+            Err(error) => error.clone(),
+        })
+    }))])
 }
 pub fn service_json_stringify(v: Value) -> Text {
     service_result(service_data(&v)).to_string().into()

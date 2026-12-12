@@ -353,3 +353,9 @@ app.listen();
 The native Rust host snapshots the directory at registration. Only mount a trusted public directory. Keep secrets outside it. Reload the server after edits. The snapshot skips hidden names and symlinks and allows up to 32 MiB, 4,096 entries and 32 directory levels. GET and HEAD look up files in registration order and directory paths try index.html. A missing file falls through to later routes. See [#62](https://github.com/qentrah/Kyna/issues/62).
 
 A text header still emits one field. Arrays of strings emit separate fields in order, including cookie attributes ([#63](https://github.com/qentrah/Kyna/issues/63)).
+
+### Reusing a JSON validator
+
+For repeated bodies, create `const validator = json.prepare(shape);` once and call `validator.decode(text)`. The host snapshots the descriptor during preparation. Later edits to it have no effect on the validator. Each decode returns the same structured outcome as `json.decode(text, shape)`, including invalid shapes and malformed input. Use the one-shot version for changing descriptors. Both APIs run in native programs and interactive sessions. The return value is still dynamic.
+
+See [#70](https://github.com/qentrah/Kyna/issues/70) and the [timing and allocation benchmark](../tools/benchmark/json_validator/README.md).

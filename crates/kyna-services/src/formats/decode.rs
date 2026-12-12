@@ -2,44 +2,52 @@ use super::{json, Data};
 use std::collections::BTreeMap;
 
 pub fn json_decode(source: &str, descriptor: &Data) -> Data {
-    match decode(source, descriptor) {
+    outcome(Shape::<&str>::read(descriptor, "$", false).and_then(|shape| shape.decode(source)))
+}
+
+/// A reusable snapshot. Invalid descriptors keep the same error as json_decode.
+pub struct JsonValidator(Result<Shape<String>, Data>);
+
+impl JsonValidator {
+    pub fn prepare(descriptor: &Data) -> Self {
+        Self(Shape::read(descriptor, "$", false))
+    }
+
+    pub fn decode(&self, source: &str) -> Data {
+        outcome(match &self.0 {
+            Ok(shape) => shape.decode(source),
+            Err(error) => Err(error.clone()),
+        })
+    }
+}
+
+fn outcome(result: Result<Data, Data>) -> Data {
+    match result {
         Ok(value) => json!({ "ok": true, "value": value, "error": null }),
         Err(error) => json!({ "ok": false, "value": null, "error": error }),
     }
 }
 
-fn decode(source: &str, descriptor: &Data) -> Result<Data, Data> {
-    let shape = Shape::read(descriptor, "$", false)?;
-    let value = serde_json::from_str(source).map_err(|error| {
-        json!({
-            "kind": "malformed_json",
-            "operation": "json.decode",
-            "line": error.line(),
-            "column": error.column(),
-            "message": error.to_string(),
-        })
-    })?;
-    shape.validate(Some(&value), "$")?;
-    Ok(value)
-}
-
-struct Shape<'a> {
-    children: Children<'a>,
-    expected: &'a str,
+struct Shape<K> {
+    children: Children<K>,
+    expected: K,
     min_length: Option<u64>,
     max_length: Option<u64>,
     optional: bool,
     nullable: bool,
 }
 
-enum Children<'a> {
+enum Children<K> {
     None,
-    Fields(BTreeMap<&'a str, Shape<'a>>),
-    Items(Box<Shape<'a>>),
+    Fields(BTreeMap<K, Shape<K>>),
+    Items(Box<Shape<K>>),
 }
 
-impl<'a> Shape<'a> {
-    fn read(descriptor: &'a Data, path: &str, field: bool) -> Result<Self, Data> {
+impl<K: Ord + AsRef<str>> Shape<K> {
+    fn read<'a>(descriptor: &'a Data, path: &str, field: bool) -> Result<Self, Data>
+    where
+        K: From<&'a str>,
+    {
         let invalid = |message: &str| {
             json!({
                 "kind": "invalid_shape",
@@ -90,7 +98,7 @@ impl<'a> Shape<'a> {
                         .iter()
                         .map(|(key, value)| {
                             Shape::read(value, &field_path(path, key), true)
-                                .map(|shape| (key.as_str(), shape))
+                                .map(|shape| (K::from(key.as_str()), shape))
                         })
                         .collect::<Result<_, _>>()?,
                 )
@@ -122,10 +130,24 @@ impl<'a> Shape<'a> {
             min_length,
             max_length,
             children,
-            expected,
+            expected: K::from(expected),
             optional: flag("optional")?,
             nullable: flag("nullable")?,
         })
+    }
+
+    fn decode(&self, source: &str) -> Result<Data, Data> {
+        let value = serde_json::from_str(source).map_err(|error| {
+            json!({
+                "kind": "malformed_json",
+                "operation": "json.decode",
+                "line": error.line(),
+                "column": error.column(),
+                "message": error.to_string(),
+            })
+        })?;
+        self.validate(Some(&value), "$")?;
+        Ok(value)
     }
 
     fn validate(&self, value: Option<&Data>, path: &str) -> Result<(), Data> {
@@ -134,7 +156,7 @@ impl<'a> Shape<'a> {
                 "kind": kind,
                 "operation": "json.decode",
                 "path": path,
-                "expected": self.expected,
+                "expected": self.expected.as_ref(),
                 "actual": actual,
             })
         };
@@ -155,7 +177,7 @@ impl<'a> Shape<'a> {
             Data::Array(_) => "array",
             Data::Object(_) => "object",
         };
-        if actual != self.expected {
+        if actual != self.expected.as_ref() {
             return Err(failure("type_mismatch", actual));
         }
         if let Some(text) = value
@@ -175,7 +197,7 @@ impl<'a> Shape<'a> {
         match (&self.children, value) {
             (Children::Fields(fields), Data::Object(object)) => {
                 for (key, shape) in fields {
-                    shape.validate(object.get(*key), &field_path(path, key))?;
+                    shape.validate(object.get(key.as_ref()), &field_path(path, key.as_ref()))?;
                 }
             }
             (Children::Items(shape), Data::Array(items)) => {
@@ -234,4 +256,32 @@ mod tests {
             );
         }
     }
+}
+
+#[test]
+fn snapshot_keeps_nested_paths_and_outcomes_after_descriptor_edits() {
+    let mut shape = json!({"type":"array","items":{"type":"object","fields":{
+        "display name":{"type":"str","minLength":1,"maxLength":2},
+        "alias":{"type":"str","optional":true,"nullable":true}
+    }}});
+    let original = shape.clone();
+    let validator = JsonValidator::prepare(&shape);
+    shape["items"]["fields"]["display name"]["maxLength"] = json!(1);
+    let valid = r#"[{"display name":"é🙂","alias":null}]"#;
+    assert_ne!(validator.decode(valid), json_decode(valid, &shape));
+    for payload in [
+        valid,
+        "[",
+        "null",
+        "[{}]",
+        r#"[{"display name":"x"},{"display name":"abc"}]"#,
+        r#"[{"display name":false}]"#,
+    ] {
+        assert_eq!(validator.decode(payload), json_decode(payload, &original));
+    }
+    let broken = json!({"type":"array"});
+    assert_eq!(
+        JsonValidator::prepare(&broken).decode("["),
+        json_decode("[", &broken)
+    );
 }
