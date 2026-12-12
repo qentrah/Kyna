@@ -11,6 +11,7 @@ import sys
 
 # Native calls and subscripts report the closing delimiter, arithmetic reports the operator.
 EXPECTED = {
+    "abs_overflow.kyna": ("KRT2204", 1, 40, ")"),
     "clamp_nan.kyna": ("KRT2205", 1, 43, ")"),
     "clamp_reversed.kyna": ("KRT2205", 1, 25, ")"),
     "array_out_of_bounds.kyna": ("KRT2104", 1, 21, "]"),

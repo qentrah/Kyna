@@ -532,8 +532,7 @@ impl<'s> Parser<'s> {
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
             let call = if bundled.is_some()
-                || matches!(name.text, "mathSin" | "mathCos" | "mathClamp")
-                    && builtin_at.text != name.text
+                || name.text.starts_with("math") && builtin_at.text != name.text
             {
                 self.call_builtin_at(name, args, builtin_at)?
             } else {
@@ -550,12 +549,14 @@ impl<'s> Parser<'s> {
         if let Some((runtime, params, result)) = super::builtins::signature(name.text, 0) {
             // Builtin values carry the same stable function identity and checked
             // signature as a named function. Overloads require a direct call.
-            if name.text == "mathClamp"
+            if super::builtins::math_overload(name.text).is_some()
                 || (1..=4).any(|arity| {
                     super::builtins::signature(name.text, arity) != Some((runtime, params, result))
                 })
             {
-                return Err(if bundled.is_some() || name.text == "mathClamp" {
+                return Err(if bundled.is_some()
+                    || super::builtins::math_overload(name.text).is_some()
+                {
                     builtin_at
                 } else {
                     name

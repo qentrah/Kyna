@@ -97,6 +97,11 @@ pub(super) fn bundled_member(namespace: &str, member: &str) -> Option<&'static s
 pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'static str> {
     Some(match (namespace, member) {
         ("math", "intDiv") => "intDiv",
+        ("math", "atan2") => "mathAtan2",
+        ("math", "acos") => "mathAcos",
+        ("math", "floor") => "mathFloor",
+        ("math", "abs") => "mathAbs",
+        ("math", "max") => "mathMax",
         ("math", "sin") => "mathSin",
         ("math", "cos") => "mathCos",
         ("math", "clamp") => "mathClamp",
@@ -141,6 +146,15 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
     })
 }
 
+pub(super) fn math_overload(name: &str) -> Option<(&'static str, usize, &'static str)> {
+    match name {
+        "mathAbs" => Some(("abs", 1, "@math.absInt")),
+        "mathMax" => Some(("max", 2, "@math.maxInt")),
+        "mathClamp" => Some(("clamp", 3, "@math.clampInt")),
+        _ => None,
+    }
+}
+
 pub(super) fn call<'s>(
     name: Token<'s>,
     args: Vec<Value>,
@@ -176,22 +190,23 @@ pub(super) fn call<'s>(
             Void,
         ));
     }
-    // Select a homogeneous clamp overload before unboxing dynamic operands.
-    // Keeping integer arguments in i64 avoids rounding values above 2^53.
-    let key = if name.text == "mathClamp" && args.len() == 3 {
+    // Select the overload before unboxing dynamic operands. Keep integer
+    // inputs in i64 so values above 2^53 are never rounded through f64.
+    let mut key = name.text;
+    if let Some((label, _, integer)) =
+        math_overload(key).filter(|(_, arity, _)| *arity == args.len())
+    {
         match args.iter().find(|v| v.ty != Type::Any).map(|v| v.ty) {
-            Some(Int) => "@math.clampInt",
+            Some(Int) => key = integer,
             None => {
                 return Err(at.coded(
                     "KSEM1205",
-                    "clamp needs an int or float argument to determine its type",
+                    format!("{label} needs an int or float argument to determine its type"),
                 ))
             }
-            _ => name.text,
+            _ => {}
         }
-    } else {
-        name.text
-    };
+    }
     let (runtime, params, result) = signature(key, args.len())
         .ok_or_else(|| at.error(format!("unknown function '{}'", name.text)))?;
     if params.len() != args.len() {
@@ -204,9 +219,7 @@ pub(super) fn call<'s>(
         .into_iter()
         .zip(params)
         .map(|(a, t)| {
-            let site = if matches!(name.text, "mathSin" | "mathCos" | "mathClamp")
-                && !a.tokens.is_empty()
-            {
+            let site = if name.text.starts_with("math") && !a.tokens.is_empty() {
                 token_at(a.tokens.start)
             } else {
                 at
@@ -239,6 +252,13 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "len" => ("value_len", &[Any], Int),
         "typeOf" => ("type_of", &[Any], Text),
         "intDiv" => ("int_div", &[Int, Int], Int),
+        "mathAtan2" => ("float_atan2", &[Float, Float], Float),
+        "mathAcos" => ("float_acos", &[Float], Float),
+        "mathFloor" => ("float_floor", &[Float], Float),
+        "mathAbs" => ("float_abs", &[Float], Float),
+        "@math.absInt" => ("int_abs", &[Int], Int),
+        "mathMax" => ("float_max", &[Float, Float], Float),
+        "@math.maxInt" => ("int_max", &[Int, Int], Int),
         "mathSin" => ("float_sin", &[Float], Float),
         "mathCos" => ("float_cos", &[Float], Float),
         "mathClamp" => ("float_clamp", &[Float, Float, Float], Float),

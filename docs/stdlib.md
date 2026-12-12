@@ -43,6 +43,9 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::math` | `intDiv` | `int_div` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
 | `std::math` | `sin` → `mathSin`, `cos` → `mathCos` | `float_sin`, `float_cos` |
+| `std::math` | `atan2` → `mathAtan2`, `acos` → `mathAcos` | `float_atan2`, `float_acos` |
+| `std::math` | `floor` → `mathFloor` | `float_floor` |
+| `std::math` | `abs` → `mathAbs`, `max` → `mathMax` | `int_abs`, `float_abs`, `int_max`, `float_max` |
 | `std::math` | `clamp` → `mathClamp` | `int_clamp`, `float_clamp` |
 | `std::os` | `name` → `osName`, `architecture` → `osArchitecture`, `cwd` → `osWorkingDirectory` | `os_name`, `os_architecture`, `working_directory` |
 | `std::process` | `env` → `processEnv`, `run` → `processRun`, `json` → `jsonParse`, `stringify` → `jsonStringify` | `process_env`, `process_run`, `service_json_parse`, `service_json_stringify` |
@@ -173,4 +176,26 @@ use std::math as m;
 const phase = 1.5707963267948966;
 print(m.sin(phase), m.cos(0.0));
 print(m.clamp(1.2, 0.0, 1.0), m.clamp(12, 0, 10));
+```
+
+### Vector math
+
+These [vector operations](https://github.com/qentrah/Kyna/issues/99) are available in native programs, the REPL and standalone WebAssembly. They replace hand-written angle approximations and rounding helpers.
+
+| Call | Result |
+| --- | --- |
+| `math.atan2(y, x)` | Signed angle in radians from the positive x-axis, from −π to π. Both inputs are floats. Pass y first. |
+| `math.acos(x)` | Angle in radians from 0 to π for a float in [−1, 1]. Returns NaN outside that interval. |
+| `math.floor(x)` | The greatest integer no larger than x, returned as a float. For example, −1.2 rounds to −2.0. |
+| `math.abs(x)` | Magnitude of an int or float, preserving its type. The minimum signed 64-bit integer overflows with `KRT2204` or traps in Wasm. |
+| `math.max(a, b)` | Larger of two ints or two floats. A NaN propagates. Positive zero wins a tie with negative zero. |
+
+Use a typed wrapper when passing an overloaded operation as a callback. As with clamp, at least one operand must have a known numeric type.
+
+```kyna
+fn heading(x: float, y: float): float {
+    return math.atan2(y, x);
+}
+print(heading(-1.0, 1.0));  # 2.35619
+print(math.floor(-1.2), math.max(math.abs(-7), 3));  # -2 7
 ```

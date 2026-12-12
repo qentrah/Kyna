@@ -125,30 +125,38 @@ fn wasm_scalar_abi_and_per_instance_state() {
         fn cosine(x: float): float {return math.cos(x);}
         fn limit(x: float, lo: float, hi: float): float {return math.clamp(x,lo,hi);}
         fn exact(x: int): int {return math.clamp(x,0,9007199254740993);}
+        fn heading(y:float,x:float):float{return math.atan2(y,x);}
+        fn angle(x:float):float{return math.acos(x);}
+        fn down(x:float):float{return math.floor(x);}
+        fn magnitude(x:float):float{return math.abs(x);}
+        fn larger(x:float,y:float):float{return math.max(x,y);}
+        fn positive(x:int):int{return math.max(math.abs(x),0);}
         fn clear(): void {total = 0;}"#,
     )
     .unwrap();
-    let output = build(
-        root,
-        &[
-            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
-        ],
-    )
-    .output()
-    .unwrap();
+    let exports = [
+        "add",
+        "flip",
+        "half",
+        "clear",
+        "sine",
+        "cosine",
+        "limit",
+        "exact",
+        "heading",
+        "angle",
+        "down",
+        "magnitude",
+        "larger",
+        "positive",
+    ];
+    let output = build(root, &exports).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(fs::read(root.join("lib.wasm"))
         .unwrap()
         .starts_with(b"\0asm"));
     let first = fs::read(root.join("lib.wasm")).unwrap();
-    let repeated = build(
-        root,
-        &[
-            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
-        ],
-    )
-    .output()
-    .unwrap();
+    let repeated = build(root, &exports).output().unwrap();
     assert!(repeated.status.success(), "{repeated:?}");
     assert!(
         first == fs::read(root.join("lib.wasm")).unwrap(),
@@ -180,6 +188,21 @@ fn wasm_scalar_abi_and_per_instance_state() {
             assert.ok(Math.abs(a.sine(x)-Math.sin(x)) < 1e-12);
             assert.ok(Math.abs(a.cosine(x)-Math.cos(x)) < 1e-12);
         }
+        for (const y of [-1,-0,0,1]) for (const x of [-1,-0,0,1]) {
+            const expected = Math.atan2(y,x);
+            if (expected === 0) assert.equal(a.heading(y,x),expected);
+            else assert.ok(Math.abs(a.heading(y,x)-expected)<1e-12);
+        }
+        for (const x of [-1,-0.5,0,0.5,1]) assert.ok(Math.abs(a.angle(x)-Math.acos(x))<1e-12);
+        assert.ok(Number.isNaN(a.angle(1.01)));
+        assert.equal(a.down(-1.1),-2);
+        assert.equal(a.magnitude(-0),0);
+        assert.equal(a.larger(-0,0),0);
+        assert.equal(a.larger(0,-0),0);
+        assert.ok(Number.isNaN(a.larger(NaN,1)));
+        assert.ok(Number.isNaN(a.larger(1,NaN)));
+        assert.equal(a.positive(-9007199254740993n),9007199254740993n);
+        assert.throws(()=>new WebAssembly.Instance(mod).exports.positive(-(1n<<63n)),WebAssembly.RuntimeError);
         assert.equal(a.exact(9007199254740994n),9007199254740993n);
         assert.equal(a.limit(Infinity,0,1),1);
         assert.equal(a.limit(-Infinity,0,1),0);
