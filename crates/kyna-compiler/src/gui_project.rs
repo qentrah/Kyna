@@ -86,8 +86,6 @@ pub(crate) fn build(
     science: bool,
     services: bool,
 ) -> Result<(), String> {
-    // rustc writes directly into this invocation's build directory. A shared
-    // Cargo target caches dependencies but never selects the executable to publish.
     let name = project
         .file_name()
         .and_then(|s| s.to_str())
@@ -108,6 +106,8 @@ pub(crate) fn build(
     if services && !gui && !science {
         // A stable source path lets Cargo reuse both the services crate and the
         // linked application. Hold the target lock until our private copy exists.
+        // Older compilers build different path dependencies with the same
+        // Cargo package identities. Keep their artifacts out of this target.
         let server = target.join("kyna-server-project");
         write(&server, code, false, false, true).map_err(|e| e.to_string())?;
         let output = Command::new(cargo)
@@ -121,7 +121,7 @@ pub(crate) fn build(
                 "--message-format=json-render-diagnostics",
                 "--target-dir",
             ])
-            .arg(&target)
+            .arg(server.join("target"))
             .output()
             .map_err(|e| format!("cannot start Cargo for native build: {e}"))?;
         if !output.status.success() {

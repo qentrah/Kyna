@@ -16,6 +16,7 @@ import time
 
 class Upstream(ThreadingHTTPServer):
     accepts = 0
+    requests = 0
 
     def get_request(self):
         client, address = super().get_request()
@@ -30,6 +31,7 @@ class Reply(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        self.server.requests += 1
         initial = self.path == "/initial"
         expected = "test-only" if initial else None
         clean = self.headers.get("Authorization") == expected and "Cookie" not in self.headers
@@ -91,10 +93,13 @@ print("ok");
         for i in range(9 if args.baseline else 2):
             for label in list(binaries)[::(-1 if i % 2 else 1)]:
                 start_count = server.accepts
+                start_requests = server.requests
                 start = time.perf_counter_ns()
                 reply = subprocess.check_output([binaries[label]], timeout=15)
                 ms = (time.perf_counter_ns() - start) / 1e6
                 connections = server.accepts - start_count
+                if server.requests - start_requests != 64:
+                    raise RuntimeError(f"{label}: expected 64 requests")
                 if reply.strip() != b"ok" or (label == "current" and connections != 1):
                     raise RuntimeError(f"{label}: {connections} connections, output {reply!r}")
                 if i:
