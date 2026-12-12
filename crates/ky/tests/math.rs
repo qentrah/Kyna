@@ -14,6 +14,7 @@ const large: int = m.clamp(9007199254740993, 1, 9007199254740994);
 const middle: float = mathClamp(0.25, 0.0, 1.0);
 print(large, middle, m.sin(0.0), mathCos(0.0), math.sin(-1.5707963267948966), m.cos(3.141592653589793));
 print(m.atan2(1.0,-1.0), mathAcos(0.0), math.floor(-1.1), m.abs(-2.5), m.max(-3.0,-2.0));
+print(m.exp(0.0), mathExp(-1.0), math.exp(1.0), math.exp(-1000.0));
 const exact: int = math.max(math.abs(-9007199254740993),9007199254740992);
 print(exact, math.floor(1.9));
 print(m.clamp(-3,0,9),m.clamp(10,0,9),m.clamp(1.0,1.0,1.0));"#;
@@ -38,6 +39,7 @@ print(m.clamp(-3,0,9),m.clamp(10,0,9),m.clamp(1.0,1.0,1.0));"#;
         assert!(text.contains("9007199254740993 0.25 0 1 -1 -1"), "{text}");
         assert!(text.contains("2.35619 1.5708 -2 2.5 -2"), "{text}");
         assert!(text.contains("9007199254740993 1"), "{text}");
+        assert!(text.contains("1 0.367879 2.71828 0"), "{text}");
         assert!(text.contains("0 9 1"), "{text}");
     }
 }
@@ -51,6 +53,8 @@ fn math_errors_select_the_argument_or_member() {
         ("math.floor(42);", "42", "KSEM1205"),
         ("math.max(0, 1.0);", "1.0", "KSEM1205"),
         ("math.abs(false);", "false", "KSEM1205"),
+        ("math.exp(1);", "1", "KSEM1205"),
+        ("math.exp();", "exp", "KSEM1204"),
         ("math.acos();", "acos", "KSEM1204"),
         ("math.cos(42);", "42", "KSEM1205"),
         ("math.clamp(0.5, 2, 1.0);", "2", "KSEM1205"),

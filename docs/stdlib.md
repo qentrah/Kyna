@@ -45,6 +45,7 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::math` | `intDiv` | `int_div` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
 | `std::math` | `sin` → `mathSin`, `cos` → `mathCos` | `float_sin`, `float_cos` |
+| `std::math` | `exp` → `mathExp` | `float_exp` |
 | `std::math` | `atan2` → `mathAtan2`, `acos` → `mathAcos` | `float_atan2`, `float_acos` |
 | `std::math` | `floor` → `mathFloor` | `float_floor` |
 | `std::math` | `abs` → `mathAbs`, `max` → `mathMax` | `int_abs`, `float_abs`, `int_max`, `float_max` |
@@ -179,6 +180,19 @@ const phase = 1.5707963267948966;
 print(m.sin(phase), m.cos(0.0));
 print(m.clamp(1.2, 0.0, 1.0), m.clamp(12, 0, 10));
 ```
+
+### Exponential decay
+
+[`math.exp(x: float): float`](https://github.com/qentrah/Kyna/issues/105) computes e raised to x. It uses Rust's floating-point exponential in native programs, the REPL and standalone Wasm. No host math import or custom polynomial is needed. Overflow returns positive infinity, sufficiently negative inputs round to zero, and NaN propagates.
+
+```kyna
+fn decay(rate: float, elapsed: float): float {
+    return math.exp(-rate * elapsed);
+}
+print(decay(4.0, 0.25));  # 0.367879
+```
+
+Use `mathExp(x)` for a direct call or `m.exp(x)` after `use std::math as m;`.
 
 ### Vector math
 

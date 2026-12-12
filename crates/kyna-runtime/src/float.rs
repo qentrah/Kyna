@@ -109,6 +109,11 @@ pub fn float_atan2(y: Float, x: Float) -> Float {
 }
 
 #[inline]
+pub fn float_exp(value: Float) -> Float {
+    Float(value.0.exp())
+}
+
+#[inline]
 pub fn float_acos(value: Float) -> Float {
     Float(value.0.acos())
 }

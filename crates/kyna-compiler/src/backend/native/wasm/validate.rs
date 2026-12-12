@@ -103,6 +103,7 @@ impl Check<'_> {
                     | "float_sqrt"
                     | "float_sin"
                     | "float_atan2"
+                    | "float_exp"
                     | "float_acos"
                     | "float_floor"
                     | "float_abs"

@@ -103,6 +103,7 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
     Some(match (namespace, member) {
         ("math", "intDiv") => "intDiv",
         ("math", "atan2") => "mathAtan2",
+        ("math", "exp") => "mathExp",
         ("math", "acos") => "mathAcos",
         ("math", "floor") => "mathFloor",
         ("math", "abs") => "mathAbs",
@@ -260,6 +261,7 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "typeOf" => ("type_of", &[Any], Text),
         "intDiv" => ("int_div", &[Int, Int], Int),
         "mathAtan2" => ("float_atan2", &[Float, Float], Float),
+        "mathExp" => ("float_exp", &[Float], Float),
         "mathAcos" => ("float_acos", &[Float], Float),
         "mathFloor" => ("float_floor", &[Float], Float),
         "mathAbs" => ("float_abs", &[Float], Float),

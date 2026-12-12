@@ -137,6 +137,7 @@ fn wasm_scalar_abi_and_per_instance_state() {
         fn limit(x: float, lo: float, hi: float): float {return math.clamp(x,lo,hi);}
         fn exact(x: int): int {return math.clamp(x,0,9007199254740993);}
         fn heading(y:float,x:float):float{return math.atan2(y,x);}
+        fn exponential(x:float):float{return math.exp(x);}
         fn angle(x:float):float{return math.acos(x);}
         fn down(x:float):float{return math.floor(x);}
         fn magnitude(x:float):float{return math.abs(x);}
@@ -166,6 +167,7 @@ fn wasm_scalar_abi_and_per_instance_state() {
         "limit",
         "exact",
         "heading",
+        "exponential",
         "angle",
         "down",
         "magnitude",
@@ -246,6 +248,14 @@ fn wasm_scalar_abi_and_per_instance_state() {
             else assert.ok(Math.abs(a.heading(y,x)-expected)<1e-12);
         }
         for (const x of [-1,-0.5,0,0.5,1]) assert.ok(Math.abs(a.angle(x)-Math.acos(x))<1e-12);
+        for (const x of [-700,-60,-1,-0.125,0,0.125,1,60,700]) {
+            const expected = Math.exp(x);
+            assert.ok(Math.abs(a.exponential(x)-expected) <= 2*Number.EPSILON*expected);
+        }
+        assert.equal(a.exponential(-1000),0);
+        assert.equal(a.exponential(1000),Infinity);
+        assert.equal(a.exponential(-Infinity),0);
+        assert.ok(Number.isNaN(a.exponential(NaN)));
         assert.ok(Number.isNaN(a.angle(1.01)));
         assert.equal(a.down(-1.1),-2);
         assert.equal(a.magnitude(-0),0);
