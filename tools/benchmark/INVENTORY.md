@@ -31,3 +31,7 @@ Each row below is one archived workload on its own terms. Times are median milli
 | [Persist 12 tasks](todo/results.json) | 4.72 | 3.51 | 3.33 | — | 20.83 | 25.68 |
 
 ¹ The C++ trial-division sample is from a separate run. The values in this table are historical. The fresh checking, build and launch experiment is documented in the [phase report](phases/REPORT.md).
+
+### Matched module layouts
+
+Run `python3 tools/benchmark/check_layouts.py --ky target/debug/ky --output target/layouts.json` for [#74](https://github.com/qentrah/Kyna/issues/74). Each variant defines 256 functions in one or nine files. Each must print 36 and reject the same boolean argument. The first and six repeated invocations each launch a fresh process. OS caches can persist. Rust writes metadata while Kyna checks without an output file. Go is excluded pending a comparable check operation.
