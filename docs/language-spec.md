@@ -41,6 +41,19 @@ bindings and keep `var` or an annotation when explicitly declaring a local.
 Use `const` for immutable bindings. The legacy spellings `let`, `set`, and
 `func` remain aliases of `var`, `const`, and `fn`.
 
+A bare assignment inside a function that would create a local with the
+same name as a later module binding in the same file reports
+[`KSEM1105`](https://github.com/qentrah/Kyna/issues/106). Move the module
+declaration above the function to update shared state. Use `var route = 2.0;`
+or `route: float = 2.0;` inside the function to declare a separate local.
+
+```kyna
+var route = 0.0;
+fn request(): void { route = 2.0; }
+request();
+print(route);  # 2
+```
+
 A misspelled assignment target such as `coutn = count + 1;` can create a
 second binding. Kyna currently accepts that statement without an unused-name
 warning. Keep initialization at the declaration. Separate `declare` and

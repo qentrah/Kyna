@@ -20,6 +20,8 @@ pub(super) struct Parser<'s> {
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
     pending_assignment: Option<usize>,
+    // First bare local declaration per name, scoped to one linked source file.
+    implicit_locals: HashMap<&'s str, usize>,
     pub(super) operand_depth: usize,
     pub(super) globals: Scope<'s>,
     private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
@@ -60,6 +62,7 @@ pub(super) fn program<'s>(
         cursor: 0,
         expression_start: 0,
         pending_assignment: None,
+        implicit_locals: HashMap::new(),
         operand_depth: 0,
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
@@ -167,6 +170,7 @@ pub(super) fn program<'s>(
             .is_some()
         {
             p.bundled.clear();
+            p.implicit_locals.clear();
         }
         if let Some(import) = imports.get(&start) {
             let alias = import.alias.text;
@@ -723,6 +727,15 @@ impl<'s> Parser<'s> {
     ) -> Result<Stmt, Diagnostic> {
         let ty = binding.ty;
         if global {
+            if let Some(&index) = self.implicit_locals.get(name.text) {
+                let local = self.tokens[index];
+                let mut error = local.coded(
+                    "KSEM1105",
+                    "this assignment creates a local before the module binding is declared. Move the module declaration earlier or add 'var' to declare a local",
+                );
+                error.binding_origin = Some(Box::new(name.location()));
+                return Err(error);
+            }
             let id = self.globals.insert(name, binding)?;
             if matches!(
                 ty,
@@ -766,6 +779,9 @@ impl<'s> Parser<'s> {
             }
         }
         self.check_declaration_name(name, global)?;
+        if !annotated && !global && self.result.is_some() {
+            self.implicit_locals.entry(name.text).or_insert(origin);
+        }
         let annotation = if annotated {
             Some(self.type_name()?)
         } else {

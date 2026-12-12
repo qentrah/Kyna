@@ -26,6 +26,7 @@ fn reject_invalid_abi_and_host_operations_before_publishing() {
             vec!["missing"],
             "KSEM1507",
         ),
+        ("fn request():void {route=2.0;} var route=0.0; fn test():float {request();return route;}",vec!["test"],"KSEM1105"),
         (pure, vec![], "KWASM1001"),
         (pure, vec!["unknown"], "KWASM1001"),
         (pure, vec!["value", "value"], "KWASM1001"),
@@ -128,6 +129,9 @@ fn wasm_scalar_abi_and_per_instance_state() {
         fn slot(p:Params):int {var g=p.group;if(g==null){return 0;}return g;}
         fn omitted():int {var p:Params={limit:1};return slot(p);}
         fn present():int {return slot({limit:1,group:42});}
+        var route=0.0;
+        fn request():void {route=2.0;}
+        fn readRoute():float {return route;}
         var total = 7;
         fn add(x: int): int { total = total + twice(x); return total; }
         fn flip(x: bool): bool { return !x; }
@@ -173,6 +177,8 @@ fn wasm_scalar_abi_and_per_instance_state() {
         "magnitude",
         "larger",
         "positive",
+        "request",
+        "readRoute",
         "emptyFilter",
         "omitted",
         "present",
@@ -208,6 +214,9 @@ fn wasm_scalar_abi_and_per_instance_state() {
         assert.deepEqual(WebAssembly.Module.imports(mod), []);
         const a = new WebAssembly.Instance(mod).exports, b = new WebAssembly.Instance(mod).exports;
         assert.equal(a.twice, undefined);
+        a.request();
+        assert.equal(a.readRoute(),2);
+        assert.equal(b.readRoute(),0);
         assert.equal(a.emptyFilter(),0n);
         assert.equal(a.omitted(),0n);
         assert.equal(a.present(),42n);
