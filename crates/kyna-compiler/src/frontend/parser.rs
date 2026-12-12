@@ -144,6 +144,7 @@ pub(super) fn program<'s>(
     p.cursor = 0;
     p.top_function_count = p.signatures.len();
     let mut program = Program {
+        array_elements: Vec::new(),
         sites: Vec::new(),
         body_offsets: Vec::new(),
         private_scalars: Default::default(),
@@ -256,6 +257,7 @@ pub(super) fn program<'s>(
     }
     program.private_scalars = p.private_scalars;
     program.sites = p.sites;
+    program.array_elements = p.contracts.elements;
     program.cells = p.cells;
     program.functions.extend(
         p.extra

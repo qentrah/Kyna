@@ -61,7 +61,7 @@ pub fn compile_linked(
 
 pub use backend::wasm::WasmError;
 impl CheckedProgram {
-    /// Build a standalone WebAssembly library with explicit scalar exports.
+    /// Build a standalone WebAssembly library with explicit scalar and float snapshot exports.
     pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), WasmError> {
         self.build_linked_wasm(output, exports, None)
     }

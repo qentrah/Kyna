@@ -103,6 +103,7 @@ pub struct PrivateBinding {
 
 #[derive(Debug)]
 pub struct Program {
+    pub(crate) array_elements: Vec<Type>,
     pub sites: Vec<SourceLocation>,
     pub body_offsets: Vec<usize>,
     pub private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,

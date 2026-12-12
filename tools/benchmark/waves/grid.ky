@@ -23,3 +23,5 @@ fn step(): void {
         h[k] = h[k] + v[k];
     }
 }
+
+fn snapshot(): array<float> { return h; }

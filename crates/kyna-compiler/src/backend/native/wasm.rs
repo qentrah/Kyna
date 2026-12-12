@@ -1,4 +1,4 @@
-//! Scalar-only library ABI. Arrays and objects stay private to the instance.
+//! Scalar ABI with checked copies of explicitly exported float arrays.
 mod validate;
 use super::{BuildDir, Program};
 use crate::frontend::{Declaration, SourceLocation, Type};
@@ -58,6 +58,7 @@ fn wrappers(
             };
         }\n",
     );
+    let mut snapshot = false;
     let mut seen = HashSet::new();
     if names.is_empty() {
         return Err(WasmError::at(
@@ -94,7 +95,7 @@ fn wrappers(
             .find(|(_, f)| f.name == linked && declaration.is_some())
             .ok_or_else(|| error(format!("no entry function '{name}' to export")))?;
         let invalid = || {
-            error(format!("'{name}' requires int, float or bool parameters and a scalar or void result for WebAssembly"))
+            error(format!("'{name}' requires int, float or bool parameters and a scalar, void or array<float> result for WebAssembly"))
         };
         write!(
             code,
@@ -110,6 +111,12 @@ fn wrappers(
                 _ => format!("p{index}"),
             };
             write!(args, ",{arg}").unwrap();
+        }
+        if matches!(function.result, Type::List(index) if program.array_elements[index] == Type::Float)
+        {
+            snapshot = true;
+            writeln!(code, "capacity:i64)->i64 {{STATE.with(|g|snapshot_f64(f{id}::<false>(g,0{args}),capacity))}}").unwrap();
+            continue;
         }
         let result = if function.result == Type::Void {
             "()"
@@ -127,6 +134,9 @@ fn wrappers(
             ")-> {result} {{STATE.with(|g|{{ f{id}::<false>(g,0{args}){convert} }})}}"
         )
         .unwrap();
+    }
+    if snapshot {
+        code.push_str(include_str!("wasm/snapshot.rs.in"));
     }
     Ok(code)
 }
