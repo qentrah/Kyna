@@ -1,20 +1,14 @@
-# Comparing buffered HTTP proxies
+# HTTP proxy comparison
 
-From the repository root, build the local CLI and run the comparison on Unix with Python 3, Go and Rust installed.
+Run from the repository root on Unix with Python 3, Cargo and Go installed.
 
 ```sh
-cargo build --locked -p ky
-python3 tools/benchmark/http_compare/compare.py target/debug/ky /tmp/http-results.json
+python3 tools/benchmark/http_compare/compare.py target/debug/ky target/http.json
+python3 tools/benchmark/http_compare/chart.py target/http.json target/http.html
 ```
 
-The runner builds a native Kyna program, a Rust tiny_http/ureq proxy and a Go net/http proxy. All three fetch the same ASCII response into memory before returning it. A Python client opens a fresh downstream connection for every request. Each server warms up with twenty requests. The runner checks the status, full response body and continued reuse of the upstream TCP connection. Each payload runs in all six permutations of server order. Builds finish before timing begins.
+The runner builds the workspace debug CLI and confirms its identity. It records Git revision and dirty state, generated Kyna source, profiles, CLI and executable SHA-256 digests, tool versions and invocation. Run on a clean checkout with output under target. Keep [historical data](REPORT.md) separate because it included unpublished runtime changes ([#68](https://github.com/qentrah/Kyna/issues/68)).
 
-The JSON preserves individual runs. Throughput includes the client, server and loopback upstream. The p95 is the nearest-rank percentile of end-to-end request times within a run. Process CPU is user plus system time for the server child from launch through exit, including warmup. Compare CPU within the same workload. The Rust reference handles one request at a time, matching the sequential client. These results only describe the buffered forwarding path and do not measure concurrent scheduling.
+The default six rounds rotate through every order. Use `--rounds 1` for smoke testing or `--baseline path/to/older/ky` for alternating paired Kyna runs ([#66](https://github.com/qentrah/Kyna/issues/66)). Each binary serves local and forwarded 2-byte and 128 KiB payloads. One or three closed-loop clients each warm up 20 times, then open a fresh downstream connection per request. Each response must match in full. Sequential forwarding must reuse its upstream socket. Three clients can add at most two connections after warmup. Any failure aborts the report.
 
-The Go reference explicitly sets Content-Length after buffering so that large replies use fixed-length framing, matching the Kyna and Rust responses. The comparison excludes the middleware, authentication, gated scheduling and saturation probes in the separate Kyna HTTP suite.
-
-Render a visual summary with `python3 tools/benchmark/http_compare/chart.py /tmp/http-results.json /tmp/http-results.html`. Bar lengths are normalized separately within each workload and metric.
-
-See the [measured results and comparison chart](REPORT.md). The recorded run used an experimental client. Kyna now pools connections per runtime thread using the existing Rust HTTP library. Request headers and timeouts remain local to each call. The Cargo build cache contains generated service source, so keep it private to the build user.
-
-To reproduce the [connection reuse check](https://github.com/qentrah/Kyna/issues/61), run `python3 tests/tooling/verify_http_pool.py target/debug/ky`. Pass `--baseline /path/to/previous/ky --output /tmp/pool.json` for alternating measurements. The test verifies edited service rebuilds, checks that credentials and cookies stay isolated, and counts upstream TCP connections for 64 requests per process.
+Rust has three handler workers, Go limits active handlers to three and Kyna dispatches one at a time. The driver admits at most three requests across all implementations. Metrics include throughput, p95 and p99 end-to-end latency and child CPU including startup and warmup. CPU excludes the driver and upstream. A separate probe holds the first upstream response for about 100 ms and releases the second at 50 ms. It measures upstream waits and checks whether the second request and health complete before the first release. Health latency includes queueing, socket and handler time. Scheduler time alone is unavailable. See [#67](https://github.com/qentrah/Kyna/issues/67) and [#60](https://github.com/qentrah/Kyna/issues/60).

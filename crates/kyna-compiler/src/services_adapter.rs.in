@@ -143,8 +143,12 @@ pub fn service_xml_stringify(o: Object) -> Text {
 
 fn request_response(url: Text, options: Object) -> Result<Object, kyna_services::RequestError> {
     let data = kyna_services::request(&url, &service_data(&options.into())?)?;
-    let body: Text = data["__kynaResponseBody"].as_str().unwrap().into();
     let response = Object::from_value(service_value(data));
+    // Reuse the converted text without retaining the response in its own closures.
+    let body = match response.0.borrow().get("__kynaResponseBody") {
+        Some(Value::Text(text)) => text.clone(),
+        _ => unreachable!("service response must contain a text body"),
+    };
     let text = body.clone();
     // Creating a closure can run the collector, which reads live object maps.
     let read_text = closure(0, vec![], move |_, _, _, _| Value::Text(text.clone()));
