@@ -36,6 +36,16 @@ fn run(n:int):void {
     try {
         for(var i=0;i<bins[k];i=i+1) {a[pos]=k;pos=pos+1;}
     } catch(e) {print(e.code,pos,a[3]);}
+    var repeated: array<int> = [1,1,1,1];
+    bins[1]=9223372036854775805;
+    try {
+        for(var i=0;i<len(repeated);i=i+1) {const x=repeated[i];bins[x]=bins[x]+1;}
+    } catch(e) {print(e.code,bins[1]);}
+    var mixed: array<int> = [0,1,0,1,1,1,1,1];
+    bins[1]=9223372036854775803;
+    try {
+        for(var i=0;i<len(mixed);i=i+1) {const x=mixed[i];bins[x]=bins[x]+1;}
+    } catch(e) {print(e.code,bins[0],bins[1]);}
     bins[1]=9223372036854775807;
     for(var i=0;i<len(keys);i=i+1) {const x=keys[i];bins[x]=bins[x]+1;}
 }
@@ -69,7 +79,9 @@ run(5);
                 "KRT2104 true 2 2 3 5",
                 "KRT2104 4",
                 "KRT2104 2 1",
-                "KRT2104 4 0"
+                "KRT2104 4 0",
+                "KRT2204 9223372036854775807",
+                "KRT2204 4 9223372036854775807"
             ]
         );
         if mode == "json" {

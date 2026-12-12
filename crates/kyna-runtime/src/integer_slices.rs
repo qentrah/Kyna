@@ -118,7 +118,25 @@ pub fn local_int_fill_run(a: &mut [i64], cursor: &mut i64, count: i64, value: i6
     let Some(run) = a.get_mut(lo..hi) else {
         return false;
     };
-    run.fill(value);
+    // Two overlapping stores cover a short run without a scalar tail.
+    // Both windows stay within the checked destination.
+    match run.len() {
+        1 => run[0] = value,
+        2..=3 => {
+            run[0] = value;
+            run[1] = value;
+            run[run.len() - 1] = value;
+        }
+        4..=7 => {
+            run.first_chunk_mut::<4>().unwrap().fill(value);
+            run.last_chunk_mut::<4>().unwrap().fill(value);
+        }
+        8..=15 => {
+            run.first_chunk_mut::<8>().unwrap().fill(value);
+            run.last_chunk_mut::<8>().unwrap().fill(value);
+        }
+        _ => run.fill(value),
+    }
     *cursor = end;
     true
 }
@@ -130,9 +148,42 @@ pub fn local_int_histogram(input: &[i64], limit: i64, bins: &mut [i64]) -> bool 
     let Some(keys) = usize::try_from(limit).ok().and_then(|n| input.get(..n)) else {
         return false;
     };
-    for &key in keys {
+    // Coalesce equal keys only when the whole increment fits. Otherwise
+    // replay each addition so a caught overflow sees all successful writes.
+    let increment = |bins: &mut [i64], key| {
         let count = local_scalar_read(bins, key);
         local_scalar_write(bins, key, add(count, 1));
+    };
+    // A repeated prefix suggests clustered data. Count the actual runs,
+    // including those that cross block boundaries.
+    if matches!(keys, [a, b, c, ..] if a == b && b == c) {
+        for run in keys.chunk_by(|a, b| a == b) {
+            let key = run[0];
+            if let Some(next) = local_scalar_read(bins, key).checked_add(run.len() as i64) {
+                local_scalar_write(bins, key, next);
+            } else {
+                for &key in run {
+                    increment(bins, key);
+                }
+            }
+        }
+        return true;
+    }
+    let (blocks, tail) = keys.as_chunks::<4>();
+    for block in blocks {
+        let [a, b, c, d] = *block;
+        if (a == b) & (a == c) & (a == d) {
+            if let Some(next) = local_scalar_read(bins, a).checked_add(4) {
+                local_scalar_write(bins, a, next);
+                continue;
+            }
+        }
+        for &key in block {
+            increment(bins, key);
+        }
+    }
+    for &key in tail {
+        increment(bins, key);
     }
     true
 }

@@ -108,3 +108,28 @@ fn matches_independent_strided_sorts_including_the_search_cutoff() {
         assert_eq!(actual, input);
     }
 }
+
+#[test]
+fn fill_runs_leave_neighbors_intact_and_histograms_preserve_tails() {
+    for n in 0..=33 {
+        let mut output = [-1; 40];
+        let mut pos = 3;
+        assert!(local_int_fill_run(&mut output, &mut pos, n, i64::MIN));
+        let mut expected = [-1; 40];
+        expected[3..3 + n as usize].fill(i64::MIN);
+        assert_eq!(output, expected);
+        assert_eq!(pos, n + 3);
+    }
+    let keys = [1, 1, 1, 1, 0, 2, 0, 2, 0, 0, 0, 0, 1, 2, 2];
+    for keys in [&keys[..], &keys[4..]] {
+        for n in 0..=keys.len() {
+            let mut bins = [-4, i64::MAX - 5, 7];
+            let mut expected = bins;
+            for &key in &keys[..n] {
+                expected[key as usize] += 1;
+            }
+            assert!(kyna_runtime::local_int_histogram(keys, n as i64, &mut bins));
+            assert_eq!(bins, expected);
+        }
+    }
+}
