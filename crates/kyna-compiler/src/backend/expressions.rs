@@ -296,6 +296,18 @@ pub(super) fn emit_array_index(
     key: &Expr,
     borrow_local: bool,
 ) {
+    if let Some(slot) = super::loop_arrays::global_array(array)
+        .filter(|slot| out.frame.cached_arrays.contains(slot))
+    {
+        // A skipped loop or untaken branch must never read an uninitialized global.
+        write!(
+            out,
+            "rt::{method}(cached{slot}.get_or_init(||rt::coerce(globals.get({slot}))),"
+        )
+        .unwrap();
+        emit_expr(out, key);
+        return;
+    }
     write!(out, "rt::{method}(&(").unwrap();
     // Rust borrows an uncaptured local directly. Other expressions still
     // produce an owned temporary before the key expression is evaluated.

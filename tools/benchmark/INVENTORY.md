@@ -4,6 +4,7 @@ See the [integrated compiler measurements](../../docs/performance/compiler-integ
 
 | Question | Runner or report | Language coverage and limits |
 |---|---|---|
+| How much do checked global array accesses cost? | [Wave grid](waves/README.md) | Standalone Kyna Wasm, alternating builds with an independent JavaScript reference. |
 | How expensive is a checked orientation call? | [Geometry measurements](geometry/README.md) | Native Kyna and direct Rust, process startup measured separately. |
 | Which stages did my local edit affect? | [Local runner](local/README.md) | Kyna type-heavy check, prime build and execution, interactive arithmetic, headless GUI, science and service probes. |
 | What do check, build and launch cost on the same machine? | [Phase comparison](phases/REPORT.md) | Kyna and Rust checking; Kyna, Rust and Go building and launching the prime counter. |
