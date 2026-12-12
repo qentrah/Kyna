@@ -120,6 +120,11 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_boxed(out, k);
             out.push(')');
         }
+        Expr::OptionalMember(x, k) => {
+            out.push_str("rt::optional_member(");
+            emit_boxed(out, x);
+            write!(out, ",{k:?})").unwrap();
+        }
         Expr::Member(x, k) => {
             out.push_str("rt::member(");
             emit_boxed(out, x);
@@ -291,6 +296,18 @@ pub(super) fn emit_array_index(
     key: &Expr,
     borrow_local: bool,
 ) {
+    if let Some(slot) = super::loop_arrays::global_array(array)
+        .filter(|slot| out.frame.cached_arrays.contains(slot))
+    {
+        // A skipped loop or untaken branch must never read an uninitialized global.
+        write!(
+            out,
+            "rt::{method}(cached{slot}.get_or_init(||rt::coerce(globals.get({slot}))),"
+        )
+        .unwrap();
+        emit_expr(out, key);
+        return;
+    }
     write!(out, "rt::{method}(&(").unwrap();
     // Rust borrows an uncaptured local directly. Other expressions still
     // produce an owned temporary before the key expression is evaluated.

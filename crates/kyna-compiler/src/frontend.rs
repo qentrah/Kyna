@@ -167,6 +167,7 @@ pub enum Expr {
     Instance(String, Vec<(String, Expr)>, Vec<(String, usize)>),
     Index(Box<Expr>, Box<Expr>, bool),
     Member(Box<Expr>, String),
+    OptionalMember(Box<Expr>, String),
     BoxValue(Box<Expr>),
     UnboxValue(Type, Box<Expr>),
     DynamicBinary(BinaryOp, Box<Expr>, Box<Expr>),

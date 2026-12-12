@@ -21,6 +21,12 @@ fn reject_invalid_abi_and_host_operations_before_publishing() {
     fs::write(&file, "keep").unwrap();
     let pure = "fn value(): int {return 1;}";
     for (text, names, expected) in [
+        (
+            r#"fn missing():int {return textFind("Az","B");}"#,
+            vec!["missing"],
+            "KSEM1507",
+        ),
+        ("fn request():void {route=2.0;} var route=0.0; fn test():float {request();return route;}",vec!["test"],"KSEM1105"),
         (pure, vec![], "KWASM1001"),
         (pure, vec!["unknown"], "KWASM1001"),
         (pure, vec!["value", "value"], "KWASM1001"),
@@ -117,6 +123,15 @@ fn wasm_scalar_abi_and_per_instance_state() {
     fs::write(
         root.join("main.ky"),
         r#"import { twice } from "./dep.ky";
+        intf Filter {include:array<int>;group?:int;}
+        fn emptyFilter():int {var p:Filter={include:[]};return len(p.include);}
+        intf Params {limit:int;group?:int;}
+        fn slot(p:Params):int {var g=p.group;if(g==null){return 0;}return g;}
+        fn omitted():int {var p:Params={limit:1};return slot(p);}
+        fn present():int {return slot({limit:1,group:42});}
+        var route=0.0;
+        fn request():void {route=2.0;}
+        fn readRoute():float {return route;}
         var total = 7;
         fn add(x: int): int { total = total + twice(x); return total; }
         fn flip(x: bool): bool { return !x; }
@@ -125,30 +140,61 @@ fn wasm_scalar_abi_and_per_instance_state() {
         fn cosine(x: float): float {return math.cos(x);}
         fn limit(x: float, lo: float, hi: float): float {return math.clamp(x,lo,hi);}
         fn exact(x: int): int {return math.clamp(x,0,9007199254740993);}
+        fn heading(y:float,x:float):float{return math.atan2(y,x);}
+        fn exponential(x:float):float{return math.exp(x);}
+        fn angle(x:float):float{return math.acos(x);}
+        fn down(x:float):float{return math.floor(x);}
+        fn magnitude(x:float):float{return math.abs(x);}
+        fn larger(x:float,y:float):float{return math.max(x,y);}
+        fn positive(x:int):int{return math.max(math.abs(x),0);}
+        fn guarded(i:int):int {
+            var c=textSlice(" !B",i,i+1);
+            if (!textContains(" !",c)) {return -1;}
+            return textFind(" !",c)+32;
+        }
+        fn readScalar(i:int):int {return text.codePointAt("A🙂ة",i);}
+        fn roundTrip(n:int):int {return text.codePointAt(text.fromCodePoint(n),0);}
+        fn scalarLen(n:int):int {return len(text.fromCodePoint(n));}
+        fn matchesName(a:int,b:int):bool {
+            return text.fromCodePoint(a)+text.fromCodePoint(b)=="A🙂";
+        }
         fn clear(): void {total = 0;}"#,
     )
     .unwrap();
-    let output = build(
-        root,
-        &[
-            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
-        ],
-    )
-    .output()
-    .unwrap();
+    let exports = [
+        "add",
+        "flip",
+        "half",
+        "clear",
+        "sine",
+        "cosine",
+        "limit",
+        "exact",
+        "heading",
+        "exponential",
+        "angle",
+        "down",
+        "magnitude",
+        "larger",
+        "positive",
+        "request",
+        "readRoute",
+        "emptyFilter",
+        "omitted",
+        "present",
+        "guarded",
+        "readScalar",
+        "roundTrip",
+        "scalarLen",
+        "matchesName",
+    ];
+    let output = build(root, &exports).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(fs::read(root.join("lib.wasm"))
         .unwrap()
         .starts_with(b"\0asm"));
     let first = fs::read(root.join("lib.wasm")).unwrap();
-    let repeated = build(
-        root,
-        &[
-            "add", "flip", "half", "clear", "sine", "cosine", "limit", "exact",
-        ],
-    )
-    .output()
-    .unwrap();
+    let repeated = build(root, &exports).output().unwrap();
     assert!(repeated.status.success(), "{repeated:?}");
     assert!(
         first == fs::read(root.join("lib.wasm")).unwrap(),
@@ -168,6 +214,31 @@ fn wasm_scalar_abi_and_per_instance_state() {
         assert.deepEqual(WebAssembly.Module.imports(mod), []);
         const a = new WebAssembly.Instance(mod).exports, b = new WebAssembly.Instance(mod).exports;
         assert.equal(a.twice, undefined);
+        a.request();
+        assert.equal(a.readRoute(),2);
+        assert.equal(b.readRoute(),0);
+        assert.equal(a.emptyFilter(),0n);
+        assert.equal(a.omitted(),0n);
+        assert.equal(a.present(),42n);
+        assert.equal(b.omitted(),0n);
+        assert.equal(a.guarded(0n),32n);
+        assert.equal(a.guarded(1n),33n);
+        assert.equal(a.guarded(2n),-1n);
+        assert.equal(a.readScalar(1n),128578n);
+        assert.equal(b.readScalar(-1n),1577n);
+        assert.equal(b.roundTrip(a.readScalar(2n)),1577n);
+        for (const n of [0n,769n,128578n,1114111n]) assert.equal(a.roundTrip(n),n);
+        for (const i of [-4n,3n,4294967297n,-9223372036854775808n]) {
+            const fresh = new WebAssembly.Instance(mod).exports;
+            assert.throws(()=>fresh.readScalar(i),WebAssembly.RuntimeError);
+        }
+        assert.equal(a.matchesName(65n,128578n),1);
+        assert.equal(a.matchesName(66n,128578n),0);
+        for (const n of [0n,55295n,57344n,1114111n]) assert.equal(a.scalarLen(n),1n);
+        for (const n of [-1n,55296n,57343n,1114112n,4294967361n,9223372036854775807n]) {
+            const fresh = new WebAssembly.Instance(mod).exports;
+            assert.throws(()=>fresh.scalarLen(n),WebAssembly.RuntimeError);
+        }
         assert.equal(a.add(9007199254740993n), 18014398509481993n);
         assert.equal(a.add(1n), 18014398509481995n);
         assert.equal(b.add(0n), 7n);
@@ -180,6 +251,29 @@ fn wasm_scalar_abi_and_per_instance_state() {
             assert.ok(Math.abs(a.sine(x)-Math.sin(x)) < 1e-12);
             assert.ok(Math.abs(a.cosine(x)-Math.cos(x)) < 1e-12);
         }
+        for (const y of [-1,-0,0,1]) for (const x of [-1,-0,0,1]) {
+            const expected = Math.atan2(y,x);
+            if (expected === 0) assert.equal(a.heading(y,x),expected);
+            else assert.ok(Math.abs(a.heading(y,x)-expected)<1e-12);
+        }
+        for (const x of [-1,-0.5,0,0.5,1]) assert.ok(Math.abs(a.angle(x)-Math.acos(x))<1e-12);
+        for (const x of [-700,-60,-1,-0.125,0,0.125,1,60,700]) {
+            const expected = Math.exp(x);
+            assert.ok(Math.abs(a.exponential(x)-expected) <= 2*Number.EPSILON*expected);
+        }
+        assert.equal(a.exponential(-1000),0);
+        assert.equal(a.exponential(1000),Infinity);
+        assert.equal(a.exponential(-Infinity),0);
+        assert.ok(Number.isNaN(a.exponential(NaN)));
+        assert.ok(Number.isNaN(a.angle(1.01)));
+        assert.equal(a.down(-1.1),-2);
+        assert.equal(a.magnitude(-0),0);
+        assert.equal(a.larger(-0,0),0);
+        assert.equal(a.larger(0,-0),0);
+        assert.ok(Number.isNaN(a.larger(NaN,1)));
+        assert.ok(Number.isNaN(a.larger(1,NaN)));
+        assert.equal(a.positive(-9007199254740993n),9007199254740993n);
+        assert.throws(()=>new WebAssembly.Instance(mod).exports.positive(-(1n<<63n)),WebAssembly.RuntimeError);
         assert.equal(a.exact(9007199254740994n),9007199254740993n);
         assert.equal(a.limit(Infinity,0,1),1);
         assert.equal(a.limit(-Infinity,0,1),0);

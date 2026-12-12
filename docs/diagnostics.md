@@ -48,7 +48,7 @@ with severity `error`, code `KSEM1205`, and message `expected str, found int`.
 
 Runtime families include `KNET2001` for phase-specific network failures, `KDB2001` for PostgreSQL failures with SQLSTATE/native causes, `KRT2001`–`KRT2004` for member access, `KRT2101`–`KRT2105` for array/object indexing, and `KRT2200`–`KRT2204` for numeric operations. For example, `KRT2201` covers division/remainder by zero, `KRT2202` covers non-integer remainder operands, and `KRT2204` covers checked integer overflow. Runtime diagnostics include source mappings and call frames.
 
-Semantic declaration and call validation uses `KSEM1101`–`KSEM1104` for duplicate declarations, bindings, declaration conflicts, and parameters. `KSEM1201` reports an argument-count mismatch and `KSEM1202` points at the exact argument whose type is incompatible. Semantic null and index misuse uses `KSEM2401`–`KSEM2403` before execution when the type is known.
+Semantic declaration and call validation uses `KSEM1101`–`KSEM1104` for duplicate declarations, bindings, declaration conflicts, and parameters. [`KSEM1105`](language-spec.md#bindings-and-types) marks an implicit function local that conflicts with a later module binding. The related location points to the module declaration. `KSEM1201` reports an argument-count mismatch and `KSEM1202` points at the exact argument whose type is incompatible. Semantic null and index misuse uses `KSEM2401`–`KSEM2403` before execution when the type is known.
 
 `KSEM1203` rejects calls on statically non-callable values. The VM uses `KVM2010` when a dynamically typed value is not callable and `KVM2011` when an indirect function call supplies the wrong number of arguments.
 

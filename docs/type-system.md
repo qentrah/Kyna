@@ -100,8 +100,19 @@ class Circle implements Named<float> {
 - Declare each field or method name once. A missing parent is an error. Two parents can share a field type or an identical method signature. A field required by either parent stays required. Conflicting member names or types report `KSEM1509`. See [#88](https://github.com/qentrah/Kyna/issues/88).
 - `extends` merges parent contracts (a base's members are inherited); a generic parent can be specialized, e.g. `extends Base<int>` binds the parent's type parameter.
 - Generic interface parameters (`intf Named<T>`) are instantiated at `implements`/`extends` sites, with type substitution applied to inherited fields, methods, call signatures, and index signatures.
-- Optional properties (`name?: T`) are not required of implementing classes or object literals.
+- [Optional properties](https://github.com/qentrah/Kyna/issues/103) such as `group?: int` may be omitted. Reading an omitted property through the interface returns `null` and leaves the object's keys unchanged. A supplied value must still be an `int`. Use `group?: int?` to also accept explicit `null`. Closed objects only allow writes to existing keys, so initialize the field if you intend to update it.
+- An optional scalar read has type `T?`. Store the result in a local and check it against `null` before using it as `T`. For example, `var g = p.group; if (g == null) { return 0; } return g;` handles older callers that omit the field. Reassignment and loop entry clear the compiler's assumption that the local is present. Checks on repeated field accesses do not narrow the field.
 - `implements` requires compatible public fields and methods; method parameter and return types are checked after generic substitution.
+
+[Fresh array literals](https://github.com/qentrah/Kyna/issues/104) inside an interface literal use the declared field type. This also works inside nested object and array literals.
+
+```kyna
+intf Filter { include: array<int>; group?: int; }
+const filter: Filter = {include: []};
+push(filter.include, 7);
+```
+
+An existing array keeps its element type. If you create the array before building the filter, declare it as `const ids: array<int> = [];` and pass `{include: ids}`.
 
 Type-definition files (`.kyna.d`, `.d.ky`, `.ky.d`) are ambient: they declare interfaces used only at compile time and never execute.
 

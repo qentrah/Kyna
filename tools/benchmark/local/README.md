@@ -8,8 +8,10 @@ The runner fingerprints tracked and non-ignored untracked files under the crates
 | --- | --- |
 | Module and type checking | CLI check phase for the existing type-heavy multi-module fixture, with successful diagnostics status |
 | Native compilation | CLI check and native-build phase timings for the prime-count program, including Rust emission and compilation in the build phase |
-| Native execution | Launch the generated executable directly and verify its prime count |
+| Native execution | Time the first launch of each fresh executable and its immediate repeat separately. Both must print 5133 |
 | Interactive and host sessions | Launch a fresh REPL, submit arithmetic, IP parsing, geometry orientation or headless widget operations, and verify the printed value. Timings include process launch and session setup. |
+
+[Issue #73](https://github.com/qentrah/Kyna/issues/73) introduced three separate series. The first two, `native/v2/first-launch` and `native/v2/repeat-launch`, include process creation, calculation and output. A fresh path does not guarantee cold OS caches. The third, `native/v2/kernel-16`, measures 16 prime counts inside one process with Kyna’s monotonic nanosecond clock. The inclusive limits run from 50,000 through 50,015 and the sum must equal 82,128. The runner builds this separate kernel once during warmup. Its time excludes launch, compilation and printing. Changing to v2 resets the old baseline.
 
 The debug CLI is rebuilt before measurement. Each workload gets one warmup and three measured samples with normal local caches. Times are elapsed wall time. Use the domain-specific HTTP or native suites for sustained throughput, GUI rendering or deeper attribution. A host smoke check exercises one API in a fresh session.
 

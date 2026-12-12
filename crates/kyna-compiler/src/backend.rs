@@ -12,6 +12,7 @@ use statements::emit_statements;
 mod integers;
 mod literals;
 mod local_arrays;
+mod loop_arrays;
 use literals::{fold_literal, Literal};
 mod native;
 pub(crate) use native::wasm;
@@ -38,6 +39,7 @@ struct Source {
 }
 #[derive(Default)]
 struct Frame {
+    cached_arrays: std::collections::BTreeSet<usize>,
     cells: std::collections::BTreeSet<usize>,
     loops: Vec<usize>,
     local_arrays: std::collections::BTreeMap<usize, local_arrays::LocalArray>,

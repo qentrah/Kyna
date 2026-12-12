@@ -60,6 +60,17 @@ impl<'s> Contracts<'s> {
         types.dedup();
         Type::Union(intern(&mut self.unions, types))
     }
+    pub(super) fn nullable(&mut self, ty: Type) -> Type {
+        match ty {
+            Type::Any | Type::Null | Type::Optional(_) => ty,
+            Type::Union(id) if self.unions[id].contains(&Type::Null) => ty,
+            _ => ty
+                .scalar()
+                .map(Type::Optional)
+                .unwrap_or_else(|| self.merge(vec![ty, Type::Null])),
+        }
+    }
+
     pub fn list(&mut self, ty: Type) -> Type {
         Type::List(intern(&mut self.elements, ty))
     }

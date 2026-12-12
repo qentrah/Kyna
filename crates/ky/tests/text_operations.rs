@@ -84,3 +84,79 @@ fn check_both(program: &str, expected: &str) {
         assert_eq!(result.trim(), expected, "{args:?}");
     }
 }
+
+#[test]
+fn unicode_scalars_are_checked_before_conversion() {
+    check_both(
+        r#"use std::text as unicode;
+print(text.fromCodePoint(65), unicode.fromCodePoint(233), textFromCodePoint(128578));
+print(len(text.fromCodePoint(0)),len(text.fromCodePoint(55295)),len(text.fromCodePoint(57344)),len(text.fromCodePoint(1114111)));
+print(len("e" + text.fromCodePoint(769)));
+try { text.fromCodePoint(-1); } catch (e) { print(e.code); }
+try { text.fromCodePoint(55296); } catch (e) { print(e.code); }
+try { text.fromCodePoint(57343); } catch (e) { print(e.code); }
+try { text.fromCodePoint(1114112); } catch (e) { print(e.code); }
+try { text.fromCodePoint(4294967361); } catch (e) { print(e.code); }
+"#,
+        "A é 🙂
+1 1 1 1
+2
+KTEXT2005
+KTEXT2005
+KTEXT2005
+KTEXT2005
+KTEXT2005",
+    );
+    let source = "print(text.fromCodePoint(false));";
+    let d = kyna_sdk::check_detailed(source).unwrap_err();
+    assert_eq!(&source[d.start..d.end], "false");
+}
+
+#[test]
+fn unicode_scalar_indices_match_text_slices() {
+    check_both(
+        r#"use std::text as unicode;
+print(text.codePointAt("A🙂",1),unicode.codePointAt("🙂A",-1),textCodePointAt("é🙂ة",-3));
+print(text.codePointAt("e"+text.fromCodePoint(769),1),text.codePointAt(text.fromCodePoint(0),0));
+try { text.codePointAt("",0); } catch (e) { print(e.code,e.message); }
+try { text.codePointAt("🙂",1); } catch (e) { print(e.code,e.message); }
+try { text.codePointAt("🙂",-2); } catch (e) { print(e.code,e.message); }
+"#,
+        "128578 65 233
+769 0
+KTEXT2006 text index 0 is outside length 0
+KTEXT2006 text index 1 is outside length 1
+KTEXT2006 text index -2 is outside length 1",
+    );
+    for source in [
+        r#"print(text.codePointAt(false,0));"#,
+        r#"print(text.codePointAt("abc",false));"#,
+    ] {
+        let d = kyna_sdk::check_detailed(source).unwrap_err();
+        assert_eq!(&source[d.start..d.end], "false");
+    }
+}
+
+#[test]
+fn text_find_returns_a_nullable_scalar_index() {
+    check_both(
+        r#"fn lookup(s:str):int? { return textFind("🙂Az",s); }
+print(lookup("A"),lookup("B"),lookup(""),lookup("🙂"));
+const missing = textFind("Az","B");
+print(missing == null, textFind("Az","z") == 1);
+"#,
+        "1 null 0 0
+true true",
+    );
+    for source in [
+        r#"fn missing():int {return textFind("Az","B");}"#,
+        r#"fn found():int {return textFind("Az","A");}"#,
+        r#"const index:int = textFind("Az","B");"#,
+        r#"fn wrong():bool {return textFind("Az","B");}"#,
+    ] {
+        assert!(kyna_sdk::check_detailed(source)
+            .unwrap_err()
+            .message
+            .contains("found int?"));
+    }
+}

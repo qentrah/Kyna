@@ -40,9 +40,15 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::db` | `query`, `execute` → `dbQuery` | `service_db` / `service_db_params` for both |
 | `std::gui` | `window` → `guiWindow`, `row` → `guiRow`, `column` → `guiColumn`, `text` → `guiText`, `input` → `guiInput`, `read` → `guiRead`, `button` → `guiButton`, `after` → `guiAfter`, `run` → `guiRun`, `quit` → `guiQuit`, `icon` → `guiIcon`, `onLifecycle` → `guiOnLifecycle`, `unsubscribe` → `guiUnsubscribe`, `draw` → `guiDraw` | `gui_window`, `gui_row`, `gui_column`, `gui_text`, `gui_input`, `gui_read`, `gui_button`, `gui_after`, `gui_run`, `gui_quit`, `gui_icon`, `gui_on_lifecycle`, `gui_unsubscribe`, `gui_draw` |
 | `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify`, `decode` → `jsonDecode` | `service_json_parse`, `service_json_stringify`, `service_json_decode` |
+| `std::text` | `codePointAt` → `textCodePointAt` | `text_code_point_at` |
+| `std::text` | `fromCodePoint` → `textFromCodePoint` | `text_from_code_point` |
 | `std::math` | `intDiv` | `int_div` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
 | `std::math` | `sin` → `mathSin`, `cos` → `mathCos` | `float_sin`, `float_cos` |
+| `std::math` | `exp` → `mathExp` | `float_exp` |
+| `std::math` | `atan2` → `mathAtan2`, `acos` → `mathAcos` | `float_atan2`, `float_acos` |
+| `std::math` | `floor` → `mathFloor` | `float_floor` |
+| `std::math` | `abs` → `mathAbs`, `max` → `mathMax` | `int_abs`, `float_abs`, `int_max`, `float_max` |
 | `std::math` | `clamp` → `mathClamp` | `int_clamp`, `float_clamp` |
 | `std::os` | `name` → `osName`, `architecture` → `osArchitecture`, `cwd` → `osWorkingDirectory` | `os_name`, `os_architecture`, `working_directory` |
 | `std::process` | `env` → `processEnv`, `run` → `processRun`, `json` → `jsonParse`, `stringify` → `jsonStringify` | `process_env`, `process_run`, `service_json_parse`, `service_json_stringify` |
@@ -174,3 +180,73 @@ const phase = 1.5707963267948966;
 print(m.sin(phase), m.cos(0.0));
 print(m.clamp(1.2, 0.0, 1.0), m.clamp(12, 0, 10));
 ```
+
+### Exponential decay
+
+[`math.exp(x: float): float`](https://github.com/qentrah/Kyna/issues/105) computes e raised to x. It uses Rust's floating-point exponential in native programs, the REPL and standalone Wasm. No host math import or custom polynomial is needed. Overflow returns positive infinity, sufficiently negative inputs round to zero, and NaN propagates.
+
+```kyna
+fn decay(rate: float, elapsed: float): float {
+    return math.exp(-rate * elapsed);
+}
+print(decay(4.0, 0.25));  # 0.367879
+```
+
+Use `mathExp(x)` for a direct call or `m.exp(x)` after `use std::math as m;`.
+
+### Vector math
+
+These [vector operations](https://github.com/qentrah/Kyna/issues/99) are available in native programs, the REPL and standalone WebAssembly. They replace hand-written angle approximations and rounding helpers.
+
+| Call | Result |
+| --- | --- |
+| `math.atan2(y, x)` | Signed angle in radians from the positive x-axis, from −π to π. Both inputs are floats. Pass y first. |
+| `math.acos(x)` | Angle in radians from 0 to π for a float in [−1, 1]. Returns NaN outside that interval. |
+| `math.floor(x)` | The greatest integer no larger than x, returned as a float. For example, −1.2 rounds to −2.0. |
+| `math.abs(x)` | Magnitude of an int or float, preserving its type. The minimum signed 64-bit integer overflows with `KRT2204` or traps in Wasm. |
+| `math.max(a, b)` | Larger of two ints or two floats. A NaN propagates. Positive zero wins a tie with negative zero. |
+
+Use a typed wrapper when passing an overloaded operation as a callback. As with clamp, at least one operand must have a known numeric type.
+
+```kyna
+fn heading(x: float, y: float): float {
+    return math.atan2(y, x);
+}
+print(heading(-1.0, 1.0));  # 2.35619
+print(math.floor(-1.2), math.max(math.abs(-7), 3));  # -2 7
+```
+
+### Constructing Unicode text
+
+[`text.fromCodePoint(n: int): str`](https://github.com/qentrah/Kyna/issues/100) constructs one Unicode scalar as UTF-8. Use `textFromCodePoint(n)` for the direct spelling or import `std::text` under an alias. The name `str` denotes a type.
+
+```kyna
+use std::text as unicode;
+print(unicode.fromCodePoint(65) + unicode.fromCodePoint(128578));  # A🙂
+print(len(textFromCodePoint(0)));  # 1
+```
+
+Valid inputs are U+0000 through U+D7FF and U+E000 through U+10FFFF. A combining mark counts as its own scalar. The function does no normalization. Negative integers, UTF-16 surrogate values and integers above 1114111 raise `KTEXT2005` in native programs and the REPL. Invalid inputs trap in standalone WebAssembly.
+
+### Reading Unicode text
+
+[`text.codePointAt(s: str, index: int): int`](https://github.com/qentrah/Kyna/issues/101) reads one Unicode scalar using the same coordinates as `textSlice`. Indices start at zero. Negative indices count from the end. A combining mark has its own index.
+
+```kyna
+print(text.codePointAt("A🙂", 1));  # 128578
+print(textCodePointAt("A🙂", -2));  # 65
+```
+
+For nonempty text, valid indices run from `-len(s)` through `len(s) - 1`. An empty string has no valid index. An invalid index raises `KTEXT2006` in native programs and the REPL and traps in standalone Wasm. Repeated indexed reads can rescan UTF-8 prefixes, so use this API for individual lookups and short labels.
+
+### Finding a substring
+
+[`textFind(text: str, part: str): int?`](https://github.com/qentrah/Kyna/issues/102) returns the first match's zero-based Unicode scalar index. An empty search string matches at zero. A missing match returns `null`.
+
+```kyna
+fn position(part: str): int? { return textFind("🙂Az", part); }
+print(position("A"));  # 1
+print(position("B") == null);  # true
+```
+
+Older compilers typed the result as `any`, so returning a miss directly as `int` could raise `KRT2200` or trap in Wasm. Change such a return type to `int?`. For a standalone Wasm export that only needs a presence check, return `textContains(text, part)` as `bool`. Guard the match before doing arithmetic on its index. For character codes, use [`text.codePointAt`](#reading-unicode-text) instead of searching an ASCII table.

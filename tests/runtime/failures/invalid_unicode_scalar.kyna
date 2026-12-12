@@ -1,0 +1,1 @@
+print(text.fromCodePoint(55296));

@@ -56,6 +56,10 @@ jobs:
       - name: Install window-test libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0 xvfb xauth
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Install the standalone WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
       - name: Test the Rust workspace
         run: cargo test --release --workspace --locked
       - name: Lint all Rust targets

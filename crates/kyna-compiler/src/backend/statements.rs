@@ -203,6 +203,18 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 step,
                 body,
             } => {
+                let cached = super::loop_arrays::stable(condition.as_ref(), step.as_deref(), body);
+                if !cached.is_empty() {
+                    out.push('{');
+                    for slot in &cached {
+                        writeln!(
+                            out,
+                            "let cached{slot}=std::cell::OnceCell::<rt::Array>::new();"
+                        )
+                        .unwrap();
+                    }
+                }
+                let outer = std::mem::replace(&mut out.frame.cached_arrays, cached);
                 writeln!(out, "'loop{id}: loop {{").unwrap();
                 if let Some(condition) = condition {
                     out.push_str("if !(");
@@ -220,6 +232,10 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                     emit_statements(out, std::slice::from_ref(step.as_ref()));
                 }
                 out.push_str("}\n");
+                if !out.frame.cached_arrays.is_empty() {
+                    out.push_str("}\n");
+                }
+                out.frame.cached_arrays = outer;
                 continue;
             }
             Stmt::Break(id) => {

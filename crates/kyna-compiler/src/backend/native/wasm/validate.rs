@@ -97,13 +97,48 @@ impl Check<'_> {
             ArgInt(_) => return Err(self.reject("argInt")),
             Builtin(b, args) => {
                 match b.runtime {
-                    "value_len" | "type_of" | "int_div" | "float_sqrt" | "float_sin"
-                    | "float_cos" | "float_clamp" | "int_clamp" | "to_string" | "text_contains"
-                    | "text_find" | "text_slice" | "text_tail" | "text_trim" | "text_lower"
-                    | "text_upper" | "text_replace" | "text_split" | "gc_stats"
-                    | "collect_garbage" | "push" | "pop" | "keys" | "unique" | "sorted"
-                    | "sort_with" | "create_queue" | "dequeue" | "peek_queue"
-                    | "queue_is_empty" | "apply" | "user_error" => (),
+                    "value_len"
+                    | "type_of"
+                    | "int_div"
+                    | "float_sqrt"
+                    | "float_sin"
+                    | "float_atan2"
+                    | "float_exp"
+                    | "float_acos"
+                    | "float_floor"
+                    | "float_abs"
+                    | "float_max"
+                    | "int_abs"
+                    | "int_max"
+                    | "float_cos"
+                    | "float_clamp"
+                    | "int_clamp"
+                    | "to_string"
+                    | "text_from_code_point"
+                    | "text_code_point_at"
+                    | "text_contains"
+                    | "text_find"
+                    | "text_slice"
+                    | "text_tail"
+                    | "text_trim"
+                    | "text_lower"
+                    | "text_upper"
+                    | "text_replace"
+                    | "text_split"
+                    | "gc_stats"
+                    | "collect_garbage"
+                    | "push"
+                    | "pop"
+                    | "keys"
+                    | "unique"
+                    | "sorted"
+                    | "sort_with"
+                    | "create_queue"
+                    | "dequeue"
+                    | "peek_queue"
+                    | "queue_is_empty"
+                    | "apply"
+                    | "user_error" => (),
                     "array_all" | "array_any" | "array_clear" | "array_concat"
                     | "array_contains" | "array_copy" | "array_filter" | "array_find"
                     | "array_get" | "array_index" | "array_join" | "array_join_plain"
@@ -118,7 +153,12 @@ impl Check<'_> {
                 self.expr(v)?;
             }
             Closure(f, _) => self.block(&f.body)?,
-            Member(v, _) | BoxValue(v) | UnboxValue(_, v) | Not(v) | ToFloat(v) => self.expr(v)?,
+            Member(v, _)
+            | OptionalMember(v, _)
+            | BoxValue(v)
+            | UnboxValue(_, v)
+            | Not(v)
+            | ToFloat(v) => self.expr(v)?,
             Array(values) | Call(_, values) => self.list(values)?,
             Invoke(f, args) => {
                 self.expr(f)?;

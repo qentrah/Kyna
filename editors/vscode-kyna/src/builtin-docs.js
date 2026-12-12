@@ -42,7 +42,7 @@ const functions = {
   terminalIsInteractive: ['(): bool', 'Checks whether the terminal is interactive.', 'terminalIsInteractive()'],
   terminalSupportsColor: ['(): bool', 'Checks whether the terminal supports color.', 'terminalSupportsColor()'],
   textContains: ['(text: str, part: str): bool', 'Checks whether text contains the substring.', 'textContains("hello", "ell")'],
-  textFind: ['(text: str, part: str): any', 'Finds the position of a substring.', 'textFind("hello", "ell")'],
+  textFind: ['(text: str, part: str): int?', 'Returns the first Unicode scalar index of a substring or null if absent.', 'textFind("hello", "ell")'],
   textSlice: ['(text: str, start: int, end?: int): str', 'Extracts a range of characters.', 'textSlice("hello", 1)'],
   textReplace: ['(text: str, old: str, replacement: str): str', 'Replaces matching text.', 'textReplace("hello", "h", "H")'],
   textSplit: ['(text: str, separator: str): array', 'Splits text at the separator.', 'textSplit("a,b", ",")'],

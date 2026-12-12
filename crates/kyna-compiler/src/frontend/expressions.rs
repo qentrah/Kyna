@@ -488,6 +488,12 @@ impl<'s> Parser<'s> {
             } else {
                 Expr::Local(binding.slot)
             };
+            if let Type::Optional(inner) = binding.ty {
+                if !global && scope.present(binding.slot) {
+                    let ty = inner.ty();
+                    return Ok(Value::new(Expr::UnboxValue(ty, Box::new(expr)), ty));
+                }
+            }
             return Ok(Value::new(expr, binding.ty));
         }
         if self.current_closure == Some(name.text) {
@@ -532,8 +538,7 @@ impl<'s> Parser<'s> {
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
             let call = if bundled.is_some()
-                || matches!(name.text, "mathSin" | "mathCos" | "mathClamp")
-                    && builtin_at.text != name.text
+                || super::builtins::uses_argument_spans(name.text) && builtin_at.text != name.text
             {
                 self.call_builtin_at(name, args, builtin_at)?
             } else {
@@ -550,12 +555,14 @@ impl<'s> Parser<'s> {
         if let Some((runtime, params, result)) = super::builtins::signature(name.text, 0) {
             // Builtin values carry the same stable function identity and checked
             // signature as a named function. Overloads require a direct call.
-            if name.text == "mathClamp"
+            if super::builtins::math_overload(name.text).is_some()
                 || (1..=4).any(|arity| {
                     super::builtins::signature(name.text, arity) != Some((runtime, params, result))
                 })
             {
-                return Err(if bundled.is_some() || name.text == "mathClamp" {
+                return Err(if bundled.is_some()
+                    || super::builtins::math_overload(name.text).is_some()
+                {
                     builtin_at
                 } else {
                     name
@@ -665,14 +672,28 @@ impl<'s> Parser<'s> {
                         .map(|&sig| Type::Func(sig))
                         .or_else(|| record.fields.get(member.text).map(|(t, _)| *t))
                         .ok_or_else(|| member.error("unknown object member"))?;
-                    let expr = Expr::Member(Box::new(value.expr), member.text.to_owned());
+                    let optional = record
+                        .fields
+                        .get(member.text)
+                        .is_some_and(|(_, optional)| *optional);
+                    let (expr, read_ty) = if optional {
+                        (
+                            Expr::OptionalMember(Box::new(value.expr), member.text.to_owned()),
+                            self.contracts.nullable(ty),
+                        )
+                    } else {
+                        (
+                            Expr::Member(Box::new(value.expr), member.text.to_owned()),
+                            ty,
+                        )
+                    };
                     let mut result = Value::new(
-                        if ty.dynamic() {
-                            expr
+                        if !read_ty.dynamic() || optional && matches!(read_ty, Type::Optional(_)) {
+                            Expr::UnboxValue(read_ty, Box::new(expr))
                         } else {
-                            Expr::UnboxValue(ty, Box::new(expr))
+                            expr
                         },
-                        ty,
+                        read_ty,
                     );
                     result.method = record.methods.contains_key(member.text);
                     result.field_type = Some(ty);

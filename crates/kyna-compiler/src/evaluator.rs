@@ -46,7 +46,10 @@ impl Session {
         #[cfg(feature = "interactive-gui")]
         let _active = self.gui.activate();
         let offset = self.source.len();
-        let mut source = format!("{}{input}\n", self.source);
+        let mut source = format!("{}{input}", self.source);
+        if !source.ends_with('\n') {
+            source.push('\n');
+        }
         let mut parsed = frontend::parse_with_hosts(&source, &self.hosts);
         // Insert a semicolon only for an incomplete, otherwise valid entry.
         // No code executes during either parse.
@@ -59,7 +62,12 @@ impl Session {
         }
         let code = parsed.map_err(|mut d| {
             let previous_lines = self.source.lines().count();
-            d.line = d.line.saturating_sub(previous_lines);
+            // A new module declaration can expose an ambiguous write in an
+            // earlier submission. Keep its original one-based source line.
+            let in_history = d.start < offset;
+            if !in_history {
+                d.line = d.line.saturating_sub(previous_lines);
+            }
             if let Some(origin) = &mut d.binding_origin {
                 if origin.start < offset {
                     origin.file = "<repl history>".into();
@@ -67,7 +75,11 @@ impl Session {
                     origin.line = origin.line.saturating_sub(previous_lines);
                 }
             }
-            d.to_string()
+            if in_history {
+                format!("<repl history>:{d}")
+            } else {
+                d.to_string()
+            }
         })?;
         let program = Rc::new(SessionProgram {
             code,

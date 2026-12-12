@@ -1,4 +1,14 @@
 #[inline]
+pub fn int_abs(value: i64) -> i64 {
+    value.checked_abs().unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'math.abs'"))
+}
+
+#[inline]
+pub fn int_max(a: i64, b: i64) -> i64 {
+    a.max(b)
+}
+
+#[inline]
 pub fn int_clamp(value: i64, low: i64, high: i64) -> i64 {
     if low > high {
         fail("KRT2205", "clamp requires ordered, non-NaN bounds");

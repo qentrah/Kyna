@@ -241,6 +241,7 @@ impl Usage {
             }
             Expr::At(_, inner)
             | Expr::Member(inner, _)
+            | Expr::OptionalMember(inner, _)
             | Expr::BoxValue(inner)
             | Expr::UnboxValue(_, inner)
             | Expr::Not(inner)

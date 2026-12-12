@@ -17,6 +17,20 @@ pub(super) struct LiteralValue {
 }
 
 impl Literal {
+    // Only a fresh field expression carries literal metadata. Identifiers
+    // have none, even when their initial value was an empty array.
+    pub(super) fn field(&self, parser: &Parser<'_>, name: &str) -> Option<&Literal> {
+        let Self::Object(fields) = self else {
+            return None;
+        };
+        fields.iter().find_map(|(key, value)| {
+            let literal = value.literal.as_ref()?;
+            let token = parser.token_at(*key).text;
+            (token == name || token.starts_with('"') && decode_string(token) == name)
+                .then_some(literal)
+        })
+    }
+
     // Fresh array elements are already boxed. Apply the same structural check
     // used for an individual record, but never widen an existing mutable list.
     pub(super) fn fits_array(&self, parser: &Parser<'_>, expected: Type) -> bool {
@@ -28,7 +42,7 @@ impl Literal {
             item.ty == element
                 || match (item.ty, element) {
                     (Type::Record(actual), Type::Record(required)) => {
-                        parser.record_fits(actual, required)
+                        parser.record_literal_fits(actual, required, item.literal.as_ref())
                     }
                     (_, Type::List(_)) => item
                         .literal

@@ -20,6 +20,8 @@ pub(super) struct Parser<'s> {
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
     pending_assignment: Option<usize>,
+    // First bare local declaration per name, scoped to one linked source file.
+    implicit_locals: HashMap<&'s str, usize>,
     pub(super) operand_depth: usize,
     pub(super) globals: Scope<'s>,
     private_scalars: std::collections::BTreeMap<usize, super::PrivateBinding>,
@@ -60,6 +62,7 @@ pub(super) fn program<'s>(
         cursor: 0,
         expression_start: 0,
         pending_assignment: None,
+        implicit_locals: HashMap::new(),
         operand_depth: 0,
         signatures: HashMap::new(),
         builtin_values: HashMap::new(),
@@ -167,6 +170,7 @@ pub(super) fn program<'s>(
             .is_some()
         {
             p.bundled.clear();
+            p.implicit_locals.clear();
         }
         if let Some(import) = imports.get(&start) {
             let alias = import.alias.text;
@@ -421,8 +425,21 @@ impl<'s> Parser<'s> {
         in_function: bool,
         depth: usize,
     ) -> Result<Vec<Stmt>, Diagnostic> {
+        self.guarded_block(scope, in_function, depth, None)
+    }
+
+    fn guarded_block(
+        &mut self,
+        scope: &mut Scope<'s>,
+        in_function: bool,
+        depth: usize,
+        present: Option<usize>,
+    ) -> Result<Vec<Stmt>, Diagnostic> {
         self.expect("{")?;
         scope.enter();
+        if let Some(slot) = present {
+            scope.mark_present(slot);
+        }
         let mut prefix = self.predeclare_functions(scope)?;
         let initially_visible = (!prefix.is_empty()).then(|| {
             scope
@@ -467,6 +484,8 @@ impl<'s> Parser<'s> {
             return Ok(Stmt::Block(self.block(scope, in_function, depth + 1)?));
         }
         if self.starts_loop_label() || matches!(self.peek().kind, "while" | "loop") {
+            // A later iteration can observe a reassignment from the loop body.
+            scope.forget_guards();
             return self.loop_statement(scope, in_function, depth);
         }
         if matches!(self.peek().text, "break" | "continue") {
@@ -518,16 +537,33 @@ impl<'s> Parser<'s> {
                 .statement_expression(scope)?
                 .require(Type::Bool, token)?;
             self.expect(")")?;
-            let yes = self.block(scope, in_function, depth + 1)?;
+            let guard = super::flow::null_guard(&condition);
+            let yes = self.guarded_block(
+                scope,
+                in_function,
+                depth + 1,
+                guard.and_then(|(slot, eq)| (!eq).then_some(slot)),
+            )?;
             let no = if self.take("else") {
                 if self.peek().text == "if" {
                     vec![self.statement(scope, in_function, depth + 1)?]
                 } else {
-                    self.block(scope, in_function, depth + 1)?
+                    self.guarded_block(
+                        scope,
+                        in_function,
+                        depth + 1,
+                        guard.and_then(|(slot, eq)| eq.then_some(slot)),
+                    )?
                 }
             } else {
                 Vec::new()
             };
+            if let Some((slot, equal)) = guard {
+                let (absent, present) = if equal { (&yes, &no) } else { (&no, &yes) };
+                if present.is_empty() && !can_fall_through(absent) {
+                    scope.mark_present(slot);
+                }
+            }
             return Ok(Stmt::If(condition, yes, no));
         }
         let statement = if matches!(self.peek().text, "var" | "let" | "const" | "set") {
@@ -613,7 +649,8 @@ impl<'s> Parser<'s> {
                     super::Expr::Index(container, key, array) => {
                         Stmt::SetIndex(*container, *key, rhs, array, lhs.field_type)
                     }
-                    super::Expr::Member(container, field) => {
+                    super::Expr::Member(container, field)
+                    | super::Expr::OptionalMember(container, field) => {
                         Stmt::SetMember(*container, field, rhs)
                     }
                     _ => return Err(at.error("invalid assignment target")),
@@ -690,6 +727,15 @@ impl<'s> Parser<'s> {
     ) -> Result<Stmt, Diagnostic> {
         let ty = binding.ty;
         if global {
+            if let Some(&index) = self.implicit_locals.get(name.text) {
+                let local = self.tokens[index];
+                let mut error = local.coded(
+                    "KSEM1105",
+                    "this assignment creates a local before the module binding is declared. Move the module declaration earlier or add 'var' to declare a local",
+                );
+                error.binding_origin = Some(Box::new(name.location()));
+                return Err(error);
+            }
             let id = self.globals.insert(name, binding)?;
             if matches!(
                 ty,
@@ -733,6 +779,9 @@ impl<'s> Parser<'s> {
             }
         }
         self.check_declaration_name(name, global)?;
+        if !annotated && !global && self.result.is_some() {
+            self.implicit_locals.entry(name.text).or_insert(origin);
+        }
         let annotation = if annotated {
             Some(self.type_name()?)
         } else {
@@ -784,6 +833,9 @@ impl<'s> Parser<'s> {
         }
         self.expect("=")?;
         let rhs = self.statement_expression(scope)?;
+        if !global {
+            scope.forget(binding.slot);
+        }
         let actual = rhs.ty;
         let value = self
             .coerce_at_path(rhs, binding.ty, name, name.text)
@@ -853,14 +905,15 @@ impl<'s> Parser<'s> {
             return Ok(value.expr);
         }
         let literal = value.literal.take();
-        self.coerce_value(value, expected, at).map_err(|error| {
-            match literal
-                .and_then(|literal| literal.mismatch(self, expected, &mut path.to_owned(), false))
-            {
-                Some(detail) => detail.with_code(error.code),
-                None => error,
-            }
-        })
+        self.coerce_value(value, expected, at, literal.as_ref())
+            .map_err(|error| {
+                match literal.and_then(|literal| {
+                    literal.mismatch(self, expected, &mut path.to_owned(), false)
+                }) {
+                    Some(detail) => detail.with_code(error.code),
+                    None => error,
+                }
+            })
     }
 
     fn coerce_value(
@@ -868,10 +921,11 @@ impl<'s> Parser<'s> {
         value: Value,
         expected: Type,
         at: Token<'s>,
+        literal: Option<&super::literals::Literal>,
     ) -> Result<super::Expr, Diagnostic> {
         if let Type::Record(expected_id) = expected {
             if let Type::Record(actual) = value.ty {
-                if self.record_fits(actual, expected_id) {
+                if self.record_literal_fits(actual, expected_id, literal) {
                     return Ok(value.expr);
                 }
                 return Err(at.coded(
