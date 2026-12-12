@@ -114,7 +114,7 @@ impl<'s> Parser<'s> {
     }
 }
 
-fn display_name(name: &str) -> &str {
+pub(crate) fn display_name(name: &str) -> &str {
     name.strip_prefix("__ky_module_")
         .and_then(|s| s.split_once('_'))
         .map_or(name, |(_, name)| name)

@@ -1,5 +1,11 @@
 include scene;
-const frame = scene.scene(0.0, -1.0);
-if (len(frame) == 0) {
-    throw "Part width, height and depth must be positive";
+
+fn checkedFrame(width:float):array<float> {
+    const frame = scene.scene(0.0, width);
+    if (len(frame) == 0) {
+        throw "Part width must be positive";
+    }
+    return frame;
 }
+
+print(checkedFrame(-1.0));

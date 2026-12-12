@@ -26,6 +26,7 @@ enum CallWrapper {
 
 #[derive(Default)]
 struct Source {
+    linked: bool,
     code: String,
     referenced_sites: Vec<bool>,
     call_wrappers: Vec<Option<CallWrapper>>,
@@ -86,7 +87,13 @@ fn emit_closure(out: &mut Source, f: &Function, captures: &[(usize, usize)]) {
 }
 
 fn emit_function_body(out: &mut Source, f: &Function) {
-    writeln!(out, "let _frame=TRACE.then(|| rt::frame({:?}));", f.name).unwrap();
+    // Wasm export lookup still needs the exact linked symbol.
+    let name = if out.linked {
+        crate::frontend::display_name(&f.name)
+    } else {
+        &f.name
+    };
+    writeln!(out, "let _frame=TRACE.then(|| rt::frame({name:?}));").unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
         local_arrays: if out.observes_heap {
@@ -156,6 +163,7 @@ fn emit_library(program: &Program) -> Source {
 }
 fn emit_program(program: &Program, library: bool) -> Source {
     let mut out = Source {
+        linked: program.linked,
         referenced_sites: vec![false; program.sites.len()],
         call_wrappers: vec![None; program.functions.len()],
         observes_heap: local_arrays::observes_heap(program),

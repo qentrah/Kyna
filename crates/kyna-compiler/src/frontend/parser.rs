@@ -154,6 +154,7 @@ pub(super) fn program<'s>(
     p.cursor = 0;
     p.top_function_count = p.signatures.len();
     let mut program = Program {
+        linked: !file_starts.is_empty(),
         identifiers: Vec::new(),
         array_elements: Vec::new(),
         sites: Vec::new(),

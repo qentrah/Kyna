@@ -15,6 +15,7 @@ mod decoded;
 mod flow;
 mod inspection;
 mod interfaces;
+pub(crate) use inspection::display_name;
 pub use inspection::IdentifierType;
 mod intern;
 mod lexer;
@@ -106,6 +107,7 @@ pub struct PrivateBinding {
 
 #[derive(Debug)]
 pub struct Program {
+    pub(crate) linked: bool,
     pub(crate) identifiers: Vec<IdentifierType>,
     pub(crate) array_elements: Vec<Type>,
     pub sites: Vec<SourceLocation>,
