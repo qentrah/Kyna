@@ -67,3 +67,46 @@ fn live_postgres_binds_scalars_and_decodes_rows() {
         json!({"command":"SELECT 1","affectedRows":1,"rows":[{"n":42,"name":"O'Brien","flag":true,"real":2.5,"absent":null}]})
     );
 }
+
+#[test]
+fn keep_alive_is_stateless_across_calls_and_honors_new_deadlines() {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+    use std::time::Duration;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let worker = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        for i in 0..2 {
+            let mut input = BufReader::new(&socket);
+            let mut line = String::new();
+            while input.read_line(&mut line).unwrap() > 0 && !line.ends_with("\r\n\r\n") {}
+            assert!(line.starts_with("GET / HTTP/1.1"));
+            assert_eq!(line.to_lowercase().contains("authorization:"), i == 0);
+            assert!(!line.to_lowercase().contains("cookie:"));
+            if i == 0 {
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nSet-Cookie: test=one\r\nContent-Length: 2\r\n\r\nok",
+                    )
+                    .unwrap();
+            } else {
+                std::thread::sleep(Duration::from_millis(200));
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            }
+        }
+    });
+    let first = fetch(
+        &url,
+        &json!({"timeout":3000,"headers":{"Authorization":"fixture"}}),
+    )
+    .unwrap();
+    assert_eq!(first["__kynaResponseBody"], "ok");
+    let error = kyna_services::request(&url, &json!({"timeout":50})).unwrap_err();
+    assert_eq!(error.code, "KNET2001");
+    assert_eq!(error.kind, "timeout");
+    worker.join().unwrap();
+}

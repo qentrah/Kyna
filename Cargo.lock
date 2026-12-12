@@ -1381,6 +1381,7 @@ name = "kyna-compiler"
 version = "1.0.18"
 dependencies = [
  "kyna-runtime",
+ "serde_json",
  "sha2",
 ]
 

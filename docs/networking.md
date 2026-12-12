@@ -6,6 +6,11 @@ HTTPS. A request runs synchronously. A completed transfer returns
 404 and 500. A request failure returns
 `{ ok: false, value: null, error: failure }`.
 
+On each runtime thread, `http.request` and `fetch` reuse idle connections to
+the same upstream when the server allows it. Each call has its own timeout
+and headers. The client does not carry cookies from one call to the next.
+See the [loopback verification](../tools/benchmark/http_compare/README.md).
+
 ## GET
 
 ```kyna

@@ -501,7 +501,7 @@ impl<'a> Loader<'a> {
                 || (after == Some(":")
                     && tokens
                         .get(i + 2)
-                        .is_some_and(|t| matches!(t.text, "loop" | "while")));
+                        .is_some_and(|t| matches!(t.kind, "loop" | "while")));
             let identifier =
                 t.kind == "identifier" && !property && !label && !locals.contains(t.text, i);
             let bound = identifier && aliases.contains(t.text);
@@ -580,7 +580,7 @@ fn binding_start(tokens: &[SourceToken<'_>], i: usize) -> bool {
             || tokens[i + 1].text == ":"
                 && tokens
                     .get(i + 2)
-                    .is_some_and(|t| !matches!(t.text, "loop" | "while")))
+                    .is_some_and(|t| !matches!(t.kind, "loop" | "while")))
 }
 
 /// Register sibling exports before resolving package imports. All files share one namespace.

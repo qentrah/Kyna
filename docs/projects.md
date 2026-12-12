@@ -69,3 +69,11 @@ ky generate route user-detail --path /teams/:team/users/:user
 Named segments are available in `request.params`; query-string values are available separately in `request.query`. Generated route modules carry a `# ky:route` identity header so editor tooling can identify the method, path, and exported handler without guessing from the filename.
 
 `ky add` supports Git URLs pinned by `--rev` and local paths. `ky install` resolves exact Git commits into `kyna.lock`; `--locked` fails if the current manifest would produce different lock data. Git checkouts are stored under the project's `.kyna/git` directory. Kyna never executes dependency-provided installation scripts. See [Importing a project dependency](./package-imports.md) for a runnable example of both source kinds.
+
+### Backend startup time
+
+The native compiler reuses Cargo’s build output for service applications. The first launch builds the server. Starting the same server again can reuse the linked executable. Editing a route rebuilds the application.
+
+Service-only builds keep the generated source and build artifacts under `kyna-server-project` inside the configured Cargo target or Kyna’s per-user native cache. Keep this directory private. Its separate target prevents an older compiler from supplying stale libraries. The first build after switching to this layout recompiles the dependencies.
+
+In the original [startup experiment](https://github.com/qentrah/Kyna/pull/57) on macOS, the backend template took 5.27–5.30 seconds from launching `ky serve` to a successful `GET /health` before this change. With dependency artifacts already present, the first launch with the new build path took 4.90 seconds and the next two took 0.29 and 0.47 seconds.

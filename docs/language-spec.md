@@ -85,7 +85,7 @@ For runnable examples of array declarations, typed rows, and slicing, see the
 
 ## Functions and control flow
 
-Parameters always have types and calls always use parentheses. Return annotations are optional for safely inferred functions and mandatory contracts when present. `if` requires a parenthesized condition and braced branches and supports `else if` chains. `while` and `loop (init; condition; increment)` are statements. `break` and `continue` may name a loop label. `switch` selects among constant case values: each arm is `case VALUE: { ... }`, the optional `default` arm must come last, and control does not fall through. `await expr` is a unary prefix operator that binds a pending result (currently a synchronous pass-through that lets `await fetch(...)` style code read naturally; see `examples/language/await_and_network.kyna`). `throw value;` raises a typed `Error`; non-Error values become an Error whose `cause` is the original value. `catch (failure)` receives that Error and may inspect `failure.code`, `failure.message`, and `failure.cause`. `finally` runs on normal completion, return, caught failure, and rethrow. VM-generated failures use the same exception path and are catchable. `if` is expression-capable; loops are not.
+Parameters always have types and calls always use parentheses. Return annotations are optional for safely inferred functions and mandatory contracts when present. `if` requires a parenthesized condition and braced branches and supports `else if` chains. `while`, `for (init; condition; increment)` and `loop (init; condition; increment)` are statements. The counted forms have identical semantics. A `continue` executes the increment before checking the condition again. An initializer binding stays inside the loop. Both semicolons are required even for omitted clauses. A function or method named `for` remains callable. `break` and `continue` may name a loop label. `switch` selects among constant case values: each arm is `case VALUE: { ... }`, the optional `default` arm must come last, and control does not fall through. `await expr` is a unary prefix operator that binds a pending result (currently a synchronous pass-through that lets `await fetch(...)` style code read naturally; see `examples/language/await_and_network.kyna`). `throw value;` raises a typed `Error`; non-Error values become an Error whose `cause` is the original value. `catch (failure)` receives that Error and may inspect `failure.code`, `failure.message`, and `failure.cause`. `finally` runs on normal completion, return, caught failure, and rethrow. VM-generated failures use the same exception path and are catchable. `if` is expression-capable; loops are not.
 
 ### Match expressions
 
@@ -154,3 +154,14 @@ never assigned. Annotated class field reads are dynamic. A use that
 requires conversion of `null` to a non-nullable type can fail at runtime.
 
 `intf` declares a structural shape. Classes opt in with `implements A, B`; closed object values are checked structurally when used as interface values. Imports create immutable namespaces and expose only declarations explicitly marked `export`. Nested functions are lexical closures: captured bindings remain alive after their declaring call returns, mutable captures are shared by cell, and separate closure factories produce independent state. Traits, generics, richer patterns, and streaming/async networking remain future work.
+
+### Parameterless void callbacks
+
+A block arrow `() => { ... }` creates a function value with no parameters and a `void` result. The body runs when the callback is called. It can capture surrounding bindings, reach its closing brace, or exit early with `return;`.
+
+```kyna
+const shutdown = () => {
+    console.log("Shutting down...");
+};
+shutdown();
+```

@@ -1,7 +1,15 @@
 //! Select numeric arrays whose handles are never observed outside supported operations.
-use super::{fold_literal, without_site, Literal};
+use super::{emit_expr, fold_literal, without_site, Literal, Source};
 use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+mod binary;
+mod dot;
+mod integer;
+mod scaled_add;
+mod slices;
+mod windows;
 
 pub(super) struct LocalArray {
     pub element: Type,
@@ -250,24 +258,30 @@ impl Usage {
     }
 }
 
-pub(super) struct ArrayLoop<'a> {
+struct ArrayLoop<'a> {
     pub array: usize,
     pub limit: &'a Expr,
     pub operation: ArrayOperation,
 }
 
-pub(super) enum ArrayOperation {
+enum ArrayOperation {
     Fill(i64),
     Append(i64),
+    AppendRange,
     Copy(usize),
     ShiftLeft,
 }
 
-pub(super) fn array_loop<'a>(
-    block: &'a [Stmt],
-    arrays: &BTreeMap<usize, LocalArray>,
-) -> Option<ArrayLoop<'a>> {
-    let [Stmt::Let(counter, Expr::Int(0)), Stmt::Loop {
+struct CountedLoop<'a> {
+    pub counter: usize,
+    pub limit: &'a Expr,
+    pub length_source: Option<usize>,
+    pub body: &'a [Stmt],
+}
+
+fn indexed_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<(&'a Expr, CountedLoop<'a>)> {
+    let arrays = &out.frame.local_arrays;
+    let [Stmt::Let(counter, init), Stmt::Loop {
         condition: Some(condition),
         step: Some(step),
         body,
@@ -299,13 +313,48 @@ pub(super) fn array_loop<'a>(
     let Stmt::Assign(slot, increment) = step.as_ref() else {
         return None;
     };
-    if slot != counter
+    if out.frame.cells.contains(counter)
+        || slot != counter
         || !matches!(without_site(increment), Expr::Add(index, one)
             if matches!(index.as_ref(), Expr::Local(slot) if slot == counter)
                 && matches!(one.as_ref(), Expr::Int(1)))
     {
         return None;
     }
+    Some((
+        init,
+        CountedLoop {
+            counter: *counter,
+            limit,
+            length_source,
+            body,
+        },
+    ))
+}
+
+fn float_read(expr: &Expr) -> Option<(usize, &Expr)> {
+    let Expr::UnboxValue(Type::Float, read) = without_site(expr) else {
+        return None;
+    };
+    let Expr::Index(array, key, true) = without_site(read) else {
+        return None;
+    };
+    let Expr::Local(slot) = array.as_ref() else {
+        return None;
+    };
+    Some((*slot, key))
+}
+
+fn array_loop<'a>(
+    counted: &CountedLoop<'a>,
+    arrays: &BTreeMap<usize, LocalArray>,
+) -> Option<ArrayLoop<'a>> {
+    let CountedLoop {
+        counter,
+        limit,
+        length_source,
+        body,
+    } = counted;
     let (array, operation) = match single_statement(body)? {
         Stmt::SetIndex(
             Expr::Local(array),
@@ -348,15 +397,20 @@ pub(super) fn array_loop<'a>(
             let Expr::Builtin(builtin, arguments) = without_site(expr) else {
                 return None;
             };
-            let Some((array, ArrayBuiltin::Push(Expr::Int(value)))) =
+            let Some((array, ArrayBuiltin::Push(value))) =
                 array_builtin(builtin.runtime, arguments)
             else {
                 return None;
             };
-            if length_source == Some(array) || arrays.get(&array)?.element != Type::Int {
+            if *length_source == Some(array) || arrays.get(&array)?.element != Type::Int {
                 return None;
             }
-            (array, ArrayOperation::Append(*value))
+            let operation = match value {
+                Expr::Int(value) => ArrayOperation::Append(*value),
+                Expr::Local(slot) if slot == counter => ArrayOperation::AppendRange,
+                _ => return None,
+            };
+            (array, operation)
         }
         _ => return None,
     };
@@ -367,7 +421,110 @@ pub(super) fn array_loop<'a>(
     })
 }
 
-fn single_statement(body: &[Stmt]) -> Option<&Stmt> {
+// Keep the original block for tracing and failed guards. A search replaces
+// only the zero initializer, so its first possible match runs the original loop.
+pub(super) fn emit_block(out: &mut Source, body: &[Stmt]) {
+    if let Some((init, counted)) = indexed_loop(body, out) {
+        if slices::indexed(out, init, &counted).is_none() && matches!(init, Expr::Int(0)) {
+            if integer::search(out, &counted).is_some() {
+                super::emit_statements(out, &body[1..]);
+                out.push_str("}\n");
+                return;
+            }
+            emit_guard(out, &counted);
+        }
+    } else if slices::shift(out, body).is_none() && slices::fill_run(out, body).is_none() {
+        binary::emit(out, body);
+    }
+    out.push_str("{\n");
+    super::emit_statements(out, body);
+    out.push_str("}\n");
+}
+
+fn emit_guard(out: &mut Source, counted: &CountedLoop<'_>) {
+    if slices::histogram(out, counted).is_some()
+        || integer::reduction(out, counted).is_some()
+        || dot::emit(out, counted).is_some()
+        || scaled_add::emit(out, counted).is_some()
+    {
+        return;
+    }
+    if let Some(array_loop) = array_loop(counted, &out.frame.local_arrays) {
+        let array = array_loop.array;
+        if let ArrayOperation::Fill(value) = array_loop.operation {
+            out.push_str("if !TRACE {let limit=");
+            emit_expr(out, array_loop.limit);
+            write!(
+                out,
+                ";rt::local_int_fill(&mut v{array},limit,{value}i64);}} else "
+            )
+            .unwrap();
+        } else {
+            out.push_str("if TRACE || !{let limit=");
+            emit_expr(out, array_loop.limit);
+            match array_loop.operation {
+                ArrayOperation::Append(value) => write!(
+                    out,
+                    ";rt::local_int_append(&mut v{array},limit,{value}i64)}} "
+                )
+                .unwrap(),
+                ArrayOperation::AppendRange => {
+                    write!(out, ";rt::local_int_append_range(&mut v{array},limit)}} ").unwrap()
+                }
+                ArrayOperation::Copy(source) => write!(
+                    out,
+                    ";rt::local_scalar_copy(&mut v{array},&v{source},limit)}} "
+                )
+                .unwrap(),
+                ArrayOperation::ShiftLeft => {
+                    write!(out, ";rt::local_scalar_shift_left(&mut v{array},limit)}} ").unwrap()
+                }
+                ArrayOperation::Fill(_) => unreachable!(),
+            }
+        }
+    }
+}
+
+// Allow LLVM to select a value without a branch on an unpredictable condition.
+// Restrict speculative evaluation to plain scalar reads and non-trapping arithmetic.
+pub(super) fn emit_conditional_write(out: &mut Source, condition: &Expr, body: &[Stmt]) -> bool {
+    let Some(Stmt::SetIndex(Expr::Local(slot), key, Expr::BoxValue(value), true, Some(Type::Int))) =
+        single_statement(body)
+    else {
+        return false;
+    };
+    let plain = |e: &Expr| match e {
+        Expr::Int(_) => true,
+        Expr::Local(i) => !out.frame.cells.contains(i),
+        _ => false,
+    };
+    if !out.frame.local_arrays.contains_key(slot) || !plain(key) {
+        return false;
+    }
+    let (left, method, right) = match without_site(value) {
+        Expr::Add(a, b) => (a, "overflowing_add", b),
+        Expr::Sub(a, b) => (a, "overflowing_sub", b),
+        Expr::Mul(a, b) => (a, "overflowing_mul", b),
+        _ => return false,
+    };
+    if !plain(left) || !plain(right) {
+        return false;
+    }
+    out.push_str("{let selected=");
+    emit_expr(out, condition);
+    out.push_str(";if TRACE || !{let candidate=(");
+    emit_expr(out, left);
+    write!(out, ").{method}(").unwrap();
+    emit_expr(out, right);
+    write!(out, ");rt::local_int_update(&mut v{slot},").unwrap();
+    emit_expr(out, key);
+    out.push_str(",selected,candidate)} { if selected {");
+    super::emit_statements(out, body);
+    out.push_str("}}}\n");
+    true
+}
+
+pub(super) fn single_statement(body: &[Stmt]) -> Option<&Stmt> {
     let mut statements = body.iter().filter(|stmt| !matches!(stmt, Stmt::Site(_)));
     let stmt = statements.next()?;
     if statements.next().is_some() {
@@ -455,6 +612,8 @@ mod tests {
                 var growing: array<int> = [1];
                 loop (var i = 0; i < len(growing); i = i + 1) { push(growing, 0); }
                 loop (var i = 0; i < len(source); i = i + 1) { push(growing, 0); }
+                loop (var i = 0; i < len(source); i = i + 1) { push(growing, i); }
+                loop (var i = 0; i < len(growing); i = i + 1) { push(growing, i); }
             }"#,
         )
         .unwrap();
@@ -462,6 +621,7 @@ mod tests {
         assert_eq!(code.matches("rt::local_scalar_copy(").count(), 1);
         assert_eq!(code.matches("rt::local_int_fill(").count(), 1);
         assert_eq!(code.matches("rt::local_int_append(").count(), 1);
+        assert_eq!(code.matches("rt::local_int_append_range(").count(), 1);
     }
 
     #[test]

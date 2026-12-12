@@ -81,7 +81,10 @@ impl<'a> LocalNames<'a> {
                         j = next(tokens, &close, j);
                     }
                 }
-                if prev == Some("loop") && text(close[i].saturating_add(1)) == Some("{") {
+                if i > 0
+                    && tokens[i - 1].kind == "loop"
+                    && text(close[i].saturating_add(1)) == Some("{")
+                {
                     scopes.push((i, close[close[i] + 1]));
                 }
             }

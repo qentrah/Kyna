@@ -2,16 +2,13 @@
 use super::{emit, Program};
 
 mod precompiled;
+mod toolchain;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-fn toolchain() -> Command {
-    let executable = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    Command::new(executable)
-}
+use toolchain::Toolchain;
 
 // Each standalone build supplies a single generated source. Avoid the default
 // local ThinLTO pass and bitcode output to keep fresh builds responsive.
@@ -24,8 +21,8 @@ const OPTIMIZED_CODEGEN: &[&str] = &[
     "embed-bitcode=no",
 ];
 
-fn rustc() -> Command {
-    let mut command = toolchain();
+fn rustc(tools: &Toolchain) -> Command {
+    let mut command = tools.command();
     command
         .args(["--edition=2021", "--crate-name", "kyna_app"])
         .args(OPTIMIZED_CODEGEN);
@@ -93,13 +90,13 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
         return fs::rename(binary, output)
             .map_err(|err| format!("cannot publish {}: {err}", output.display()));
     }
-    let mut compiler = rustc();
+    let tools = Toolchain::resolve();
+    let mut compiler = rustc(&tools);
     let handler_free = !generated.uses_error_handlers;
     if handler_free {
         omit_error_handlers(&mut compiler);
     }
-    if std::env::var_os("KYNA_PRECOMPILE_RUNTIME").as_deref() == Some("1".as_ref()) {
-        let library = precompiled::library(handler_free)?;
+    if let Some(library) = precompiled::select(&tools, handler_free)? {
         let mut dependency = std::ffi::OsString::from("kyna_precompiled_runtime=");
         dependency.push(library);
         compiler.arg("--extern").arg(dependency);
@@ -181,14 +178,15 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
                 "2",
                 "--target-dir",
             ])
-            .arg(crate::gui_project::cache_dir()?)
+            .arg(crate::build_cache::target_dir()?)
             .arg("--")
             .arg(emit_arg)
             .output()
     } else {
         let source = work.0.join("program.rs");
         fs::write(&source, generated.code).map_err(|e| e.to_string())?;
-        let mut compiler = rustc();
+        let tools = Toolchain::resolve();
+        let mut compiler = rustc(&tools);
         compiler.arg(emit_arg).arg("--").arg(source).output()
     }
     .map_err(|e| format!("cannot start MIR compiler: {e}"))?;

@@ -2,6 +2,17 @@ use crate::{json, Data, Result};
 use std::time::Duration;
 use ureq::ResponseExt;
 
+// A runtime thread shares transport connections only. The cookies feature is
+// disabled and each call creates its own request, headers and deadline.
+thread_local! {
+    static HTTP: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(8)
+        .user_agent("Kyna/1.0.0")
+        .build()
+        .into();
+}
+
 #[derive(Debug)]
 pub struct RequestError {
     pub kind: &'static str,
@@ -92,18 +103,18 @@ pub fn request(url: &str, options: &Data) -> std::result::Result<Data, RequestEr
                 "unsupported URL scheme; expected http or https".into(),
             ));
         }
-        let config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .max_redirects(8)
-            .timeout_global(Some(Duration::from_millis(ms)))
-            .timeout_connect(Some(Duration::from_millis(ms.min(10000))))
-            .user_agent("Kyna/1.0.0")
-            .build();
         let req = builder
             .body(body.unwrap_or_default())
             .map_err(|e| failure("invalid_request", e.to_string()))?;
-        let mut res = ureq::Agent::new_with_config(config)
-            .run(req)
+        let mut res = HTTP
+            .with(|agent| {
+                let request = agent
+                    .configure_request(req)
+                    .timeout_global(Some(Duration::from_millis(ms)))
+                    .timeout_connect(Some(Duration::from_millis(ms.min(10000))))
+                    .build();
+                agent.run(request)
+            })
             .map_err(transfer_failure)?;
         let status = res.status().as_u16();
         let effective = res.get_uri().to_string();

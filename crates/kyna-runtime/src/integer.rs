@@ -21,59 +21,99 @@ pub fn argument_int(index: i64) -> i64 {
         })
 }
 
-#[inline]
-pub fn add(a: i64, b: i64) -> i64 {
-    a.checked_add(b)
-        .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'add'"))
+// Only a failing integer operation needs to install its source location.
+// Keep the guard alive across fail() so a caught error restores the caller's site.
+macro_rules! checked_integer {
+    ($name:ident, $located:ident, ($($arg:ident),+), $result:expr, $code:literal, $message:literal) => {
+        #[inline]
+        pub fn $name($($arg: i64),+) -> i64 {
+            $located($($arg,)+ || ())
+        }
+
+        #[inline]
+        pub fn $located<G>($($arg: i64,)+ locate: impl FnOnce() -> G) -> i64 {
+            $result.unwrap_or_else(|| {
+                let _guard = locate();
+                fail($code, $message)
+            })
+        }
+    };
 }
 
-#[inline]
-pub fn subtract(a: i64, b: i64) -> i64 {
-    a.checked_sub(b)
-        .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'subtract'"))
-}
+checked_integer!(
+    add,
+    add_at,
+    (a, b),
+    a.checked_add(b),
+    "KRT2204",
+    "integer overflow while evaluating 'add'"
+);
+checked_integer!(
+    subtract,
+    subtract_at,
+    (a, b),
+    a.checked_sub(b),
+    "KRT2204",
+    "integer overflow while evaluating 'subtract'"
+);
+checked_integer!(
+    multiply,
+    multiply_at,
+    (a, b),
+    a.checked_mul(b),
+    "KRT2204",
+    "integer overflow while evaluating 'multiply'"
+);
+checked_integer!(
+    remainder,
+    remainder_at,
+    (a, b),
+    (b != 0).then(|| a.wrapping_rem(b)),
+    "KRT2201",
+    "remainder by zero"
+);
 
+// Signed integer quotient, truncated toward zero. Keep division by zero
+// distinct from the only signed division overflow (i64::MIN / -1).
 #[inline]
-pub fn square(value: i64) -> i64 {
-    // floor(sqrt(i64::MAX)). Check the operand once to avoid computing
-    // the high half of a wide product on every iteration.
-    const MAX_ROOT: i64 = 3_037_000_499;
-    if !(-MAX_ROOT..=MAX_ROOT).contains(&value) {
-        fail("KRT2204", "integer overflow while evaluating 'multiply'");
+pub fn int_div(a: i64, b: i64) -> i64 {
+    if b == 0 {
+        fail("KRT2201", "integer division by zero");
     }
-    value.wrapping_mul(value)
+    a.checked_div(b)
+        .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'intDiv'"))
 }
 
-#[inline]
-pub fn consecutive_product(value: i64, successor: i64) -> i64 {
-    if value.wrapping_add(1) != successor {
-        return multiply(value, successor);
-    }
-    // The caller evaluates checked value + 1 first. The extrema here are
-    // the bounds for value * (value + 1) <= i64::MAX.
-    if !(-3_037_000_500..=3_037_000_499).contains(&value) {
-        fail("KRT2204", "integer overflow while evaluating 'multiply'");
-    }
-    value.wrapping_mul(successor)
-}
+// Check the root once to avoid the high half of a wide product.
+checked_integer!(
+    square,
+    square_at,
+    (x),
+    (-3_037_000_499..=3_037_000_499)
+        .contains(&x)
+        .then(|| x.wrapping_mul(x)),
+    "KRT2204",
+    "integer overflow while evaluating 'multiply'"
+);
 
-#[inline]
-pub fn multiply(a: i64, b: i64) -> i64 {
-    a.checked_mul(b)
-        .unwrap_or_else(|| fail("KRT2204", "integer overflow while evaluating 'multiply'"))
-}
+checked_integer!(
+    consecutive_product,
+    consecutive_product_at,
+    (x, successor),
+    if x.wrapping_add(1) == successor {
+        (-3_037_000_500..=3_037_000_499)
+            .contains(&x)
+            .then(|| x.wrapping_mul(successor))
+    } else {
+        x.checked_mul(successor)
+    },
+    "KRT2204",
+    "integer overflow while evaluating 'multiply'"
+);
 
 #[inline]
 pub fn check_call_depth(depth: usize) {
     if depth >= 4096 {
         fail("KVM2004", "maximum call depth of 4096 exceeded");
     }
-}
-
-#[inline]
-pub fn remainder(a: i64, b: i64) -> i64 {
-    if b == 0 {
-        fail("KRT2201", "remainder by zero");
-    }
-    a.wrapping_rem(b)
 }

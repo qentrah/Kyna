@@ -50,7 +50,7 @@ Use `--published-spectral` for the Benchmarks Game spectral-norm workload. This 
 
 ## Precompiled Kyna runtime
 
-Set `KYNA_PRECOMPILE_RUNTIME=1` to reuse a statically linked runtime library when building standalone Kyna programs. The first build prepares the library for the current Rust toolchain. Subsequent fresh executables can reuse it. Programs that use GUI, science, or service crates continue through their regular Cargo build. Keep the cache private to the build user because it contains linkable code.
+Standalone builds automatically reuse a statically linked runtime after checking its SHA-256 digest. If the cache is unavailable, they compile from source. Set `KYNA_PRECOMPILE_RUNTIME=1` to require caching or `0` to disable it. The first build prepares the library for the current Rust toolchain. Subsequent fresh executables can reuse it. Programs that use GUI, science, or service crates continue through their regular Cargo build. Keep the cache private to the build user because it contains linkable code.
 
 Pass `--compare-precompiled` to the benchmark runner to measure both Kyna build paths. The benchmark uses a new cache, reports the first build including runtime precompilation separately, and compares subsequent fresh app builds in rotating order. Either path can be timed alongside an existing C++ executable without recompiling C++.
 
@@ -113,3 +113,11 @@ python3 tools/benchmark/compare_remainders.py \
 Use a 64-bit Lua 5.3 or 5.4 interpreter. The runner builds Kyna and Rust once, warms up each program, rotates execution order, and records individual wall times and their median. Loop control, comparisons, and process startup contribute to the elapsed time. The rate is the known number of source-level remainder evaluations divided by the median elapsed seconds.
 
 The checked-in C++ row comes from a separate Apple M4 run using Apple Clang with `-O2`. Passing `--cpp-report` preserves those samples and their provenance on every machine. For a fresh comparison on the current machine, pass `--cpp-executable /path/to/prime-limit-cpp` with an existing executable of [the matching C++ source](programs/native/prime_limit.cpp).
+
+## Choosing a benchmark
+
+Use the [suite inventory and language coverage](INVENTORY.md) to choose a comparison. Run `make bench` for local change detection or `make bench-compare` for the Kyna, Rust and Go phase comparison. See the [local workflow](local/README.md) and [cross-language measurements](phases/REPORT.md).
+
+## Native HTTP forwarding
+
+[Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/REPORT.md).
