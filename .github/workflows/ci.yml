@@ -70,6 +70,10 @@ jobs:
         run: xvfb-run -a cargo run --release --locked -p kyna-gui --example window_smoke
       - name: Build CLI binaries
         run: cargo build --locked --release -p ky
+      - name: Check headless scene depth and camera orbit
+        run: |
+          "$CLI" build tools/benchmark/scene/scene.ky --target wasm32-unknown-unknown --export scene -o scene.wasm
+          node tools/benchmark/scene/check.mjs scene.wasm
       - name: Benchmark native UI layout and timers
         if: runner.os == 'Linux'
         timeout-minutes: 8

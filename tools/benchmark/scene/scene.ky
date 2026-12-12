@@ -1,0 +1,35 @@
+intf Part {
+    x: float; y: float; z: float;
+    width: float; height: float; depth: float;
+    color: int;
+}
+
+intf Camera { x: float; z: float; rightX: float; rightZ: float; }
+
+fn orbit(angle: float): Camera {
+    const s = math.sin(angle);
+    const c = math.cos(angle);
+    return { x: 6.0*s, z: 6.0*c, rightX: c, rightZ: -s };
+}
+
+fn appendPart(frame: array<float>, part: Part): bool {
+    if (!(part.width > 0.0 && part.height > 0.0 && part.depth > 0.0)) {
+        return false;
+    }
+    push(frame, part.x);
+    push(frame, part.y);
+    push(frame, part.z);
+    push(frame, part.width);
+    push(frame, part.height);
+    push(frame, part.depth);
+    push(frame, 1.0 * part.color);
+    return true;
+}
+
+export fn scene(angle: float, width: float): array<float> {
+    const eye = orbit(angle);
+    var frame: array<float> = [eye.x, eye.z, eye.rightX, eye.rightZ];
+    if (!appendPart(frame, {x:0.0, y:0.0, z:1.0, width:width, height:2.0, depth:1.0, color:16711680})) { return []; }
+    if (!appendPart(frame, {x:0.0, y:0.0, z:-1.0, width:2.0, height:2.0, depth:1.0, color:255})) { return []; }
+    return frame;
+}
