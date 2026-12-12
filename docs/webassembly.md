@@ -6,6 +6,8 @@ JavaScript glue generator or browser imports. Install the Rust standard library
 for the [bare WebAssembly target](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html)
 in the toolchain used by ky.
 
+[Open the offline experiments and video archive](experiments/README.md) to see the target running water simulations and a playable 3D course.
+
 Save this as `counter.ky`.
 
 ```kyna
