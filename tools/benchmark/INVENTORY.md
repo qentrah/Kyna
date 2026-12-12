@@ -1,5 +1,7 @@
 # Benchmark inventory
 
+See the [integrated compiler measurements](../../docs/performance/compiler-integration-m4.md) for a release build with all four changes applied. The individual reports below retain their original compiler revisions.
+
 | Question | Runner or report | Language coverage and limits |
 |---|---|---|
 | Which stages did my local edit affect? | [Local runner](local/README.md) | Kyna type-heavy check, prime build and execution, interactive arithmetic, headless GUI, science and service probes. |
@@ -12,7 +14,7 @@
 | Which phase rejects invalid programs? | [Diagnostics](compare_diagnostics.py) | Kyna, Rust and Lua. Rejection phase and diagnostic markers, distinct from speed. |
 | How fast is a small persistent app? | [To-do suite](todo/measure.py) and [samples](todo/results.json) | Kyna, Rust, C++, Python and JavaScript. Includes startup and synchronous JSON persistence. |
 | How does Kyna perform on published numerical kernels? | [Spectral norm, n-body and fannkuch](programs/published) | Kyna runs locally. Published C++ rows use other hardware and sometimes other input sizes. |
-| Does HTTP scheduling or connection reuse change behavior? | [Scheduling issue](https://github.com/qentrah/Kyna/issues/60), [native proxy comparison](https://github.com/qentrah/Kyna/pull/65) | Kyna scheduling probes and the Kyna/Rust/Go sequential proxy experiment. Concurrent comparison is tracked in #67. |
+| Does HTTP scheduling or connection reuse change behavior? | [Scheduling issue](https://github.com/qentrah/Kyna/issues/60), [native proxy comparison](http_compare/REPORT.md) | Kyna scheduling probes and the Kyna/Rust/Go sequential proxy experiment. Concurrent comparison is tracked in #67. |
 | What did earlier compiler milestones measure? | [Performance archive](../../docs/performance) | Bytecode, safety, native workload, type-heavy and first-assignment checkpoints with their original build and cache conditions. |
 
 ## Reading the existing results
