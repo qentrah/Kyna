@@ -42,3 +42,9 @@ The [loopback run](move-m4.json) used 96 trials after the workspace tests finish
 | 131,072 | 3 | 6,534 | 6,699 | 39.18 | 37.90 | 0.486 | 0.511 |
 
 There is no clear sequential throughput gain for tiny responses. The three-client large response run also has a higher p95. An earlier run overlapping other test work showed mixed directions across workloads. The slow upstream probe still delayed health by 106 ms. The current listener executes handlers on one thread with shared Kyna state. The runtime does not enforce its own bounded queue or support graceful draining at shutdown.
+
+## Queued health requests and shutdown
+
+Run `python3 tools/benchmark/http_compare/scheduling.py target/debug/ky` on Unix. The fixture holds a real fetch at a loopback upstream while 1, 4 or 16 health requests connect and send their headers. The client peeks for response bytes before releasing the fetch and validates all replies after release. The pending count describes the workload. It does not measure the kernel's backlog limit.
+
+Across [nine Apple M4 trials](scheduling-m4.json), none of the 63 health replies started during the hold. Median time from release to reading all replies was 582, 526 and 835 microseconds respectively. In a separate shutdown probe, SIGTERM disconnected both the slow request and the queued health request. The process exited on signal 15. These observations confirm [#60](https://github.com/qentrah/Kyna/issues/60). A concurrent design needs to isolate mutable runtime globals or resume callbacks on their owning thread while preserving middleware order.
