@@ -28,6 +28,8 @@
 
 Kyna Language Support is the official editor companion for `.kyna` files. It combines a lightweight native VS Code experience with the real Kyna CLI, so editor diagnostics and inspection output stay aligned with the language implementation.
 
+Hover a parameter or local variable to see its [compiler-resolved type and declaration](https://github.com/qentrah/Kyna/issues/64). The extension runs `ky check --types --json` on demand and reuses results for the current document version. Unsaved imports are included.
+
 > **Local-first by design.** Source code stays on your machine. Completion, diagnostics, execution, and compiler inspection use the configured local Kyna CLI.
 
 <table>

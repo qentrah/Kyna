@@ -84,6 +84,7 @@ impl Type {
 
 #[derive(Copy, Clone)]
 pub(super) struct Binding {
+    pub declaration: usize,
     pub slot: usize,
     pub ty: Type,
     pub mutable: bool,
@@ -93,6 +94,7 @@ pub(super) struct Binding {
 impl Binding {
     pub fn new(ty: Type, mutable: bool, origin: Option<usize>) -> Self {
         Self {
+            declaration: usize::MAX,
             slot: 0,
             ty,
             mutable,
@@ -134,6 +136,9 @@ impl<'s> Scope<'s> {
         }
         let slot = self.next_slot;
         self.next_slot += 1;
+        if binding.declaration == usize::MAX {
+            binding.declaration = name.offset;
+        }
         binding.slot = slot;
         frame.insert(name.text, binding);
         Ok(slot)

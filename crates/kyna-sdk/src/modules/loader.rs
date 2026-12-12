@@ -530,7 +530,7 @@ impl<'a> Loader<'a> {
                     self.output.token(id, *token, token.text);
                 }
                 if let Some(spelling) = edit.spelling {
-                    self.output.token(id, tokens[edit.at], &spelling);
+                    self.output.token(id, tokens[edit.next - 1], &spelling);
                 }
                 at = edit.next;
             }
@@ -636,7 +636,7 @@ impl<'a> Loader<'a> {
                     spelling: Some(spelling.to_owned()),
                 });
             }
-            self.output.token(id, t, spelling);
+            self.output.token(id, tokens[i], spelling);
             i += 1;
         }
         self.output.mark_files(first_origin, file_offsets());

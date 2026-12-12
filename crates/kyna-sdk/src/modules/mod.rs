@@ -140,6 +140,42 @@ impl ModuleProgram {
         options: &ModuleOptions,
         package_roots: &HashMap<String, Option<PathBuf>>,
     ) -> Result<Self, ModuleReport> {
+        Self::check_indexed(file, text, options, package_roots, false)
+    }
+    pub fn check_with_types(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+    ) -> Result<Self, ModuleError> {
+        Self::check_indexed(file, text, options, &HashMap::new(), true)
+            .map_err(ModuleReport::into_error)
+    }
+    /// All checked uses and declarations, including dependencies.
+    pub fn identifier_types(&self) -> &[crate::IdentifierType] {
+        self.program.identifier_types()
+    }
+
+    /// Query a zero-based UTF-8 byte offset within the original document.
+    pub fn type_at(&self, file: &Path, byte: usize) -> Option<&crate::IdentifierType> {
+        let identifiers = self.identifier_types();
+        let lookup = |path: &Path| {
+            let name = path.to_string_lossy();
+            let next = identifiers.partition_point(|info| {
+                (info.location.file.as_str(), info.location.start) <= (name.as_ref(), byte)
+            });
+            let info = identifiers.get(next.checked_sub(1)?)?;
+            (info.location.file == name && byte < info.location.end).then_some(info)
+        };
+        lookup(file).or_else(|| lookup(&canonical(file)))
+    }
+
+    pub fn check_indexed(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+        package_roots: &HashMap<String, Option<PathBuf>>,
+        types: bool,
+    ) -> Result<Self, ModuleReport> {
         // Keep the entry tokens for both linking and declaration locations.
         // Ordinary scripts still go straight to the compiler.
         let directory = file.is_dir();
@@ -157,7 +193,12 @@ impl ModuleProgram {
                     .any(|(i, t)| t.kind == "export" || imports::starts(tokens, i))
         });
         let Some(tokens) = entry else {
-            let mut program = kyna_compiler::compile_report(text).map_err(|mut diagnostic| {
+            let mut program = if types {
+                kyna_compiler::compile_with_types(text, &[])
+            } else {
+                kyna_compiler::compile_report(text)
+            }
+            .map_err(|mut diagnostic| {
                 if let Some(origin) = &mut diagnostic.binding_origin {
                     origin.file = file.to_string_lossy().into_owned();
                 }
@@ -189,9 +230,12 @@ impl ModuleProgram {
         } else {
             loader.visit(&canonical(file), text, &tokens)?;
         }
-        let mut program =
-            kyna_compiler::compile_linked(&loader.output.code, &loader.output.file_starts)
-                .map_err(|d| loader.remap(loader.output.map(d)))?;
+        let mut program = (if types {
+            kyna_compiler::compile_with_types
+        } else {
+            kyna_compiler::compile_linked
+        })(&loader.output.code, &loader.output.file_starts)
+        .map_err(|d| loader.remap(loader.output.map(d)))?;
         program.map_source_locations(|site| loader.map_location(site));
         loader.publish_caches();
         let runtime = loader.runtime_modules(&canonical(file));

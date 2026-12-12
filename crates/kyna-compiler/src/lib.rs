@@ -8,7 +8,7 @@ mod gui_project;
 pub mod host;
 pub mod source;
 
-pub use frontend::{Declaration, Diagnostic as DiagnosticReport, SourceLocation};
+pub use frontend::{Declaration, Diagnostic as DiagnosticReport, IdentifierType, SourceLocation};
 use std::{fmt, path::Path};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,7 +60,18 @@ pub fn compile_linked(
 }
 
 pub use backend::wasm::WasmError;
+#[doc(hidden)]
+pub fn compile_with_types(
+    source: &str,
+    starts: &[usize],
+) -> Result<CheckedProgram, DiagnosticReport> {
+    frontend::inspect(source, starts).map(CheckedProgram)
+}
 impl CheckedProgram {
+    pub fn identifier_types(&self) -> &[IdentifierType] {
+        &self.0.identifiers
+    }
+
     /// Build a standalone WebAssembly library with explicit scalar and float snapshot exports.
     pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), WasmError> {
         self.build_linked_wasm(output, exports, None)
@@ -77,6 +88,16 @@ impl CheckedProgram {
     }
 
     pub fn map_source_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
+        for item in &mut self.0.identifiers {
+            map(&mut item.location);
+            map(&mut item.declaration);
+        }
+        self.0.identifiers.sort_by(|a, b| {
+            a.location
+                .file
+                .cmp(&b.location.file)
+                .then(a.location.start.cmp(&b.location.start))
+        });
         for site in &mut self.0.sites {
             map(site);
         }

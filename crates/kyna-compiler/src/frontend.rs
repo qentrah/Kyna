@@ -12,7 +12,9 @@ mod classes;
 mod closures;
 mod contracts;
 mod flow;
+mod inspection;
 mod interfaces;
+pub use inspection::IdentifierType;
 mod intern;
 mod lexer;
 mod literals;
@@ -103,6 +105,7 @@ pub struct PrivateBinding {
 
 #[derive(Debug)]
 pub struct Program {
+    pub(crate) identifiers: Vec<IdentifierType>,
     pub(crate) array_elements: Vec<Type>,
     pub sites: Vec<SourceLocation>,
     pub body_offsets: Vec<usize>,
@@ -233,11 +236,14 @@ pub(crate) fn parse_with_hosts(
     source: &str,
     hosts: &[crate::host::HostFunction],
 ) -> Result<Program, Diagnostic> {
-    parser::program(lexer::scan(source)?, hosts, &[])
+    parser::program(lexer::scan(source)?, hosts, &[], false)
 }
 
+pub(crate) fn inspect(source: &str, file_starts: &[usize]) -> Result<Program, Diagnostic> {
+    parser::program(lexer::scan(source)?, &[], file_starts, true)
+}
 pub(crate) fn parse_linked(source: &str, file_starts: &[usize]) -> Result<Program, Diagnostic> {
-    parser::program(lexer::scan(source)?, &[], file_starts)
+    parser::program(lexer::scan(source)?, &[], file_starts, false)
 }
 
 pub(crate) fn host_name_allowed(name: &str) -> bool {

@@ -102,6 +102,7 @@ jobs:
           python tests/tooling/verify_runtime_failures.py "$CLI" tests/runtime/failures
       - name: Test projects, installation and terminal interaction
         run: |
+          KYNA_TEST_CLI="$CLI" node --test --test-name-pattern="compiler (type lookup|hover)" editors/vscode-kyna/test/import-navigation.test.js
           python tests/tooling/verify_phase_metrics.py "$CLI"
           python tests/tooling/verify_cli_color.py "$CLI"
           python tests/tooling/verify_developer_platform.py "$CLI"

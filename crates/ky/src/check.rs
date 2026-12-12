@@ -59,3 +59,25 @@ pub fn render(error: &ModuleReport, json_output: bool) -> String {
         }]
     }).to_string()
 }
+
+pub fn print_types(file: &Path, program: &kyna_sdk::modules::ModuleProgram) {
+    let absolute = kyna_sdk::modules::canonical(file);
+    let identifiers: Vec<_> = program.identifier_types().iter().filter_map(|info| {
+        let at = &info.location;
+        let declaration = &info.declaration;
+        if Path::new(&at.file) != file && Path::new(&at.file) != absolute {
+            return None;
+        }
+        Some(json!({
+            "start": at.start, "end": at.end, "type": info.type_name, "kind": info.kind,
+            "declaration": {
+                "file": declaration.file, "line": declaration.line, "column": declaration.column,
+                "start": declaration.start, "end": declaration.end
+            }
+        }))
+    }).collect();
+    println!(
+        "{}",
+        json!({"schema":"kyna.types/v1", "identifiers":identifiers})
+    );
+}

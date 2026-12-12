@@ -478,6 +478,7 @@ impl<'s> Parser<'s> {
             self.identifier()?
         };
         if let Some((binding, global)) = self.find_binding(scope, name.text) {
+            self.reference_type(name, binding.declaration);
             let expr = if global {
                 let value = Expr::Global(binding.slot);
                 if binding.ty.dynamic() {
@@ -500,6 +501,9 @@ impl<'s> Parser<'s> {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
         let bundled = self.bundled.get(name.text).copied();
+        if bundled.is_none() {
+            self.reference_function(name);
+        }
         let mut builtin_at = name;
         if let Some(namespace) = bundled {
             if !self.take(".") {

@@ -8,6 +8,7 @@ use crate::source::bundled_import;
 use std::collections::HashMap;
 
 struct Signature {
+    declaration: usize,
     id: usize,
     params: Vec<Type>,
     result: Type,
@@ -16,6 +17,7 @@ struct Signature {
 }
 
 pub(super) struct Parser<'s> {
+    pub(super) index: Option<super::inspection::Index<'s>>,
     tokens: Vec<Token<'s>>,
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
@@ -48,11 +50,13 @@ pub(super) fn program<'s>(
     tokens: Vec<Token<'s>>,
     hosts: &'s [crate::host::HostFunction],
     file_starts: &[usize],
+    inspect: bool,
 ) -> Result<Program, Diagnostic> {
     let interfaces = super::interfaces::Interfaces::index(&tokens)?;
     let classes = Classes::collect(&tokens)?;
     let contracts = super::contracts::Contracts::index(&tokens)?;
     let mut p = Parser {
+        index: inspect.then(Default::default),
         interfaces,
         classes,
         owner: None,
@@ -85,6 +89,7 @@ pub(super) fn program<'s>(
             &host.name,
             Signature {
                 id,
+                declaration: usize::MAX,
                 params: host.params.clone(),
                 result: host.result,
                 signature_id,
@@ -122,6 +127,7 @@ pub(super) fn program<'s>(
                     name.text,
                     Signature {
                         id,
+                        declaration: name.offset,
                         params: params.into_iter().map(|(_, ty)| ty).collect(),
                         result,
                         signature_id,
@@ -144,6 +150,7 @@ pub(super) fn program<'s>(
     p.cursor = 0;
     p.top_function_count = p.signatures.len();
     let mut program = Program {
+        identifiers: Vec::new(),
         array_elements: Vec::new(),
         sites: Vec::new(),
         body_offsets: Vec::new(),
@@ -215,6 +222,7 @@ pub(super) fn program<'s>(
             }
             let mut locals = Scope::default();
             for (param, ty) in &params {
+                p.declare_type(*param, *ty, "parameter");
                 locals.bind(*param, *ty, false)?;
             }
             let main_cells = std::mem::take(&mut p.cells);
@@ -232,6 +240,11 @@ pub(super) fn program<'s>(
                     .contracts
                     .signature(params.iter().map(|(_, t)| *t).collect(), checked);
             }
+            p.declare_type(
+                name,
+                Type::Func(p.signatures[name.text].signature_id),
+                "function",
+            );
             p.result = None;
             program.functions.push(Function {
                 name: name.text.into(),
@@ -255,6 +268,7 @@ pub(super) fn program<'s>(
             .declarations
             .push(super::declarations::declaration(tokens, first_assignment));
     }
+    program.identifiers = p.finish_index();
     program.private_scalars = p.private_scalars;
     program.sites = p.sites;
     program.array_elements = p.contracts.elements;
@@ -504,6 +518,7 @@ impl<'s> Parser<'s> {
                 let name = self.identifier()?;
                 self.expect(")")?;
                 scope.enter();
+                self.declare_type(name, Type::Any, "catch");
                 let slot = scope.bind(name, Type::Any, false)?;
                 let handler = self.block(scope, in_function, depth + 1)?;
                 scope.leave();
@@ -715,6 +730,7 @@ impl<'s> Parser<'s> {
         global: bool,
     ) -> Result<Stmt, Diagnostic> {
         let ty = binding.ty;
+        self.declare_type(name, ty, if binding.mutable { "var" } else { "const" });
         if global {
             if let Some(&index) = self.implicit_locals.get(name.text) {
                 let local = self.tokens[index];
@@ -814,6 +830,7 @@ impl<'s> Parser<'s> {
         binding: Binding,
         global: bool,
     ) -> Result<Stmt, Diagnostic> {
+        self.reference_type(name, binding.declaration);
         if !binding.mutable {
             return Err(name.error(format!(
                 "cannot assign to immutable binding '{}'",
@@ -1111,6 +1128,13 @@ impl<'s> Parser<'s> {
         })
     }
 
+    pub(super) fn reference_function(&mut self, name: Token<'s>) {
+        if self.index.is_some() {
+            if let Some(sig) = self.signatures.get(name.text) {
+                self.reference_type(name, sig.declaration);
+            }
+        }
+    }
     pub(super) fn call(&mut self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
