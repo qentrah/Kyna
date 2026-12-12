@@ -17,6 +17,8 @@ struct Signature {
 }
 
 pub(super) struct Parser<'s> {
+    decoded: HashMap<usize, Type>,
+    pub(super) successful: Vec<(usize, Type)>,
     pub(super) index: Option<super::inspection::Index<'s>>,
     tokens: Vec<Token<'s>>,
     pub(super) cursor: usize,
@@ -56,6 +58,8 @@ pub(super) fn program<'s>(
     let classes = Classes::collect(&tokens)?;
     let contracts = super::contracts::Contracts::index(&tokens)?;
     let mut p = Parser {
+        decoded: HashMap::new(),
+        successful: Vec::new(),
         index: inspect.then(Default::default),
         interfaces,
         classes,
@@ -549,18 +553,35 @@ impl<'s> Parser<'s> {
         }
         if self.take("if") {
             self.expect("(")?;
+            let start = self.cursor;
             let token = self.peek();
             let condition = self
                 .statement_expression(scope)?
                 .require(Type::Bool, token)?;
-            self.expect(")")?;
             let guard = super::flow::null_guard(&condition);
+            let before = self.successful.len();
+            if !self.decoded.is_empty() {
+                if let [name, dot, member] = &self.tokens[start..self.cursor] {
+                    if dot.text == "." && member.text == "ok" {
+                        let binding = scope
+                            .lookup(name.text)
+                            .or_else(|| self.globals.lookup(name.text));
+                        if let Some(offset) = binding.map(|b| b.declaration) {
+                            if let Some(&ty) = self.decoded.get(&offset) {
+                                self.successful.push((offset, ty));
+                            }
+                        }
+                    }
+                }
+            }
+            self.expect(")")?;
             let yes = self.guarded_block(
                 scope,
                 in_function,
                 depth + 1,
                 guard.and_then(|(slot, eq)| (!eq).then_some(slot)),
             )?;
+            self.successful.truncate(before);
             let no = if self.take("else") {
                 if self.peek().text == "if" {
                     vec![self.statement(scope, in_function, depth + 1)?]
@@ -707,6 +728,11 @@ impl<'s> Parser<'s> {
             return Err(name.error("a non-any binding requires an initializer"));
         };
         let ty = annotation.unwrap_or(value.ty);
+        if !mutable && ty == Type::Object {
+            if let Some(success) = self.decode_success(&value.expr) {
+                self.decoded.insert(name.offset, success);
+            }
+        }
         let expr = self.coerce_at_path(value, ty, name, name.text)?;
         self.define_binding(scope, name, Binding::new(ty, mutable, None), expr, global)
     }

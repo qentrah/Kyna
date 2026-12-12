@@ -11,6 +11,7 @@ mod branches;
 mod classes;
 mod closures;
 mod contracts;
+mod decoded;
 mod flow;
 mod inspection;
 mod interfaces;
