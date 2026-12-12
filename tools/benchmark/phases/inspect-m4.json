@@ -1,0 +1,32 @@
+{
+  "results": {
+    "before": {
+      "firstNs": 5456580708,
+      "repeatNs": [
+        5476948958,
+        5446245584,
+        5456730875,
+        5441706000,
+        5446601167
+      ],
+      "medianRepeatNs": 5446601167,
+      "cliSha256": "c2dc764f3358ba84972fdc367938a07f1898ce8e3cd3688972ae091c3e84b4c6"
+    },
+    "after": {
+      "firstNs": 1251212541,
+      "repeatNs": [
+        1260860584,
+        1249989500,
+        1256436750,
+        1268932041,
+        1262456917
+      ],
+      "medianRepeatNs": 1260860584,
+      "cliSha256": "e2f34dbd4c4b29ef1792667ec18ec0c145ac02e5f9c5184460d4a0c6f60c3d62"
+    }
+  },
+  "mirSha256": {
+    "marker_one.ky": "39147b77a9b8d91092993782690c94c5af7959a469177471635c5f01b867483b",
+    "marker_two.ky": "e8178cb61dbf49d85145e35a5cf28c1c0dabd874efe74fcb160d420b4bc85332"
+  }
+}
