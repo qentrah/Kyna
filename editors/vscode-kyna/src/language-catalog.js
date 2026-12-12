@@ -23,6 +23,7 @@ const wordCompletions = [
   ['else', vscode.CompletionItemKind.Keyword, 'Alternative branch'],
   ['break', vscode.CompletionItemKind.Keyword, 'Exit the current or named loop', 'break${1:};'],
   ['continue', vscode.CompletionItemKind.Keyword, 'Continue the current or named loop', 'continue${1:};'],
+  ['for', vscode.CompletionItemKind.Keyword, 'Counted loop', 'for (var ${1:i} = 0; ${1:i} < ${2:count}; ${1:i} = ${1:i} + 1) {\n\t$0\n}'],
   ['loop', vscode.CompletionItemKind.Keyword, 'C-style loop', 'loop (var ${1:i} = 0; ${1:i} < ${2:count}; ${1:i} = ${1:i} + 1) {\n\t$0\n}'],
   ['switch', vscode.CompletionItemKind.Keyword, 'Switch on a value', 'switch (${1:value}) {\n\tcase ${2:case}: {\n\t\t$0\n\t}\n\tdefault: {\n\t}\n}'],
   ['case', vscode.CompletionItemKind.Keyword, 'Switch case arm'],

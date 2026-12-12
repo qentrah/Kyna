@@ -25,13 +25,14 @@ impl<'s> Parser<'s> {
             None
         };
         let while_loop = self.take("while");
-        if !while_loop {
+        let plain_loop = !while_loop && !self.take("for");
+        if plain_loop {
             self.expect("loop")?;
         }
         let id = self.next_loop;
         self.next_loop += 1;
         self.loops.push((label, id, true));
-        if !while_loop && self.peek().text == "{" {
+        if plain_loop && self.peek().text == "{" {
             let body = self.block(scope, in_function, depth + 1)?;
             self.loops.pop();
             return Ok(Stmt::Loop {

@@ -29,6 +29,10 @@ interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"
                    | IDENT "(" parameters? ")" ":" type ";" ;  (* method *)
 type-param    ::= IDENT ;
 type          ::= IDENT ("<" type ("," type)* ">")? ("?")? ("|" type)* ;
+loop-statement ::= (IDENT ":")? ( "while" "(" expression ")" block | "loop" block
+                 | ("for" | "loop") "(" loop-init? ";" expression? ";" loop-clause? ")" block ) ;
+loop-init     ::= ("var" | "const" | "let" | "set") IDENT (":" type)? "=" expression | loop-clause ;
+loop-clause   ::= IDENT "=" expression | expression ;
 switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block | "default" ":" block )+ "}" ;
 match-expr    ::= "match" "(" expression ")" "{" match-arm+ "}" ;
 match-arm     ::= ("_" | expression) "=>" expression ";" ;

@@ -49,6 +49,25 @@ pub fn local_scalar_write<T>(array: &mut [T], key: i64, new: T) {
     }
 }
 
+// A skipped update cannot fail. Replay a selected but invalid update in the
+// original code to preserve arithmetic-before-bounds error order.
+#[inline]
+pub fn local_int_update(
+    array: &mut [i64],
+    key: i64,
+    selected: bool,
+    (value, overflow): (i64, bool),
+) -> bool {
+    let Some(slot) = array.get_mut(local_array_offset(key)) else {
+        return !selected;
+    };
+    if selected & overflow {
+        return false;
+    }
+    *slot = std::hint::select_unpredictable(selected, value, *slot);
+    true
+}
+
 // Leave an invalid span to the original loop so any successful writes
 // before the failed iteration are visible to a Kyna error handler.
 #[inline]
@@ -105,19 +124,33 @@ pub fn local_int_fill(array: &mut [i64], limit: i64, value: i64) {
 }
 
 #[inline]
+pub fn local_int_append_range(array: &mut Vec<i64>, count: i64) -> bool {
+    if !reserve_ints(array, count) {
+        return false;
+    }
+    array.extend(0..count);
+    true
+}
+
+#[inline]
 pub fn local_int_append(array: &mut Vec<i64>, count: i64, value: i64) -> bool {
+    if !reserve_ints(array, count) {
+        return false;
+    }
+    array.resize(array.len() + count.max(0) as usize, value);
+    true
+}
+
+#[inline]
+fn reserve_ints(array: &mut Vec<i64>, count: i64) -> bool {
     if count <= 0 {
         return true;
     }
     let Ok(count) = usize::try_from(count) else {
         return false;
     };
-    if array.try_reserve(count).is_err() {
-        // Let the original loop grow incrementally if bulk reservation fails.
-        return false;
-    }
-    array.resize(array.len() + count, value);
-    true
+    // Fall back to incremental growth if bulk reservation fails.
+    array.try_reserve(count).is_ok()
 }
 
 #[inline]
@@ -246,8 +279,22 @@ pub fn keys(o: Object) -> Array {
     array(o.0.borrow().keys().cloned().map(Value::Text).collect())
 }
 pub fn unique(a: Array) -> Array {
+    let values = a.0.borrow();
     let mut out = Vec::new();
-    for v in a.0.borrow().iter() {
+    // Preserve the first occurrence. Mixed int/float equality and object
+    // identity still use Value's comparison semantics below.
+    if values.len() >= 32 && values.iter().all(|v| matches!(v, Value::Int(_))) {
+        let mut seen = HashSet::new();
+        for v in values.iter() {
+            if let Value::Int(n) = v {
+                if seen.insert(*n) {
+                    out.push(Value::Int(*n));
+                }
+            }
+        }
+        return array(out);
+    }
+    for v in values.iter() {
         if !out.contains(v) {
             out.push(v.clone());
         }
@@ -255,7 +302,18 @@ pub fn unique(a: Array) -> Array {
     array(out)
 }
 pub fn sorted(a: Array) -> Array {
-    let mut v = a.0.borrow().clone();
+    let values = a.0.borrow();
+    // Equal integers are indistinguishable. Sorting a compact integer buffer
+    // avoids repeatedly comparing and moving boxed values.
+    if values.len() >= 32 && values.iter().all(|v| matches!(v, Value::Int(_))) {
+        let mut ints: Vec<i64> = values.iter().filter_map(|v| match v {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        }).collect();
+        ints.sort_unstable();
+        return array(ints.into_iter().map(Value::Int).collect());
+    }
+    let mut v = values.clone();
     let strings = matches!(v.first(), Some(Value::Text(_)));
     if !v.iter().all(|value| match value {
         Value::Text(_) => strings,

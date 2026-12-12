@@ -12,8 +12,11 @@ pub enum Flow {
     Throw(Value),
 }
 struct LanguageException;
+// Keep the failing operation and callers with the pending error. Cleanup may
+// change the live stack or even raise and catch a different error.
+pub struct ErrorTrace(Vec<(&'static str, Option<&'static Site>)>);
 thread_local! {
-    static PENDING:RefCell<Option<Value>>=const{RefCell::new(None)};
+    static PENDING:RefCell<Option<(Value, ErrorTrace)>>=const{RefCell::new(None)};
     static HANDLERS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
 }
 // The standalone compiler sets this configuration only after checking that
@@ -26,13 +29,18 @@ fn has_error_handler() -> bool {
 }
 
 pub fn guard(body: impl FnOnce() -> Flow) -> Flow {
+    guard_with_trace(body).0
+}
+
+pub fn guard_with_trace(body: impl FnOnce() -> Flow) -> (Flow, ErrorTrace) {
     HANDLERS.with(|n| n.set(n.get() + 1));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
     HANDLERS.with(|n| n.set(n.get() - 1));
     match outcome {
-        Ok(flow) => flow,
+        Ok(flow) => (flow, ErrorTrace(Vec::new())),
         Err(marker) if marker.is::<LanguageException>() => {
-            Flow::Throw(PENDING.with_borrow_mut(|p| p.take().unwrap()))
+            let (error, trace) = PENDING.with_borrow_mut(|p| p.take().unwrap());
+            (Flow::Throw(error), trace)
         }
         Err(other) => std::panic::resume_unwind(other),
     }
@@ -60,9 +68,15 @@ fn fail_with(code: &str, message: &str, cause: Value) -> ! {
     raise_error(err.into())
 }
 pub fn raise_error(v: Value) -> ! {
+    let trace = ErrorTrace(CALLS.with_borrow(Clone::clone));
+    propagate_error(v, trace)
+}
+
+pub fn propagate_error(v: Value, trace: ErrorTrace) -> ! {
     if !has_error_handler() {
+        CALLS.with_borrow_mut(|calls| *calls = trace.0);
         report_error(&member(v.clone(), "code").to_string(), &member(v, "message").to_string());
     }
-    PENDING.with_borrow_mut(|p| *p = Some(v));
+    PENDING.with_borrow_mut(|p| *p = Some((v, trace)));
     std::panic::resume_unwind(Box::new(LanguageException))
 }

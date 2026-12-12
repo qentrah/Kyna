@@ -1,5 +1,6 @@
 //! Checks a Kyna source unit and builds standalone executables for the local host.
 mod backend;
+mod build_cache;
 mod evaluator;
 mod frontend;
 pub use evaluator::Session;
