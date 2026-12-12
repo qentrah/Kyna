@@ -137,11 +137,16 @@ impl ModuleProgram {
         options: &ModuleOptions,
         package_roots: &HashMap<String, Option<PathBuf>>,
     ) -> Result<Self, ModuleReport> {
-        let has_modules = (text.contains("import") || text.contains("export"))
-            && crate::tokenize(text)
-                .iter()
-                .any(|t| matches!(t.kind, "import" | "export"));
-        if !has_modules && !file.is_dir() && !package::declaration(file) {
+        // Keep the entry tokens for both linking and declaration locations.
+        // Ordinary scripts still go straight to the compiler.
+        let directory = file.is_dir();
+        let required = directory || package::declaration(file);
+        let entry = (required || text.contains("import") || text.contains("export"))
+            .then(|| crate::tokenize(text))
+            .filter(|tokens| {
+                required || tokens.iter().any(|t| matches!(t.kind, "import" | "export"))
+            });
+        let Some(tokens) = entry else {
             let mut program = kyna_compiler::compile_report(text).map_err(|mut diagnostic| {
                 if let Some(origin) = &mut diagnostic.binding_origin {
                     origin.file = file.to_string_lossy().into_owned();
@@ -166,36 +171,17 @@ impl ModuleProgram {
                 inputs: vec![canonical(file)],
                 entry_declarations: None,
             });
-        }
+        };
         let mut loader = Loader::new(options, package_roots);
-        if file.is_dir() {
+        if directory {
             loader.directory(&canonical(file))?;
         } else {
-            loader.visit(&canonical(file), text)?;
+            loader.visit(&canonical(file), text, &tokens)?;
         }
         let mut program =
             kyna_compiler::compile_linked(&loader.output.code, &loader.output.file_starts)
                 .map_err(|d| loader.remap(loader.output.map(d)))?;
-        program.map_source_locations(|site| {
-            let mapped = loader.remap(
-                loader.output.map(
-                    Diagnostic {
-                        code: "",
-                        message: String::new(),
-                        start: site.start,
-                        end: site.end,
-                        line: site.line,
-                        column: site.column,
-                    }
-                    .into(),
-                ),
-            );
-            site.file = mapped.file.to_string_lossy().into_owned();
-            site.line = mapped.diagnostic.line;
-            site.column = mapped.diagnostic.column;
-            site.start = mapped.diagnostic.start;
-            site.end = mapped.diagnostic.end;
-        });
+        program.map_source_locations(|site| loader.map_location(site));
         loader.publish_caches();
         let runtime = loader.runtime_modules(&canonical(file));
         program.retain_initializers(|at| {
@@ -204,7 +190,7 @@ impl ModuleProgram {
         });
         let declarations = loader
             .output
-            .entry_declarations(text, program.declarations());
+            .entry_declarations(&tokens, program.declarations());
         Ok(Self {
             program,
             entry_declarations: Some(declarations),

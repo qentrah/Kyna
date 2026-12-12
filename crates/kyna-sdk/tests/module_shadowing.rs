@@ -216,3 +216,53 @@ fn inferred_class_field_names_are_local_to_the_member() {
             .unwrap();
     }
 }
+
+#[test]
+fn entry_tokens_preserve_operator_spans_and_declarations() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.ky");
+    fs::write(root.path().join("lib.ky"), "export const x=1;").unwrap();
+    let source = "/* π */ import * as lib from \"./lib.ky\";\r\nexport fn ok():bool {return lib.x>=1&&lib.x!=2;}";
+    let program = ModuleProgram::check(&entry, source, &ModuleOptions::default()).unwrap();
+    let decls = program.declarations();
+    assert_eq!(decls.len(), 2);
+    assert_eq!(decls[0].name, "lib");
+    assert_eq!(decls[0].offset, source.find("import").unwrap());
+    assert_eq!(decls[1].name, "ok");
+    assert!(decls[1].exported);
+    assert_eq!((decls[1].line, decls[1].column), (2, 11));
+    assert_eq!(decls[1].offset, source.find("ok").unwrap());
+
+    let bad = source.replace("&&", "&");
+    let err = ModuleProgram::check(&entry, &bad, &ModuleOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(err.code, "K1006");
+    assert_eq!(err.diagnostic.start, bad.find('&').unwrap());
+    assert_eq!(err.diagnostic.end, err.diagnostic.start + 1);
+}
+
+#[test]
+fn native_error_uses_the_original_package_member_and_byte_offset() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.ky"), "fn zero():int {return 0;}\n").unwrap();
+    let member = root.path().join("b.ky");
+    let source = "# π\nprint(5 % zero());\n";
+    fs::write(&member, source).unwrap();
+    let program = ModuleProgram::check(root.path(), "", &ModuleOptions::default()).unwrap();
+    program
+        .with_executable(|exe| {
+            let output = Command::new(exe)
+                .env("KYNA_DIAGNOSTIC_FORMAT", "json")
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+            let d = &report["diagnostics"][0];
+            assert_eq!(d["file"], member.canonicalize().unwrap().to_str().unwrap());
+            assert_eq!(d["range"]["bytes"]["start"], source.find('%').unwrap());
+            assert_eq!(d["range"]["start"]["line"], 2);
+            Ok(())
+        })
+        .unwrap();
+}

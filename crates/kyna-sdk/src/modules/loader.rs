@@ -73,6 +73,15 @@ impl<'a> Loader<'a> {
             .get(path)
             .map_or(path, |p| p.at(offset).path.as_path())
     }
+    pub(super) fn map_location(&self, site: &mut kyna_compiler::SourceLocation) {
+        let path = self.output.map_location(site);
+        if let Some(package) = self.directories.get(path) {
+            package.remap_location(site);
+        } else {
+            site.file = path.to_string_lossy().into_owned();
+        }
+    }
+
     pub(super) fn remap(&self, mut error: ModuleReport) -> ModuleReport {
         if let Some(binding) = &mut error.diagnostic.binding_origin {
             if let Some(package) = self.directories.get(Path::new(&binding.file)) {
@@ -97,7 +106,8 @@ impl<'a> Loader<'a> {
             .collect();
         self.siblings.insert(path.to_owned(), siblings);
         self.directories.insert(path.to_owned(), package);
-        self.visit(path, &source).map_err(|e| self.remap(e))
+        self.visit(path, &source, &tokenize(&source))
+            .map_err(|e| self.remap(e))
     }
     pub(super) fn publish_caches(&self) {
         for entry in &self.pending {
@@ -190,14 +200,18 @@ impl<'a> Loader<'a> {
             None => fs::read_to_string(&path)
                 .map_err(|e| error("K4000", format!("{}: {e}", path.display())))?,
         };
-        self.visit(&path, &code)
+        self.visit(&path, &code, &tokenize(&code))
     }
 
-    pub(super) fn visit(&mut self, path: &Path, code: &str) -> Result<Exports, ModuleReport> {
+    pub(super) fn visit(
+        &mut self,
+        path: &Path,
+        code: &str,
+        tokens: &[SourceToken<'_>],
+    ) -> Result<Exports, ModuleReport> {
         let id = self.output.files.len();
         self.output.files.push(path.to_owned());
         self.stack.push(path.to_owned());
-        let tokens = tokenize(code);
         let prefix = if id == 0 {
             "0".to_owned()
         } else {
@@ -227,7 +241,7 @@ impl<'a> Loader<'a> {
             }
             match t.text {
                 "use" if depth == 0 && parens == 0 => {
-                    let parsed = bundled_import(&tokens, i).map_err(|d| {
+                    let parsed = bundled_import(tokens, i).map_err(|d| {
                         let at = tokens.partition_point(|t| t.offset < d.start);
                         issue(path, tokens[at], d.code, d.primary.message)
                     })?;
@@ -248,7 +262,7 @@ impl<'a> Loader<'a> {
                     }
                 }
                 "import" if depth == 0 => {
-                    let import = imports::parse(&tokens, i).map_err(|msg| err("K2000", msg))?;
+                    let import = imports::parse(tokens, i).map_err(|msg| err("K2000", msg))?;
                     let dep = self.dependency(path, t, &import)?;
                     let mut bind = |local: &str, target: Name| -> Result<(), ModuleReport> {
                         if names.insert(local.to_owned(), target).is_some() {
@@ -289,9 +303,8 @@ impl<'a> Loader<'a> {
                     let type_list = tokens[i + 1].text == "type"
                         && tokens.get(i + 2).is_some_and(|t| t.text == "{");
                     if tokens[i + 1].text == "{" || type_list {
-                        let (end, items) =
-                            imports::export_list(&tokens, i + usize::from(type_list))
-                                .map_err(|msg| err("K2000", msg))?;
+                        let (end, items) = imports::export_list(tokens, i + usize::from(type_list))
+                            .map_err(|msg| err("K2000", msg))?;
                         explicit_exports.extend(items.into_iter().map(|t| (t, type_list)));
                         skip.insert(i, end);
                         i = end;
@@ -347,7 +360,7 @@ impl<'a> Loader<'a> {
                         }
                     }
                 }
-                _ if depth == 0 && parens == 0 && binding_start(&tokens, i) => {
+                _ if depth == 0 && parens == 0 && binding_start(tokens, i) => {
                     first_assignments.push((t, tokens[i + 1].text == ":"));
                 }
                 "(" | "[" => parens += 1,
@@ -466,7 +479,7 @@ impl<'a> Loader<'a> {
             self.loaded.insert(path.to_owned(), exports.clone());
             return Ok(exports);
         }
-        let locals = super::scopes::LocalNames::collect(&tokens, |name| names.contains_key(name));
+        let locals = super::scopes::LocalNames::collect(tokens, |name| names.contains_key(name));
         let mut edits = Vec::new();
         let mut delimiters = Vec::new();
         i = 0;

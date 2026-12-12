@@ -46,12 +46,22 @@ impl Sources {
         self.code.push(' ');
     }
     pub(super) fn module_at(&self, at: usize) -> (&std::path::Path, usize) {
-        let i = self
-            .origins
-            .partition_point(|origin| origin.offset <= at)
-            .saturating_sub(1);
-        (&self.files[self.origins[i].module], self.origins[i].start)
+        let origin = self.origin_at(at);
+        (&self.files[origin.module], origin.start)
     }
+
+    pub(super) fn map_location(
+        &self,
+        site: &mut kyna_compiler::SourceLocation,
+    ) -> &std::path::Path {
+        let at = self.origin_at(site.start);
+        site.start = at.start;
+        site.end = at.end;
+        site.line = at.line;
+        site.column = at.column;
+        &self.files[at.module]
+    }
+
     fn origin_at(&self, offset: usize) -> &Origin {
         let i = self
             .origins
@@ -63,12 +73,7 @@ impl Sources {
     pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
         let at = self.origin_at(d.start);
         if let Some(binding) = &mut d.binding_origin {
-            let at = self.origin_at(binding.start);
-            binding.file = self.files[at.module].to_string_lossy().into_owned();
-            binding.start = at.start;
-            binding.end = at.end;
-            binding.line = at.line;
-            binding.column = at.column;
+            binding.file = self.map_location(binding).to_string_lossy().into_owned();
         }
         d.start = at.start;
         d.end = at.end;
@@ -87,11 +92,10 @@ impl Sources {
 impl Sources {
     pub(super) fn entry_declarations(
         &self,
-        source: &str,
+        tokens: &[SourceToken<'_>],
         checked: &[kyna_compiler::Declaration],
     ) -> Vec<kyna_compiler::Declaration> {
         use kyna_compiler::Declaration;
-        let tokens = crate::tokenize(source);
         let mut result = Vec::new();
         for d in checked {
             let Ok(i) = self.origins.binary_search_by_key(&d.offset, |o| o.offset) else {
@@ -132,7 +136,7 @@ impl Sources {
             .enumerate()
             .filter(|(_, t)| t.kind == "import")
         {
-            if let Ok(import) = super::imports::parse(&tokens, i) {
+            if let Ok(import) = super::imports::parse(tokens, i) {
                 let name = match import.names {
                     super::imports::Imported::Namespace(alias) => alias,
                     _ => "",

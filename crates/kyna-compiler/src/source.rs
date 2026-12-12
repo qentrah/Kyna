@@ -70,41 +70,41 @@ fn keyword(word: &str) -> &'static str {
 }
 
 fn punctuation(s: &str) -> Option<(&'static str, usize)> {
-    let (symbol, name) = [
-        ("==", "'=='"),
-        ("!=", "'!='"),
-        ("<=", "'<='"),
-        (">=", "'>='"),
-        ("&&", "'&&'"),
-        ("||", "'||'"),
-        ("->", "'->'"),
-        ("=>", "'=>'"),
-        ("::", "'::'"),
-        ("+", "'+'"),
-        ("-", "'-'"),
-        ("*", "'*'"),
-        ("/", "'/'"),
-        ("%", "'%'"),
-        ("!", "'!'"),
-        ("=", "'='"),
-        ("<", "'<'"),
-        (">", "'>'"),
-        ("|", "'|'"),
-        ("?", "'?'"),
-        (".", "'.'"),
-        (",", "','"),
-        (":", "':'"),
-        (";", "';'"),
-        ("(", "'('"),
-        (")", "')'"),
-        ("{", "'{'"),
-        ("}", "'}'"),
-        ("[", "'['"),
-        ("]", "']'"),
-    ]
-    .into_iter()
-    .find(|(symbol, _)| s.starts_with(symbol))?;
-    Some((name, symbol.len()))
+    // Match the longest operator first without scanning unrelated symbols.
+    let token = match s.as_bytes() {
+        [b'=', b'=', ..] => ("'=='", 2),
+        [b'!', b'=', ..] => ("'!='", 2),
+        [b'<', b'=', ..] => ("'<='", 2),
+        [b'>', b'=', ..] => ("'>='", 2),
+        [b'&', b'&', ..] => ("'&&'", 2),
+        [b'|', b'|', ..] => ("'||'", 2),
+        [b'-', b'>', ..] => ("'->'", 2),
+        [b'=', b'>', ..] => ("'=>'", 2),
+        [b':', b':', ..] => ("'::'", 2),
+        [b'+', ..] => ("'+'", 1),
+        [b'-', ..] => ("'-'", 1),
+        [b'*', ..] => ("'*'", 1),
+        [b'/', ..] => ("'/'", 1),
+        [b'%', ..] => ("'%'", 1),
+        [b'!', ..] => ("'!'", 1),
+        [b'=', ..] => ("'='", 1),
+        [b'<', ..] => ("'<'", 1),
+        [b'>', ..] => ("'>'", 1),
+        [b'|', ..] => ("'|'", 1),
+        [b'?', ..] => ("'?'", 1),
+        [b'.', ..] => ("'.'", 1),
+        [b',', ..] => ("','", 1),
+        [b':', ..] => ("':'", 1),
+        [b';', ..] => ("';'", 1),
+        [b'(', ..] => ("'('", 1),
+        [b')', ..] => ("')'", 1),
+        [b'{', ..] => ("'{'", 1),
+        [b'}', ..] => ("'}'", 1),
+        [b'[', ..] => ("'['", 1),
+        [b']', ..] => ("']'", 1),
+        _ => return None,
+    };
+    Some(token)
 }
 
 type Classification = (&'static str, usize, Option<(&'static str, &'static str)>);
@@ -393,5 +393,28 @@ impl SourceToken<'_> {
             column: self.column,
         }
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn operators_match_longest_spelling_and_recover_at_a_byte_boundary() {
+        let source = "== != <= >= && || -> => :: + - * / % ! = < > | ? . , : ; ( ) { } [ ]";
+        let tokens = super::tokenize(source);
+        assert_eq!(tokens.len(), source.split_whitespace().count() + 1);
+        for (token, spelling) in tokens.iter().zip(source.split_whitespace()) {
+            assert_eq!(token.kind, format!("'{spelling}'"));
+            assert_eq!(token.text, spelling);
+            assert_eq!(token.column, token.offset + 1);
+        }
+        let tokens = super::tokenize("/*π*/\r\n===&&&λ->");
+        assert_eq!(
+            tokens.iter().map(|t| t.text).collect::<Vec<_>>(),
+            ["==", "=", "&&", "&", "λ", "->", ""]
+        );
+        assert_eq!(tokens[3].error.unwrap().0, "K1006");
+        assert_eq!(tokens[4].error.unwrap().0, "K1000");
+        assert_eq!((tokens[5].line, tokens[5].column), (2, 9));
     }
 }
