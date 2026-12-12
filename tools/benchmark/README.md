@@ -121,3 +121,9 @@ Use the [suite inventory and language coverage](INVENTORY.md) to choose a compar
 ## Native HTTP forwarding
 
 [Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/REPORT.md).
+
+## Typed arrays and type checking
+
+[Compare two compiler builds](../../docs/performance/typed-arrays-m4.md) using
+`typed_arrays/compare.mjs`. The driver checks the native and WebAssembly sums
+before recording times, and covers repeated and unique layouts separately.
