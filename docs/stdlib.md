@@ -40,6 +40,7 @@ operation's current signatures, overloads, results, errors and host capabilities
 | `std::db` | `query`, `execute` → `dbQuery` | `service_db` / `service_db_params` for both |
 | `std::gui` | `window` → `guiWindow`, `row` → `guiRow`, `column` → `guiColumn`, `text` → `guiText`, `input` → `guiInput`, `read` → `guiRead`, `button` → `guiButton`, `after` → `guiAfter`, `run` → `guiRun`, `quit` → `guiQuit`, `icon` → `guiIcon`, `onLifecycle` → `guiOnLifecycle`, `unsubscribe` → `guiUnsubscribe`, `draw` → `guiDraw` | `gui_window`, `gui_row`, `gui_column`, `gui_text`, `gui_input`, `gui_read`, `gui_button`, `gui_after`, `gui_run`, `gui_quit`, `gui_icon`, `gui_on_lifecycle`, `gui_unsubscribe`, `gui_draw` |
 | `std::json` | `parse` → `jsonParse`, `stringify` → `jsonStringify`, `decode` → `jsonDecode` | `service_json_parse`, `service_json_stringify`, `service_json_decode` |
+| `std::text` | `fromCodePoint` → `textFromCodePoint` | `text_from_code_point` |
 | `std::math` | `intDiv` | `int_div` |
 | `std::math` | `sqrt` → `mathSqrt` | `float_sqrt` |
 | `std::math` | `sin` → `mathSin`, `cos` → `mathCos` | `float_sin`, `float_cos` |
@@ -199,3 +200,15 @@ fn heading(x: float, y: float): float {
 print(heading(-1.0, 1.0));  # 2.35619
 print(math.floor(-1.2), math.max(math.abs(-7), 3));  # -2 7
 ```
+
+### Constructing Unicode text
+
+[`text.fromCodePoint(n: int): str`](https://github.com/qentrah/Kyna/issues/100) constructs one Unicode scalar as UTF-8. Use `textFromCodePoint(n)` for the direct spelling or import `std::text` under an alias. The name `str` denotes a type.
+
+```kyna
+use std::text as unicode;
+print(unicode.fromCodePoint(65) + unicode.fromCodePoint(128578));  # A🙂
+print(len(textFromCodePoint(0)));  # 1
+```
+
+Valid inputs are U+0000 through U+D7FF and U+E000 through U+10FFFF. A combining mark counts as its own scalar. The function does no normalization. Negative integers, UTF-16 surrogate values and integers above 1114111 raise `KTEXT2005` in native programs and the REPL. Invalid inputs trap in standalone WebAssembly.

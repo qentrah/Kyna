@@ -84,3 +84,30 @@ fn check_both(program: &str, expected: &str) {
         assert_eq!(result.trim(), expected, "{args:?}");
     }
 }
+
+#[test]
+fn unicode_scalars_are_checked_before_conversion() {
+    check_both(
+        r#"use std::text as unicode;
+print(text.fromCodePoint(65), unicode.fromCodePoint(233), textFromCodePoint(128578));
+print(len(text.fromCodePoint(0)),len(text.fromCodePoint(55295)),len(text.fromCodePoint(57344)),len(text.fromCodePoint(1114111)));
+print(len("e" + text.fromCodePoint(769)));
+try { text.fromCodePoint(-1); } catch (e) { print(e.code); }
+try { text.fromCodePoint(55296); } catch (e) { print(e.code); }
+try { text.fromCodePoint(57343); } catch (e) { print(e.code); }
+try { text.fromCodePoint(1114112); } catch (e) { print(e.code); }
+try { text.fromCodePoint(4294967361); } catch (e) { print(e.code); }
+"#,
+        "A é 🙂
+1 1 1 1
+2
+KTEXT2005
+KTEXT2005
+KTEXT2005
+KTEXT2005
+KTEXT2005",
+    );
+    let source = "print(text.fromCodePoint(false));";
+    let d = kyna_sdk::check_detailed(source).unwrap_err();
+    assert_eq!(&source[d.start..d.end], "false");
+}

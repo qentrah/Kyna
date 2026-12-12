@@ -78,6 +78,7 @@ pub(crate) fn bundled_namespace(namespace: &str) -> bool {
             | "os"
             | "process"
             | "slog"
+            | "text"
             | "terminal"
             | "toml"
             | "xml"
@@ -109,6 +110,7 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
         ("os", "name") => "osName",
         ("os", "cwd") => "osWorkingDirectory",
         ("os", "architecture") => "osArchitecture",
+        ("text", "fromCodePoint") => "textFromCodePoint",
         ("terminal", "interactive") => "terminalIsInteractive",
         ("terminal", "supportsColor") => "terminalSupportsColor",
         ("fs", "read") => "readFile",
@@ -219,7 +221,9 @@ pub(super) fn call<'s>(
         .into_iter()
         .zip(params)
         .map(|(a, t)| {
-            let site = if name.text.starts_with("math") && !a.tokens.is_empty() {
+            let site = if (name.text.starts_with("math") || name.text == "textFromCodePoint")
+                && !a.tokens.is_empty()
+            {
                 token_at(a.tokens.start)
             } else {
                 at
@@ -266,6 +270,7 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "mathSqrt" => ("float_sqrt", &[Float], Float),
         "toString" => ("to_string", &[Any], Text),
         "error" => ("user_error", &[Any], Void),
+        "textFromCodePoint" => ("text_from_code_point", &[Int], Text),
         "textContains" => ("text_contains", &[Text, Text], Bool),
         "textFind" => ("text_find", &[Text, Text], Any),
         "textSlice" if arity == 2 => ("text_tail", &[Text, Int], Text),

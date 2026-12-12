@@ -27,6 +27,7 @@ EXPECTED = {
     "invalid_json.kyna": ("K5100", 1, 38, ")"),
     "invalid_json_file.kyna": ("K5100", 7, 5, "throw"),
     "invalid_toml.kyna": ("KFORMAT1001", 1, 38, ")"),
+    "invalid_unicode_scalar.kyna": ("KTEXT2005", 1, 31, ")"),
     "invalid_xml.kyna": ("KFORMAT1101", 1, 34, ")"),
     "missing_file.kyna": ("KFS2001", 1, 71, ")"),
     "negative_sleep.kyna": ("KTIME2002", 1, 9, ")"),

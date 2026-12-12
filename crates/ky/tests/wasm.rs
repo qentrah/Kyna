@@ -131,6 +131,10 @@ fn wasm_scalar_abi_and_per_instance_state() {
         fn magnitude(x:float):float{return math.abs(x);}
         fn larger(x:float,y:float):float{return math.max(x,y);}
         fn positive(x:int):int{return math.max(math.abs(x),0);}
+        fn scalarLen(n:int):int {return len(text.fromCodePoint(n));}
+        fn matchesName(a:int,b:int):bool {
+            return text.fromCodePoint(a)+text.fromCodePoint(b)=="A🙂";
+        }
         fn clear(): void {total = 0;}"#,
     )
     .unwrap();
@@ -149,6 +153,8 @@ fn wasm_scalar_abi_and_per_instance_state() {
         "magnitude",
         "larger",
         "positive",
+        "scalarLen",
+        "matchesName",
     ];
     let output = build(root, &exports).output().unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -176,6 +182,13 @@ fn wasm_scalar_abi_and_per_instance_state() {
         assert.deepEqual(WebAssembly.Module.imports(mod), []);
         const a = new WebAssembly.Instance(mod).exports, b = new WebAssembly.Instance(mod).exports;
         assert.equal(a.twice, undefined);
+        assert.equal(a.matchesName(65n,128578n),1);
+        assert.equal(a.matchesName(66n,128578n),0);
+        for (const n of [0n,55295n,57344n,1114111n]) assert.equal(a.scalarLen(n),1n);
+        for (const n of [-1n,55296n,57343n,1114112n,4294967361n,9223372036854775807n]) {
+            const fresh = new WebAssembly.Instance(mod).exports;
+            assert.throws(()=>fresh.scalarLen(n),WebAssembly.RuntimeError);
+        }
         assert.equal(a.add(9007199254740993n), 18014398509481993n);
         assert.equal(a.add(1n), 18014398509481995n);
         assert.equal(b.add(0n), 7n);

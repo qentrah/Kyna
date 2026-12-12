@@ -5,6 +5,15 @@ pub fn text_len(text: Text) -> i64 {
     text.chars().count() as i64
 }
 
+pub fn text_from_code_point(value: i64) -> Text {
+    let scalar = u32::try_from(value)
+        .ok()
+        .and_then(char::from_u32)
+        .unwrap_or_else(|| fail("KTEXT2005", "expected a Unicode scalar value"));
+    let mut bytes = [0; 4];
+    Text::from(&*scalar.encode_utf8(&mut bytes))
+}
+
 pub fn text_contains(text: Text, needle: Text) -> bool {
     text.contains(&*needle)
 }

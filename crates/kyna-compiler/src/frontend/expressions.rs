@@ -532,7 +532,8 @@ impl<'s> Parser<'s> {
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
             let call = if bundled.is_some()
-                || name.text.starts_with("math") && builtin_at.text != name.text
+                || (name.text.starts_with("math") || name.text == "textFromCodePoint")
+                    && builtin_at.text != name.text
             {
                 self.call_builtin_at(name, args, builtin_at)?
             } else {
