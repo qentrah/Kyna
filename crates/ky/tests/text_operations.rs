@@ -22,6 +22,37 @@ KTEXT2002 text slice [-17, 5) is outside length 5
 KTEXT2002 text slice [2, 1) is outside length 3
 KTEXT2002 text slice [-9223372036854775808, -1) is outside length 3
 KTEXT2002 text slice [0, 9223372036854775807) is outside length 3";
+    check_both(program, expected);
+}
+
+#[test]
+fn native_and_repl_agree_on_queues_and_distinct_labels() {
+    let program = r#"const q = [0, 1, 2, 3];
+const alias = q;
+print(dequeue(q), dequeue(q));
+enqueue(alias, 4);
+enqueue(q, 5);
+alias[1] = 30;
+print(q, q.slice(1, -1), q.concat([6]), peekQueue(alias));
+print(pop(q), dequeue(alias), alias);
+print(q.reverse(), sort(q));
+const words = createQueue();
+loop (var i = 0; i < 64; i = i + 1) { enqueue(words, "南" + toString(i % 10)); }
+print(unique(words));
+print(words.clear(), queueIsEmpty(words), dequeue(words));
+"#;
+    check_both(
+        program,
+        "0 1
+[2, 30, 4, 5] [30, 4] [2, 30, 4, 5, 6] 2
+5 2 [30, 4]
+[4, 30] [4, 30]
+[南0, 南1, 南2, 南3, 南4, 南5, 南6, 南7, 南8, 南9]
+[] true null",
+    );
+}
+
+fn check_both(program: &str, expected: &str) {
     for args in [["run", "-"], ["repl", "--no-interactive"]] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_ky"))
             .args(args)

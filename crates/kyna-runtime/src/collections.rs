@@ -268,32 +268,73 @@ pub fn value_len(v: Value) -> i64 {
         _ => fail("KSTD2003", "len requires a string, array, or object"),
     }
 }
+#[inline]
 pub fn push(a: Array, v: Value) -> Null {
-    a.0.borrow_mut().push(v);
+    a.0.borrow_mut().push_back(v);
     Null
 }
+#[inline]
 pub fn pop(a: Array) -> Value {
-    a.0.borrow_mut().pop().unwrap_or(Value::Null(Null))
+    a.0.borrow_mut().pop_back().unwrap_or(Value::Null(Null))
 }
 pub fn keys(o: Object) -> Array {
     array(o.0.borrow().keys().cloned().map(Value::Text).collect())
 }
-pub fn unique(a: Array) -> Array {
-    let values = a.0.borrow();
-    let mut out = Vec::new();
-    // Preserve the first occurrence. Mixed int/float equality and object
-    // identity still use Value's comparison semantics below.
-    if values.len() >= 32 && values.iter().all(|v| matches!(v, Value::Int(_))) {
-        let mut seen = HashSet::new();
-        for v in values.iter() {
-            if let Value::Int(n) = v {
-                if seen.insert(*n) {
-                    out.push(Value::Int(*n));
-                }
+// Compare a few distinct keys directly. Only allocate a hash table when
+// the number of different values makes a linear search expensive.
+fn unique_keys<'a, K: Copy + Eq + std::hash::Hash>(
+    values: &'a VecDeque<Value>,
+    key: impl Fn(&'a Value) -> Option<K>,
+) -> Option<Vec<Value>> {
+    const SMALL: usize = 8;
+    let mut items = values.iter();
+    let first = items.next()?;
+    let mut small = [key(first)?; SMALL];
+    let mut out = vec![first.clone()];
+    for value in items.by_ref() {
+        let k = key(value)?;
+        if k == small[0] || small[1..out.len()].contains(&k) {
+            continue;
+        }
+        small[out.len()] = k;
+        out.push(value.clone());
+        if out.len() == SMALL {
+            break;
+        }
+    }
+    if items.len() != 0 {
+        // Cap the initial reservation for large, repetitive inputs.
+        let mut seen = HashSet::with_capacity(values.len().min(4096));
+        seen.extend(small);
+        for value in items {
+            if seen.insert(key(value)?) {
+                out.push(value.clone());
             }
         }
-        return array(out);
     }
+    Some(out)
+}
+
+pub fn unique(a: Array) -> Array {
+    let values = a.0.borrow();
+    if values.len() >= 16 {
+        let distinct = match values.front() {
+            Some(Value::Int(_)) => unique_keys(&values, |v| match v {
+                Value::Int(n) => Some(*n),
+                _ => None,
+            }),
+            Some(Value::Text(_)) => unique_keys(&values, |v| match v {
+                Value::Text(s) => Some(s.as_ref()),
+                _ => None,
+            }),
+            _ => None,
+        };
+        if let Some(out) = distinct {
+            return array(out);
+        }
+    }
+    // Preserve mixed numeric equality and the identity of reference values.
+    let mut out = Vec::new();
     for v in values.iter() {
         if !out.contains(v) {
             out.push(v.clone());
@@ -313,7 +354,7 @@ pub fn sorted(a: Array) -> Array {
         ints.sort_unstable();
         return array(ints.into_iter().map(Value::Int).collect());
     }
-    let mut v = values.clone();
+    let mut v = a.elements();
     let strings = matches!(v.first(), Some(Value::Text(_)));
     if !v.iter().all(|value| match value {
         Value::Text(_) => strings,
@@ -334,16 +375,12 @@ pub fn sorted(a: Array) -> Array {
 pub fn create_queue() -> Array {
     array(Vec::new())
 }
+#[inline]
 pub fn dequeue(a: Array) -> Value {
-    let mut v = a.0.borrow_mut();
-    if v.is_empty() {
-        Value::Null(Null)
-    } else {
-        v.remove(0)
-    }
+    a.0.borrow_mut().pop_front().unwrap_or(Value::Null(Null))
 }
 pub fn peek_queue(a: Array) -> Value {
-    a.0.borrow().first().cloned().unwrap_or(Value::Null(Null))
+    a.0.borrow().front().cloned().unwrap_or(Value::Null(Null))
 }
 pub fn queue_is_empty(a: Array) -> bool {
     a.0.borrow().is_empty()
@@ -357,11 +394,13 @@ pub fn text_split(text: Text, sep: Text) -> Array {
     if sep.is_empty() {
         fail("KTEXT2004", "split separator cannot be empty");
     }
-    array(
-        text.split(&*sep)
-            .map(|part| Value::Text(part.into()))
-            .collect(),
-    )
+    let part = |s: &str| Value::Text(s.into());
+    if let [byte] = sep.as_bytes() {
+        // A one-byte UTF-8 separator is ASCII. Use the character matcher
+        // for delimited rows without changing multi-character semantics.
+        return array(text.split(char::from(*byte)).map(part).collect());
+    }
+    array(text.split(&*sep).map(part).collect())
 }
 
 pub fn set_member(v: Value, k: &str, new: Value) {
@@ -379,11 +418,11 @@ pub fn set_member(v: Value, k: &str, new: Value) {
 }
 
 pub fn array_push(a: Array, v: Value) -> Array {
-    a.0.borrow_mut().push(v);
+    a.0.borrow_mut().push_back(v);
     a
 }
 pub fn array_last(a: Array) -> Value {
-    a.0.borrow().last().cloned().unwrap_or(Value::Null(Null))
+    a.0.borrow().back().cloned().unwrap_or(Value::Null(Null))
 }
 pub fn array_get(a: Array, i: i64) -> Value {
     usize::try_from(i)
@@ -415,7 +454,7 @@ pub fn array_clear(a: Array) -> Array {
     a
 }
 pub fn array_reverse(a: Array) -> Array {
-    a.0.borrow_mut().reverse();
+    a.0.borrow_mut().make_contiguous().reverse();
     a
 }
 pub fn array_join(a: Array, sep: Text) -> Text {
@@ -440,7 +479,13 @@ pub fn array_slice(a: Array, start: i64, end: i64) -> Array {
         }
     };
     let start = bound(start);
-    array(data[start..bound(end).max(start)].to_vec())
+    let end = bound(end).max(start);
+    // Bulk-clone contiguous ranges, including ordinary non-queue arrays.
+    let (first, _) = data.as_slices();
+    if end <= first.len() {
+        return array(first[start..end].to_vec());
+    }
+    array(data.range(start..end).cloned().collect())
 }
 pub fn array_copy(a: Array) -> Array {
     array_slice(a, 0, i64::MAX)
@@ -452,7 +497,7 @@ pub fn array_concat(args: Vec<Value>) -> Array {
     let mut items = Vec::new();
     for v in args {
         if let Value::Array(a) = v {
-            items.extend_from_slice(&a.0.borrow());
+            a.append_to(&mut items);
         }
     }
     array(items)

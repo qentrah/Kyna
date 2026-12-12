@@ -1,0 +1,130 @@
+use kyna_runtime::{
+    array, array_clear, array_concat, array_index_write, array_reverse, array_slice,
+    collect_garbage, create_queue, dequeue, object, peek_queue, pop, push, queue_is_empty, sorted,
+    unique, Float, Null, Value,
+};
+use std::rc::Rc;
+
+#[test]
+fn queue_aliases_match_a_contiguous_reference_through_wrap_and_growth() {
+    let q = create_queue();
+    let alias = q.clone();
+    let mut reference = Vec::new();
+    for i in 0..2000 {
+        if i % 3 != 0 && !reference.is_empty() {
+            assert!(dequeue(alias.clone()) == reference.remove(0));
+        }
+        push(q.clone(), Value::Int(i));
+        reference.push(Value::Int(i));
+        if i % 11 == 0 {
+            assert!(pop(q.clone()) == reference.pop().unwrap());
+        }
+        if !reference.is_empty() {
+            array_index_write(&alias, 0, Value::Int(-i));
+            reference[0] = Value::Int(-i);
+            assert!(peek_queue(q.clone()) == reference[0]);
+        }
+        assert!(q.elements() == reference);
+        if reference.len() >= 4 {
+            let part = array_slice(alias.clone(), 1, -1);
+            assert!(part.elements() == reference[1..reference.len() - 1]);
+        }
+    }
+    let joined = array_concat(vec![q.clone().into(), alias.clone().into()]);
+    assert!(joined.elements() == [reference.as_slice(), reference.as_slice()].concat());
+    array_reverse(alias.clone());
+    reference.reverse();
+    assert!(q.elements() == reference);
+    reference.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert!(sorted(q.clone()).elements() == reference);
+    array_clear(alias);
+    assert!(queue_is_empty(q.clone()));
+    assert!(dequeue(q.clone()) == Value::Null(Null));
+    assert!(pop(q) == Value::Null(Null));
+}
+
+#[test]
+fn popped_queue_entries_release_references_and_cycles_are_collected() {
+    let q = create_queue();
+    let marker: Rc<str> = "alive".into();
+    let weak = Rc::downgrade(&marker);
+    push(q.clone(), Value::Text(marker));
+    push(q.clone(), q.clone().into());
+    drop(dequeue(q.clone()));
+    assert!(weak.upgrade().is_none());
+    let label: Rc<str> = "cycle".into();
+    let weak = Rc::downgrade(&label);
+    push(q.clone(), Value::Text(label));
+    collect_garbage();
+    assert_eq!(q.to_string(), "[<cycle>, cycle]");
+    drop(q);
+    collect_garbage();
+    assert!(weak.upgrade().is_none());
+}
+
+fn check_unique(input: Vec<Value>) {
+    let mut expected = Vec::new();
+    for value in &input {
+        if !expected.contains(value) {
+            expected.push(value.clone());
+        }
+    }
+    let values = array(input.clone());
+    let distinct = unique(values.clone());
+    assert!(distinct.elements() == expected);
+    assert!(values.elements() == input);
+}
+
+#[test]
+fn distinct_keys_preserve_order_across_thresholds_and_mixed_types() {
+    for n in [0, 1, 15, 16, 17, 31, 32, 33, 128, 4173] {
+        for groups in [1, 4, 7, 8, 9, 41] {
+            check_unique((0..n).map(|i| Value::Int(i % groups)).collect());
+            check_unique(
+                (0..n)
+                    .map(|i| Value::Text(format!("أ🌎{}", i % groups).into()))
+                    .collect(),
+            );
+        }
+    }
+    let a = object(vec![]);
+    let b = object(vec![]);
+    let mut mixed: Vec<_> = (0..64)
+        .map(|i| Value::Text(format!("id-{i}").into()))
+        .collect();
+    mixed.extend([
+        Value::Int(1),
+        Value::Float(Float(1.0)),
+        a.clone().into(),
+        b.into(),
+        a.into(),
+    ]);
+    check_unique(mixed);
+    let mut nums: Vec<_> = (0..64).map(Value::Int).collect();
+    nums.extend([
+        Value::Float(Float(1.0)),
+        Value::Float(Float(-0.0)),
+        Value::Int(3),
+    ]);
+    check_unique(nums);
+}
+
+#[test]
+fn split_preserves_empty_fields_and_separator_boundaries() {
+    for (text, separator) in [
+        ("", ","),
+        (",é,,🌎,", ","),
+        ("a\r\n南\n\n", "\n"),
+        ("éأaéé", "é"),
+        ("ab::::cd::", "::"),
+        ("🌎a🪐🌎a", "🌎a"),
+        ("a\0b\0", "\0"),
+    ] {
+        let actual = kyna_runtime::text_split(text.into(), separator.into());
+        let expected: Vec<_> = text
+            .split(separator)
+            .map(|s| Value::Text(s.into()))
+            .collect();
+        assert!(actual.elements() == expected);
+    }
+}
