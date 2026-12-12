@@ -97,6 +97,7 @@ class Circle implements Named<float> {
 }
 ```
 
+- Declare each field or method name once. A missing parent is an error. Two parents can share a field type or an identical method signature. A field required by either parent stays required. Conflicting member names or types report `KSEM1509`. See [#88](https://github.com/qentrah/Kyna/issues/88).
 - `extends` merges parent contracts (a base's members are inherited); a generic parent can be specialized, e.g. `extends Base<int>` binds the parent's type parameter.
 - Generic interface parameters (`intf Named<T>`) are instantiated at `implements`/`extends` sites, with type substitution applied to inherited fields, methods, call signatures, and index signatures.
 - Optional properties (`name?: T`) are not required of implementing classes or object literals.

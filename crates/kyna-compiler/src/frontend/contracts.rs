@@ -1,5 +1,6 @@
 //! Intern structural annotations so bindings carry a cheap type ID through checking.
 use super::expressions::Value;
+use super::intern::TypeTable;
 use super::lexer::Token;
 use super::parser::Parser;
 use super::{Diagnostic, Expr, Type};
@@ -7,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Contracts<'s> {
-    pub signatures: Vec<(Vec<Type>, Type)>,
+    pub signatures: TypeTable<(Vec<Type>, Type)>,
     pub elements: Vec<Type>,
     pub(super) unions: Vec<Vec<Type>>,
     pub aliases: HashMap<&'s str, Type>,
@@ -41,7 +42,7 @@ impl<'s> Contracts<'s> {
         Ok(result)
     }
     pub fn signature(&mut self, params: Vec<Type>, result: Type) -> usize {
-        intern(&mut self.signatures, (params, result))
+        self.signatures.intern((params, result))
     }
     pub fn merge(&mut self, mut types: Vec<Type>) -> Type {
         let Some(first) = types.first().copied() else {

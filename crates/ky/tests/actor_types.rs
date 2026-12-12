@@ -135,3 +135,16 @@ print(a[0].x>=1);
         assert!(out.status.success(), "{out:?}");
     }
 }
+
+#[test]
+fn adjacent_assignment_covers_class_fields_and_inferred_bindings() {
+    for source in [
+        "class Team { public values:array<int>=[1]; }",
+        "xs:array<int>=[1];print(xs[0]>=1);",
+        "const x:array<array<int>>=[[1]]; print(x[0][0]>=1);",
+    ] {
+        kyna_sdk::check(source).unwrap();
+    }
+    let source = "intf X{x:int;} intf Y extends X{x?:int;} const y:Y={};";
+    assert!(kyna_sdk::check(source).is_err());
+}

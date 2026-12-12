@@ -273,35 +273,35 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn peek(&self) -> Token<'s> {
-        let token = self.tokens[self.cursor];
-        if self.pending_assignment == Some(self.cursor) {
-            return Token {
-                text: "=",
-                kind: "'='",
-                offset: token.offset + 1,
-                column: token.column + 1,
-                ..token
-            };
-        }
-        token
+        self.tokens[self.cursor]
     }
 
     // The lexer uses longest matches for comparisons. In a type such as
     // array<int>=[1], return only the closing angle and leave '=' for the
     // initializer. Keep token indices stable for declarations and source maps.
     pub(super) fn take_type_close(&mut self) -> bool {
-        if self.peek().text == ">=" {
+        if self.peek().text == ">=" && self.pending_assignment != Some(self.cursor) {
             self.pending_assignment = Some(self.cursor);
             return true;
         }
         self.take(">")
     }
 
+    // Only initializers can consume the second half. Other token lookups,
+    // including every ordinary comparison, stay on the normal lexer path.
+    pub(super) fn take_initializer(&mut self) -> bool {
+        if self.pending_assignment == Some(self.cursor) {
+            self.pending_assignment = None;
+            self.cursor += 1;
+            return true;
+        }
+        self.take("=")
+    }
+
     pub(super) fn take(&mut self, text: &str) -> bool {
         if self.peek().text != text {
             return false;
         }
-        self.pending_assignment = None;
         self.cursor += 1;
         true
     }
@@ -650,7 +650,7 @@ impl<'s> Parser<'s> {
         } else {
             None
         };
-        let value = if self.take("=") {
+        let value = if self.take_initializer() {
             self.statement_expression(scope)?
         } else if annotation == Some(Type::Any) {
             Value::new(Expr::Null, Type::Null)
@@ -730,7 +730,9 @@ impl<'s> Parser<'s> {
         } else {
             None
         };
-        self.expect("=")?;
+        if !self.take_initializer() {
+            return Err(self.peek().error("expected '='"));
+        }
         let rhs = self.statement_expression(scope)?;
         let ty = annotation.unwrap_or(rhs.ty);
         let value = self.coerce_at_path(rhs, ty, name, name.text)?;

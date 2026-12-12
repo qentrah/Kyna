@@ -3,9 +3,10 @@ use super::lexer::Token;
 use super::parser::Parser;
 use super::{Diagnostic, Type};
 mod members;
+use super::intern::TypeTable;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct Record {
     pub fields: BTreeMap<String, (Type, bool)>,
     pub methods: BTreeMap<String, usize>,
@@ -16,7 +17,7 @@ pub(super) struct Record {
 pub(super) struct Interfaces<'s> {
     offsets: HashMap<&'s str, usize>,
     instances: HashMap<(&'s str, Vec<Type>), usize>,
-    pub records: Vec<Record>,
+    pub records: TypeTable<Record>,
     pub substitutions: HashMap<&'s str, Type>,
     visiting: HashSet<&'s str>,
 }
@@ -39,12 +40,7 @@ impl<'s> Interfaces<'s> {
         })
     }
     pub fn literal(&mut self, record: Record) -> Type {
-        if let Some(i) = self.records.iter().position(|r| r == &record) {
-            return Type::Record(i);
-        }
-        let id = self.records.len();
-        self.records.push(record);
-        Type::Record(id)
+        Type::Record(self.records.intern(record))
     }
 }
 impl<'s> Parser<'s> {
@@ -131,6 +127,8 @@ impl<'s> Parser<'s> {
             }
         }
         self.expect("{")?;
+        // Without parents the record itself already tracks direct declarations.
+        let inherited = !record.fields.is_empty() || !record.methods.is_empty();
         let mut declared = HashSet::new();
         while !self.take("}") {
             if self.peek().text == "(" {
@@ -154,7 +152,12 @@ impl<'s> Parser<'s> {
             }
             let method = self.take("fn") || self.take("func");
             let member = self.identifier()?;
-            if !declared.insert(member.text) {
+            let duplicate = if inherited {
+                !declared.insert(member.text)
+            } else {
+                record.fields.contains_key(member.text) || record.methods.contains_key(member.text)
+            };
+            if duplicate {
                 return Err(member.coded(
                     "KSEM1509",
                     format!("duplicate interface member '{}'", member.text),
@@ -180,8 +183,7 @@ impl<'s> Parser<'s> {
         self.interfaces.substitutions = old;
         self.interfaces.visiting.remove(name.text);
         self.cursor = cursor;
-        let id = self.interfaces.records.len();
-        self.interfaces.records.push(record);
+        let id = self.interfaces.records.register(record);
         self.interfaces.instances.insert((name.text, args), id);
         Ok(id)
     }
