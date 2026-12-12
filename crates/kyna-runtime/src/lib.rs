@@ -22,6 +22,7 @@ runtime_modules!(
     "integer_loops.rs",
     "integer_slices.rs",
     "float.rs",
+    "float_rows.rs",
     "text.rs",
     "value.rs",
     "collections.rs",

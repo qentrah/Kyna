@@ -7,6 +7,7 @@ use std::fmt::Write;
 mod binary;
 mod dot;
 mod integer;
+mod rows;
 mod scaled_add;
 mod slices;
 mod windows;
@@ -444,6 +445,7 @@ pub(super) fn emit_block(out: &mut Source, body: &[Stmt]) {
 fn emit_guard(out: &mut Source, counted: &CountedLoop<'_>) {
     if slices::histogram(out, counted).is_some()
         || integer::reduction(out, counted).is_some()
+        || rows::emit(out, counted).is_some()
         || dot::emit(out, counted).is_some()
         || scaled_add::emit(out, counted).is_some()
     {
