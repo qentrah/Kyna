@@ -10,6 +10,11 @@ pub(super) fn local(e: &Expr, slot: usize) -> bool {
 }
 
 pub(super) fn read(out: &Source, e: &Expr, index: usize) -> Option<usize> {
+    let (slot, key) = indexed_read(out, e)?;
+    local(key, index).then_some(slot)
+}
+
+pub(super) fn indexed_read<'a>(out: &Source, e: &'a Expr) -> Option<(usize, &'a Expr)> {
     let Expr::UnboxValue(Type::Int, expr) = without_site(e) else {
         return None;
     };
@@ -19,7 +24,7 @@ pub(super) fn read(out: &Source, e: &Expr, index: usize) -> Option<usize> {
     let Expr::Local(slot) = array.as_ref() else {
         return None;
     };
-    (local(key, index) && out.frame.local_arrays.get(slot)?.element == Type::Int).then_some(*slot)
+    (out.frame.local_arrays.get(slot)?.element == Type::Int).then_some((*slot, key))
 }
 
 pub(super) fn invariant(out: &Source, expr: &Expr, counter: usize) -> bool {
