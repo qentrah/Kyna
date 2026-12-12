@@ -4,7 +4,9 @@ use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+mod binary;
 mod dot;
+mod integer;
 mod scaled_add;
 mod windows;
 
@@ -415,15 +417,32 @@ fn array_loop<'a>(
     })
 }
 
-// The caller always emits the original block for tracing and fallback.
-pub(super) fn emit_fast_path(out: &mut Source, body: &[Stmt]) {
-    let Some(counted) = counted_loop(body, out) else {
-        return;
-    };
-    if dot::emit(out, &counted).is_some() || scaled_add::emit(out, &counted).is_some() {
+// Keep the original block for tracing and failed guards. A search replaces
+// only the zero initializer, so its first possible match runs the original loop.
+pub(super) fn emit_block(out: &mut Source, body: &[Stmt]) {
+    if let Some(counted) = counted_loop(body, out) {
+        if integer::search(out, &counted).is_some() {
+            super::emit_statements(out, &body[1..]);
+            out.push_str("}\n");
+            return;
+        }
+        emit_guard(out, &counted);
+    } else {
+        binary::emit(out, body);
+    }
+    out.push_str("{\n");
+    super::emit_statements(out, body);
+    out.push_str("}\n");
+}
+
+fn emit_guard(out: &mut Source, counted: &CountedLoop<'_>) {
+    if integer::reduction(out, counted).is_some()
+        || dot::emit(out, counted).is_some()
+        || scaled_add::emit(out, counted).is_some()
+    {
         return;
     }
-    if let Some(array_loop) = array_loop(&counted, &out.frame.local_arrays) {
+    if let Some(array_loop) = array_loop(counted, &out.frame.local_arrays) {
         let array = array_loop.array;
         if let ArrayOperation::Fill(value) = array_loop.operation {
             out.push_str("if !TRACE {let limit=");

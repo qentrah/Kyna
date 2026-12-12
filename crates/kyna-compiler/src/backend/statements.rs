@@ -200,10 +200,7 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 value
             }
             Stmt::Block(body) => {
-                local_arrays::emit_fast_path(out, body);
-                out.push_str("{\n");
-                emit_statements(out, body);
-                out.push_str("}\n");
+                local_arrays::emit_block(out, body);
                 continue;
             }
             Stmt::Loop {
