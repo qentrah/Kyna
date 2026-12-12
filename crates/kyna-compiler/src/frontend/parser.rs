@@ -589,20 +589,7 @@ impl<'s> Parser<'s> {
                 if let Some((_, types)) = &mut self.inferring {
                     types.push(value.ty);
                 }
-                let range = value.tokens.clone();
-                Stmt::Return(self.coerce(value, result, token).map_err(|mut error| {
-                    // Move only the fallback diagnostic. A nested mismatch
-                    // already identifies the precise offending element.
-                    if error.start == token.offset {
-                        let first = self.token_at(range.start);
-                        let last = self.token_at(range.end - 1);
-                        error.start = first.offset;
-                        error.line = first.line;
-                        error.column = first.column;
-                        error.end = last.offset + last.text.len();
-                    }
-                    error.with_code("KSEM1507")
-                })?)
+                Stmt::Return(self.coerce_expression(value, result, token, "KSEM1507")?)
             }
         } else if self.peek().text == "print"
             && self.find_binding(scope, "print").is_none()
@@ -1102,6 +1089,28 @@ impl<'s> Parser<'s> {
         }
     }
 
+    fn coerce_expression(
+        &self,
+        value: Value,
+        ty: Type,
+        fallback: Token<'s>,
+        code: &'static str,
+    ) -> Result<Expr, Diagnostic> {
+        let range = value.tokens.clone();
+        self.coerce(value, ty, fallback).map_err(|mut error| {
+            // Keep more precise diagnostics from nested literals.
+            if error.start == fallback.offset && !range.is_empty() {
+                let first = self.token_at(range.start);
+                let last = self.token_at(range.end - 1);
+                error.start = first.offset;
+                error.line = first.line;
+                error.column = first.column;
+                error.end = last.offset + last.text.len();
+            }
+            error.with_code(code)
+        })
+    }
+
     pub(super) fn call(&mut self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
@@ -1128,10 +1137,7 @@ impl<'s> Parser<'s> {
             let args = args
                 .into_iter()
                 .zip(&sig.params)
-                .map(|(v, ty)| {
-                    self.coerce(v, *ty, name)
-                        .map_err(|e| e.with_code("KSEM1202"))
-                })
+                .map(|(v, ty)| self.coerce_expression(v, *ty, name, "KSEM1202"))
                 .collect::<Result<_, _>>()?;
             let expr = super::Expr::Call(sig.id, args);
             let expr = if sig.result != sig.checked_result && !sig.checked_result.dynamic() {

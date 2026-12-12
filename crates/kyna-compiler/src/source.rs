@@ -295,6 +295,10 @@ fn mark_for_headers(tokens: &mut [SourceToken<'_>]) {
     }
 }
 
+pub fn bundled_namespace(name: &str) -> bool {
+    crate::frontend::bundled_namespace(name)
+}
+
 /// A file-local binding of a compiler-provided namespace.
 #[doc(hidden)]
 pub struct BundledImport<'s> {

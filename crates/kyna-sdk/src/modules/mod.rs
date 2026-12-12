@@ -5,9 +5,11 @@ mod loader;
 mod package;
 mod resolution;
 mod scopes;
+mod session;
 mod source_map;
 use crate::{Diagnostic, DiagnosticReport, SourceToken};
 use loader::Loader;
+pub use session::{ModuleSession, ModuleSessionError};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -142,11 +144,18 @@ impl ModuleProgram {
         // Ordinary scripts still go straight to the compiler.
         let directory = file.is_dir();
         let required = directory || package::declaration(file);
-        let entry = (required || text.contains("import") || text.contains("export"))
-            .then(|| crate::tokenize(text))
-            .filter(|tokens| {
-                required || tokens.iter().any(|t| matches!(t.kind, "import" | "export"))
-            });
+        let entry = (required
+            || text.contains("import")
+            || text.contains("export")
+            || text.contains("include"))
+        .then(|| crate::tokenize(text))
+        .filter(|tokens| {
+            required
+                || tokens
+                    .iter()
+                    .enumerate()
+                    .any(|(i, t)| t.kind == "export" || imports::starts(tokens, i))
+        });
         let Some(tokens) = entry else {
             let mut program = kyna_compiler::compile_report(text).map_err(|mut diagnostic| {
                 if let Some(origin) = &mut diagnostic.binding_origin {

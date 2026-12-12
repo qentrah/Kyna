@@ -3,7 +3,7 @@ mod backend;
 mod build_cache;
 mod evaluator;
 mod frontend;
-pub use evaluator::Session;
+pub use evaluator::{Session, SubmissionError};
 mod gui_project;
 pub mod host;
 pub mod source;
