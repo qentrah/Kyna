@@ -16,7 +16,11 @@ See the [integrated compiler measurements](../../docs/performance/compiler-integ
 | Which phase rejects invalid programs? | [Diagnostics](compare_diagnostics.py) | Kyna, Rust and Lua. Rejection phase and diagnostic markers, distinct from speed. |
 | How fast is a small persistent app? | [To-do suite](todo/measure.py) and [samples](todo/results.json) | Kyna, Rust, C++, Python and JavaScript. Includes startup and synchronous JSON persistence. |
 | How does Kyna perform on published numerical kernels? | [Spectral norm, n-body and fannkuch](programs/published) | Kyna runs locally. Published C++ rows use other hardware and sometimes other input sizes. |
-| Does HTTP scheduling or connection reuse change behavior? | [Scheduling issue](https://github.com/qentrah/Kyna/issues/60), [native proxy comparison](http_compare/REPORT.md) | Kyna scheduling probes and the Kyna/Rust/Go sequential proxy experiment. Concurrent comparison is tracked in #67. |
+| Do HTTP response conversion and scheduling affect wire time? | [Native proxy and mock runs](http_compare/README.md) | Kyna, Rust and Go with one or three clients. [Slow handler blocking](https://github.com/qentrah/Kyna/issues/60) remains. |
+| Can Kyna read an upload before it finishes? | [Incremental uploads](uploads/README.md) | Native Kyna checksums, Python loopback client and a first-chunk progress gate. |
+| How expensive is repeated JSON validation? | [Prepared schemas](json_validator/README.md) | Native Kyna timing and Rust service allocation counts. |
+| How much work belongs to the renderer? | [Headless orbit](scene/README.md) | Kyna Wasm scene construction and checked copies timed separately from Node ray casting. |
+| How does splitting 256 functions across nine files change checking? | [Matched layouts](check_layouts.py) | Kyna and Rust, one and nine files, matching output and a deliberate type error. |
 | What did earlier compiler milestones measure? | [Performance archive](../../docs/performance) | Bytecode, safety, native workload, type-heavy and first-assignment checkpoints with their original build and cache conditions. |
 
 ## Reading the existing results

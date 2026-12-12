@@ -18,3 +18,27 @@ Rust has three handler workers, Go limits active handlers to three and Kyna disp
 The [clean checkout](clean-m4.json) at 21ad606 completed 144 trials. The [paired run](paired-m4.json) completed 96 more against a debug CLI built before the service changes at 1a145dc. Commands in the archived JSON use repository-relative paths. Both used a shared Cargo target cache.
 
 For sequential 2-byte responses, the paired median moved from 6,516 to 6,511 requests/s. Server CPU moved from 55.02 to 55.18 ms per trial. Sequential 128 KiB forwarding moved from 4,546 to 4,573 requests/s. These results show no clear tiny-response gain. In the separate three-server comparison Kyna’s health request took 106 ms with a 100 ms upstream hold. Neither the second response nor the health request completed before release. The host still serializes callbacks.
+
+## Response conversion and wire time
+
+Compare builds from `65b3f5d` and `c781a5c` with the same [Kyna fixture](response.ky). The second build moves the body and headers into the result and skips creation of a Kyna options object for plain fetch calls.
+
+```sh
+"$BEFORE" build tools/benchmark/http_compare/response.ky -o target/old
+"$AFTER" build tools/benchmark/http_compare/response.ky -o target/new
+python3 tools/benchmark/http_compare/response.py target/old target/new
+python3 -B tools/benchmark/http_compare/compare.py target/debug/ky target/paired.json --baseline "$BEFORE"
+```
+
+The [mock response run](response-m4.json) alternates six processes per build. Each process discards three warmups and measures ten batches of 10,000 fetches, checking the status, URL, success flag and full text. The median of process medians fell from 1,542 to 1,385 ns per fetch on Apple M4. This excludes sockets.
+
+The [loopback run](move-m4.json) used 96 trials after the workspace tests finished. Medians below cover six trials per build per row. CPU includes startup and warmup. The 2-byte and 128 KiB sequential trials used 1,000 and 256 measured requests respectively.
+
+| Forwarded bytes | Clients | Before req/s | After req/s | Before CPU ms | After CPU ms | Before p95 ms | After p95 ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 1 | 6,684 | 6,674 | 55.49 | 54.93 | 0.162 | 0.164 |
+| 2 | 3 | 9,543 | 9,607 | 54.14 | 53.28 | 0.389 | 0.387 |
+| 131,072 | 1 | 4,744 | 4,782 | 35.49 | 34.47 | 0.224 | 0.224 |
+| 131,072 | 3 | 6,534 | 6,699 | 39.18 | 37.90 | 0.486 | 0.511 |
+
+There is no clear sequential throughput gain for tiny responses. The three-client large response run also has a higher p95. An earlier run overlapping other test work showed mixed directions across workloads. The slow upstream probe still delayed health by 106 ms. The current listener executes handlers on one thread with shared Kyna state. The runtime does not enforce its own bounded queue or support graceful draining at shutdown.
