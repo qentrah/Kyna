@@ -31,6 +31,8 @@ The autoencoder trains both layers. The convolutional and recurrent classifiers 
 
 ## Build costs
 
+The [follow-up measurements](neural-training-m4.md) cover the subsequent compiler change and full CNN and RNN training. The numbers below describe the original row implementation.
+
 The runtime gains have a compilation cost. With dependencies warm, rebuilding the five-model application rose from 1,500 to 1,631 ms (+8.7%) and the original classifier from 971 to 1,008 ms (+3.8%). Immediate repeats rose from 92.0 to 92.7 ms and 94.9 to 96.0 ms, respectively. The five-model executable grew by 16,512 bytes. The original classifier grew by 32 bytes.
 
 For each application, run the baseline twice, then the candidate twice, in the same native Cargo cache. Switching compilers changes the generated application. The second call reuses its exact build. Discard one complete warmup cycle and take the median of six more per category. The build timings include process launch. Each executable matched the SHA-256 of its timed counterpart. The fixed ordering and single M4 limit generalization.
