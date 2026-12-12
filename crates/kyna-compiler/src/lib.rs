@@ -59,7 +59,23 @@ pub fn compile_linked(
     frontend::parse_linked(source, file_starts).map(CheckedProgram)
 }
 
+pub use backend::wasm::WasmError;
 impl CheckedProgram {
+    /// Build a standalone WebAssembly library with explicit scalar exports.
+    pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), WasmError> {
+        self.build_linked_wasm(output, exports, None)
+    }
+
+    #[doc(hidden)]
+    pub fn build_linked_wasm(
+        &self,
+        output: &Path,
+        exports: &[&str],
+        entry: Option<(&[Declaration], &str)>,
+    ) -> Result<(), WasmError> {
+        backend::wasm::build(&self.0, output, exports, entry)
+    }
+
     pub fn map_source_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
         for site in &mut self.0.sites {
             map(site);

@@ -97,6 +97,7 @@ pub struct ModuleOptions {
 }
 
 pub struct ModuleProgram {
+    entry_path: PathBuf,
     program: kyna_compiler::CheckedProgram,
     inputs: Vec<PathBuf>,
     entry_declarations: Option<Vec<kyna_compiler::Declaration>>,
@@ -169,6 +170,7 @@ impl ModuleProgram {
             return Ok(Self {
                 program,
                 inputs: vec![canonical(file)],
+                entry_path: file.to_owned(),
                 entry_declarations: None,
             });
         };
@@ -193,6 +195,7 @@ impl ModuleProgram {
             .entry_declarations(&tokens, program.declarations());
         Ok(Self {
             program,
+            entry_path: file.to_owned(),
             entry_declarations: Some(declarations),
             inputs: loader.inputs(),
         })
@@ -216,6 +219,48 @@ impl ModuleProgram {
             );
         }
         self.program.build(path)
+    }
+    /// Build a WebAssembly library, exporting only functions from this entry.
+    pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), ModuleReport> {
+        if self.inputs.contains(&canonical(output)) {
+            let d = Diagnostic {
+                code: "KWASM1003",
+                message: "source and output refer to the same file; choose another output with -o"
+                    .into(),
+                line: 1,
+                column: 1,
+                start: 0,
+                end: 0,
+            };
+            return Err(ModuleReport {
+                file: output.into(),
+                code: d.code,
+                end_line: 1,
+                end_column: 1,
+                diagnostic: Box::new(d.into()),
+            });
+        }
+        self.program
+            .build_linked_wasm(
+                output,
+                exports,
+                self.entry_declarations
+                    .as_deref()
+                    .map(|d| (d, source_map::ENTRY_PREFIX)),
+            )
+            .map_err(|e| {
+                let d = e.diagnostic;
+                ModuleReport {
+                    file: e
+                        .file
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| self.entry_path.clone()),
+                    code: d.code,
+                    end_line: d.line,
+                    end_column: d.column + d.end.saturating_sub(d.start),
+                    diagnostic: Box::new(d.into()),
+                }
+            })
     }
     pub fn export_gui_project(&self, directory: &Path) -> Result<(), String> {
         self.program.export_gui_project(directory)

@@ -14,6 +14,7 @@ mod literals;
 mod local_arrays;
 use literals::{fold_literal, Literal};
 mod native;
+pub(crate) use native::wasm;
 pub(crate) use native::{build, export_gui, mir};
 
 #[derive(Clone, Copy)]
@@ -146,6 +147,12 @@ fn rust_type(ty: &Type) -> &'static str {
 }
 
 fn emit(program: &Program) -> Source {
+    emit_program(program, false)
+}
+fn emit_library(program: &Program) -> Source {
+    emit_program(program, true)
+}
+fn emit_program(program: &Program, library: bool) -> Source {
     let mut out = Source {
         referenced_sites: vec![false; program.sites.len()],
         call_wrappers: vec![None; program.functions.len()],
@@ -166,11 +173,17 @@ fn emit(program: &Program) -> Source {
         emit_function_body(&mut out, function);
         out.push_str("}\n");
     }
-    // Select tracing once at process entry so plain-text execution pays no
-    // per-operation stack bookkeeping. Both paths use the same checked IR.
-    out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
-    out.push_str("fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n");
-    out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+    if library {
+        out.push_str("fn initialize<const TRACE: bool>(globals:&rt::Globals){let depth:usize=0;\n");
+    } else {
+        // Select tracing once at process entry so plain-text execution pays no
+        // per-operation stack bookkeeping. Both paths use the same checked IR.
+        out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
+        out.push_str(
+            "fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n",
+        );
+        out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+    }
     out.frame = Frame {
         cells: program.cells.clone(),
         local_arrays: if out.observes_heap {

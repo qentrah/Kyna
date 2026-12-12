@@ -3,6 +3,7 @@ use super::{emit, Program};
 
 mod precompiled;
 mod toolchain;
+pub(crate) mod wasm;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};

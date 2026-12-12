@@ -2,6 +2,8 @@ use super::ModuleReport;
 use crate::{DiagnosticReport, SourceToken};
 use std::path::PathBuf;
 
+pub(super) const ENTRY_PREFIX: &str = "__ky_module_0_";
+
 struct Origin {
     offset: usize,
     module: usize,
@@ -114,11 +116,7 @@ impl Sources {
                 1
             };
             result.push(Declaration {
-                name: d
-                    .name
-                    .strip_prefix("__ky_module_0_")
-                    .unwrap_or(&d.name)
-                    .into(),
+                name: d.name.strip_prefix(ENTRY_PREFIX).unwrap_or(&d.name).into(),
                 exported: t
                     .checked_sub(decoration)
                     .is_some_and(|i| tokens[i].text == "export"),

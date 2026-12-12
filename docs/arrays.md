@@ -7,6 +7,10 @@ nonempty literal contains elements of the same type, Kyna can infer that type.
 For example, `[10, 20]` gives `array<int>` and `["red", "blue"]` gives
 `array<str>`.
 
+Each item in a literal gets its own expression budget. A literal can hold
+1,024 integer samples while deeply nested literals and overly complex individual
+expressions still produce diagnostics. See [#86](https://github.com/qentrah/Kyna/issues/86).
+
 An `array<array<int>>` stores integer arrays as its elements. The inner arrays
 can have different lengths. Indexes start at zero, so `grid[0]` gives the first
 row as an `array<int>`, and `grid[0][1]` gives its second cell as an `int`.
