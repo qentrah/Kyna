@@ -136,3 +136,55 @@ pub fn local_int_histogram(input: &[i64], limit: i64, bins: &mut [i64]) -> bool 
     }
     true
 }
+
+// This is one complete pass, starting at the stride. Unlike an isolated
+// shift, it establishes sorted prefixes and can search inside them.
+#[inline]
+pub fn local_int_insertion_pass(a: &mut [i64], limit: i64, step: i64) -> bool {
+    let (Ok(n), Ok(gap)) = (usize::try_from(limit), usize::try_from(step)) else {
+        return false;
+    };
+    if gap == 0 || n > a.len() {
+        return false;
+    }
+    let data = &mut a[..n];
+    if gap == 1 {
+        for i in 1..n {
+            let pivot = data[i];
+            if data[i - 1] <= pivot {
+                continue;
+            }
+            // Shell passes and nearly sorted arrays usually move only a
+            // few entries. Search the prefix only for a long displacement.
+            let mut j = i - 1;
+            if i >= 16 && data[i - 16] > pivot {
+                j = data[..i - 16].partition_point(|&x| x <= pivot);
+                data.copy_within(j..i, j + 1);
+            } else {
+                data[i] = data[j];
+                while j > 0 && data[j - 1] > pivot {
+                    data[j] = data[j - 1];
+                    j -= 1;
+                }
+            }
+            data[j] = pivot;
+        }
+    } else {
+        for i in gap..n {
+            let pivot = data[i];
+            let mut prev = i - gap;
+            if data[prev] <= pivot {
+                continue;
+            }
+            loop {
+                data[prev + gap] = data[prev];
+                if prev < gap || data[prev - gap] <= pivot {
+                    break;
+                }
+                prev -= gap;
+            }
+            data[prev] = pivot;
+        }
+    }
+    true
+}

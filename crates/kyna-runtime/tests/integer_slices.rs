@@ -1,5 +1,6 @@
 use kyna_runtime::{
-    local_int_adjacent_pass, local_int_fill_run, local_int_min_index, local_int_shift_above,
+    local_int_adjacent_pass, local_int_fill_run, local_int_insertion_pass, local_int_min_index,
+    local_int_shift_above,
 };
 
 #[test]
@@ -78,4 +79,32 @@ fn missed_guards_do_not_mutate_inputs() {
     assert_eq!((cursor, a), (2, [5, 4, 3]));
     assert!(local_int_fill_run(&mut a, &mut cursor, 1, 1));
     assert_eq!((cursor, a), (3, [5, 4, 1]));
+}
+
+#[test]
+fn matches_independent_strided_sorts_including_the_search_cutoff() {
+    let mut input: Vec<i64> = (0..67).rev().map(|i| i % 19 - 9).collect();
+    input[0] = i64::MAX;
+    input[16] = i64::MIN;
+    for n in 0..=input.len() {
+        for gap in [1, 2, 3, 8, 17, 64] {
+            let mut expected = input.clone();
+            for start in 0..gap {
+                let indices = (start..n).step_by(gap);
+                let mut values: Vec<_> = indices.clone().map(|i| input[i]).collect();
+                values.sort_unstable();
+                for (i, value) in indices.zip(values) {
+                    expected[i] = value;
+                }
+            }
+            let mut actual = input.clone();
+            assert!(local_int_insertion_pass(&mut actual, n as i64, gap as i64));
+            assert_eq!(actual, expected, "length {n}, gap {gap}");
+        }
+    }
+    for (n, gap) in [(68, 1), (-1, 1), (4, -1), (4, 0)] {
+        let mut actual = input.clone();
+        assert!(!local_int_insertion_pass(&mut actual, n, gap));
+        assert_eq!(actual, input);
+    }
 }

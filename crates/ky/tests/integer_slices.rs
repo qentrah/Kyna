@@ -82,3 +82,63 @@ run(5);
         }
     }
 }
+
+#[test]
+fn insertion_pass_keeps_stride_prefix_and_partial_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("insertion.ky");
+    let exe = dir
+        .path()
+        .join(format!("insertion{}", env::consts::EXE_SUFFIX));
+    fs::write(
+        &src,
+        r#"
+fn run(gap:int,n:int):void {
+    var a:array<int> = [5,4,3,2,1,-1];
+    try {
+        for(var i=gap;i<n;i=i+1){
+            const v=a[i];
+            var j=i;
+            while(j>=gap && a[j-gap]>v){a[j]=a[j-gap];j=j-gap;}
+            a[j]=v;
+        }
+    } catch(e) {print(e.code);}
+    print(a[0],a[1],a[2],a[3],a[4],a[5]);
+}
+run(1,5);run(2,6);run(0,6);run(-1,6);run(1,7);
+"#,
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .arg("build")
+        .arg(src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = Command::new(exe).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "1 2 3 4 5 -1",
+            "1 -1 3 2 5 4",
+            "5 4 3 2 1 -1",
+            "KRT2104",
+            "5 4 3 2 1 -1",
+            "KRT2104",
+            "-1 1 2 3 4 5"
+        ]
+    );
+}

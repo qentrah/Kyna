@@ -24,26 +24,33 @@ fn write_local(stmt: &Stmt, array: usize, from: usize) -> Option<&Expr> {
     (*slot == array && local(value, from)).then_some(key)
 }
 
+fn same_step(a: &Expr, b: &Expr) -> bool {
+    match (without_site(a), without_site(b)) {
+        (Expr::Int(a), Expr::Int(b)) => a == b,
+        (Expr::Local(a), Expr::Local(b)) => a == b,
+        _ => false,
+    }
+}
+
 fn previous(key: &Expr, index: usize, gap: &Expr) -> bool {
-    let Expr::Sub(a, b) = without_site(key) else {
-        return false;
-    };
-    local(a, index)
-        && match (without_site(b), without_site(gap)) {
-            (Expr::Int(a), Expr::Int(b)) => a == b,
-            (Expr::Local(a), Expr::Local(b)) => a == b,
-            _ => false,
-        }
+    matches!(without_site(key), Expr::Sub(a,b) if local(a,index) && same_step(b,gap))
+}
+
+struct Shift<'a> {
+    array: usize,
+    cursor: usize,
+    gap: &'a Expr,
+    pivot: &'a Expr,
 }
 
 // while (j >= gap && a[j-gap] > pivot) { a[j] = a[j-gap]; j = j-gap; }
-pub(super) fn shift(out: &mut Source, block: &[Stmt]) -> Option<()> {
-    let [Stmt::Loop {
+fn shift_pattern<'a>(out: &Source, statement: &'a Stmt) -> Option<Shift<'a>> {
+    let Stmt::Loop {
         condition: Some(test),
         step: None,
         body,
         ..
-    }] = block
+    } = statement
     else {
         return None;
     };
@@ -89,6 +96,22 @@ pub(super) fn shift(out: &mut Source, block: &[Stmt]) -> Option<()> {
     {
         return None;
     }
+    Some(Shift {
+        array,
+        cursor: *cursor,
+        gap,
+        pivot,
+    })
+}
+
+pub(super) fn shift(out: &mut Source, block: &[Stmt]) -> Option<()> {
+    let [statement] = block else { return None };
+    let Shift {
+        array,
+        cursor,
+        gap,
+        pivot,
+    } = shift_pattern(out, statement)?;
     write!(
         out,
         "if TRACE || !rt::local_int_shift_above(&mut v{array},&mut v{cursor},"
@@ -101,8 +124,40 @@ pub(super) fn shift(out: &mut Source, block: &[Stmt]) -> Option<()> {
     Some(())
 }
 
+// The outer loop establishes a sorted prefix in each stride. Both
+// temporaries must be private and the pivot must be restored at the cursor.
+fn insertion(out: &mut Source, init: &Expr, counted: &CountedLoop<'_>) -> Option<()> {
+    let [Stmt::Let(value, item), Stmt::Let(j, start), shift, restore] = statements(counted.body)?
+    else {
+        return None;
+    };
+    let Shift {
+        array,
+        cursor,
+        gap,
+        pivot,
+    } = shift_pattern(out, shift)?;
+    if cursor != *j
+        || !local(start, counted.counter)
+        || !local(pivot, *value)
+        || !same_step(init, gap)
+        || read(out, item, counted.counter)? != array
+        || !local(write_local(restore, array, *value)?, cursor)
+    {
+        return None;
+    }
+    out.push_str("if TRACE || !{let limit=");
+    emit_expr(out, counted.limit);
+    write!(out, ";rt::local_int_insertion_pass(&mut v{array},limit,").unwrap();
+    emit_expr(out, gap);
+    out.push_str(")} ");
+    Some(())
+}
+
 pub(super) fn indexed(out: &mut Source, init: &Expr, loop_: &CountedLoop<'_>) -> Option<()> {
-    if matches!(init, Expr::Int(1)) && adjacent(out, loop_).is_some() {
+    if insertion(out, init, loop_).is_some()
+        || matches!(init, Expr::Int(1)) && adjacent(out, loop_).is_some()
+    {
         return Some(());
     }
     let i = loop_.counter;
@@ -286,6 +341,10 @@ mod tests {
     #[test]
     fn specialize_only_exact_side_effects_and_invariant_operands() {
         let cases = [
+            ("insertion_pass", "for(var i=k;i<n;i=i+1){const v=a[i]; var p=i; while(p>=k && a[p-k]>v){a[p]=a[p-k];p=p-k;} a[p]=v;}",
+             [("i=k","i=0"),("a[p]=v","a[i]=v"),("var p=i","var p=j")]),
+            ("insertion_pass", "for(var i=1;i<n;i=i+1){const v=a[i]; var p=i; while(p>0 && a[p-1]>v){a[p]=a[p-1];p=p-1;} a[p]=v;}",
+             [("v=a[i]","v=b[i]"),(">v",">=v"),("a[p]=v;","a[p]=v; print(p);")]),
             ("shift_above", "while(j>0 && a[j-1]>k) {a[j]=a[j-1]; j=j-1;}",
              [(">k",">j"),("=a[j-1]","=b[j-1]"),("j=j-1","j=j-2")]),
             ("min_index", "for(var i=1;i<n;i=i+1){if(a[i]<a[j]){j=i;}}",
