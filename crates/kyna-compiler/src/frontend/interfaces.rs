@@ -1,5 +1,6 @@
 //! Resolve structural interface instances with their declared type arguments.
 use super::lexer::Token;
+use super::literals::Literal;
 use super::parser::Parser;
 use super::{Diagnostic, Type};
 mod members;
@@ -188,6 +189,15 @@ impl<'s> Parser<'s> {
         Ok(id)
     }
     pub(super) fn record_fits(&self, actual: usize, expected: usize) -> bool {
+        self.record_literal_fits(actual, expected, None)
+    }
+
+    pub(super) fn record_literal_fits(
+        &self,
+        actual: usize,
+        expected: usize,
+        literal: Option<&Literal>,
+    ) -> bool {
         let left = &self.interfaces.records[actual];
         let right = &self.interfaces.records[expected];
         right.calls.iter().all(|sig| left.calls.contains(sig))
@@ -197,11 +207,20 @@ impl<'s> Parser<'s> {
                 .all(|(k, v)| left.methods.get(k) == Some(v))
             && right.fields.iter().all(|(k, (expected, optional))| {
                 left.fields.get(k).map_or(*optional, |(ty, maybe)| {
-                    (!*maybe || *optional)
-                        && match (*ty, *expected) {
-                            (Type::Record(a), Type::Record(b)) => self.record_fits(a, b),
-                            _ => self.contracts.fits(*ty, *expected),
+                    if *maybe && !*optional {
+                        return false;
+                    }
+                    if self.contracts.fits(*ty, *expected) {
+                        return true;
+                    }
+                    let field = literal.and_then(|lit| lit.field(self, k));
+                    match (*ty, *expected) {
+                        (Type::Record(a), Type::Record(b)) => self.record_literal_fits(a, b, field),
+                        (_, Type::List(_)) => {
+                            field.is_some_and(|lit| lit.fits_array(self, *expected))
                         }
+                        _ => false,
+                    }
                 })
             })
     }

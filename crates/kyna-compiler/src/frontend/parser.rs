@@ -889,14 +889,15 @@ impl<'s> Parser<'s> {
             return Ok(value.expr);
         }
         let literal = value.literal.take();
-        self.coerce_value(value, expected, at).map_err(|error| {
-            match literal
-                .and_then(|literal| literal.mismatch(self, expected, &mut path.to_owned(), false))
-            {
-                Some(detail) => detail.with_code(error.code),
-                None => error,
-            }
-        })
+        self.coerce_value(value, expected, at, literal.as_ref())
+            .map_err(|error| {
+                match literal.and_then(|literal| {
+                    literal.mismatch(self, expected, &mut path.to_owned(), false)
+                }) {
+                    Some(detail) => detail.with_code(error.code),
+                    None => error,
+                }
+            })
     }
 
     fn coerce_value(
@@ -904,10 +905,11 @@ impl<'s> Parser<'s> {
         value: Value,
         expected: Type,
         at: Token<'s>,
+        literal: Option<&super::literals::Literal>,
     ) -> Result<super::Expr, Diagnostic> {
         if let Type::Record(expected_id) = expected {
             if let Type::Record(actual) = value.ty {
-                if self.record_fits(actual, expected_id) {
+                if self.record_literal_fits(actual, expected_id, literal) {
                     return Ok(value.expr);
                 }
                 return Err(at.coded(

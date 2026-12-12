@@ -76,7 +76,14 @@ fn reject_incomplete_values_without_widening_aliases() {
     }
 }
 
-const PROGRAM: &str = r#"intf Params {limit:int; group?:int;}
+const PROGRAM: &str = r#"intf Filter {include:array<int>; group?:int;}
+intf Request {filter:Filter;}
+fn empty():Filter {return {include:[]};}
+const requests:array<Request>=[{filter:{"include":[]}}];
+const ids= requests[0].filter.include;
+push(ids,7);
+print(len(empty().include),len(ids),ids[0]);
+intf Params {limit:int; group?:int;}
 fn slot(p:Params):int {var g=p.group; if(g==null){return 0;} return g;}
 fn reverse(p:Params):int {const g=p.group; if(null!=g){return g;} return -1;}
 const omitted:Params={limit:1};
@@ -120,6 +127,7 @@ fn check_diamond_generics_and_structural_arrays_in_native_and_repl() {
         let out = child.wait_with_output().unwrap();
         assert!(
             out.status.success()
+                && String::from_utf8_lossy(&out.stdout).contains("0 1 7")
                 && String::from_utf8_lossy(&out.stdout).contains("0 8 -1 8 1")
                 && String::from_utf8_lossy(&out.stdout).contains("2 4 11 5 true"),
             "{out:?}"
@@ -178,6 +186,22 @@ fn optional_fields_keep_their_write_contract_and_require_guarded_reads() {
         "var q:Params={}; return 1;",
     ] {
         let source = format!("intf Params{{limit:int;group?:int;}} fn f(p:Params):int {{{body}}}");
+        assert!(kyna_sdk::check(&source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn contextual_array_fields_reject_invalid_elements_and_existing_aliases() {
+    for invalid in [
+        "const p:Filter={include:[],group:false};",
+        "const p:Filter={include:[false]};",
+        "const p:Filter={include:[]}; push(p.include,false);",
+        "const ids=[]; const p:Filter={include:ids};",
+        "const ids:array<str>=[]; const p:Filter={include:ids};",
+        "const p:array<Filter>=[{include:[]},{}];",
+        "const p:array<Filter>=[{include:[]},{include:[false]}];",
+    ] {
+        let source = format!("intf Filter{{include:array<int>;group?:int;}} {invalid}");
         assert!(kyna_sdk::check(&source).is_err(), "{source}");
     }
 }

@@ -104,6 +104,16 @@ class Circle implements Named<float> {
 - An optional scalar read has type `T?`. Store the result in a local and check it against `null` before using it as `T`. For example, `var g = p.group; if (g == null) { return 0; } return g;` handles older callers that omit the field. Reassignment and loop entry clear the compiler's assumption that the local is present. Checks on repeated field accesses do not narrow the field.
 - `implements` requires compatible public fields and methods; method parameter and return types are checked after generic substitution.
 
+[Fresh array literals](https://github.com/qentrah/Kyna/issues/104) inside an interface literal use the declared field type. This also works inside nested object and array literals.
+
+```kyna
+intf Filter { include: array<int>; group?: int; }
+const filter: Filter = {include: []};
+push(filter.include, 7);
+```
+
+An existing array keeps its element type. If you create the array before building the filter, declare it as `const ids: array<int> = [];` and pass `{include: ids}`.
+
 Type-definition files (`.kyna.d`, `.d.ky`, `.ky.d`) are ambient: they declare interfaces used only at compile time and never execute.
 
 ## Aliases and function values
