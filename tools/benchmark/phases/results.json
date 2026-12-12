@@ -1,0 +1,423 @@
+{
+  "revision": "4ceb5c74706409b8d0f63a0170958bd7cd004593",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "cli_sha256": "e2f4064e02f1f795b52681a4db1f211c100192db7aaf3bf2be1dc767e8744c65",
+  "versions": [
+    "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8",
+    "go version go1.26.7 darwin/arm64"
+  ],
+  "precompile_runtime": "unset",
+  "sources": {
+    "tools/benchmark/phases/primes.go": "19ef34aa322e4df47174c743c185bb02bac2ebf6ae7fc12f3310168961571f6d",
+    "tools/benchmark/programs/primes.rs": "bc01c7b5cbdb760f1fe5e8a5cfd5cf451c0fb35efc52f9ca1e19b8d793597bff",
+    "tools/benchmark/programs/primes.kyna": "38ddcb9d970980ef38e5132c9b39bbc6d30df68d367b965885e8789614eefaa6",
+    "tools/benchmark/programs/type_heavy.kyna": "75c7565143bc500bf6aa28133badebef674476302300f19bd9ac4faebc87aab7",
+    "tools/benchmark/programs/type_heavy.rs": "413ae954b8c22c6f5d1c02265c420a09710f1798cbbd8a74c8a455862dc2269f",
+    "tools/benchmark/programs/type_heavy_modules/module0.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module1.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module2.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module3.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module4.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module5.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module6.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034",
+    "tools/benchmark/programs/type_heavy_modules/module7.ky": "c12349cbc087a9548b54579883e5ac6b807107b82562172b4d803006f92bb034"
+  },
+  "samples": [
+    {
+      "phase": "check",
+      "language": "Kyna",
+      "round": 1,
+      "ms": 33.814875
+    },
+    {
+      "phase": "check",
+      "language": "Rust",
+      "round": 1,
+      "ms": 53.165333
+    },
+    {
+      "phase": "build",
+      "language": "Kyna",
+      "round": 1,
+      "ms": 286.73625
+    },
+    {
+      "phase": "first launch",
+      "language": "Kyna",
+      "round": 1,
+      "ms": 210.766834
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Kyna",
+      "round": 1,
+      "ms": 7.549459
+    },
+    {
+      "phase": "build",
+      "language": "Rust",
+      "round": 1,
+      "ms": 114.2605
+    },
+    {
+      "phase": "first launch",
+      "language": "Rust",
+      "round": 1,
+      "ms": 106.298375
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Rust",
+      "round": 1,
+      "ms": 4.422
+    },
+    {
+      "phase": "build",
+      "language": "Go",
+      "round": 1,
+      "ms": 103.875584
+    },
+    {
+      "phase": "first launch",
+      "language": "Go",
+      "round": 1,
+      "ms": 232.694
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Go",
+      "round": 1,
+      "ms": 5.252958
+    },
+    {
+      "phase": "check",
+      "language": "Rust",
+      "round": 2,
+      "ms": 56.558125
+    },
+    {
+      "phase": "check",
+      "language": "Kyna",
+      "round": 2,
+      "ms": 23.162958
+    },
+    {
+      "phase": "build",
+      "language": "Kyna",
+      "round": 2,
+      "ms": 284.431458
+    },
+    {
+      "phase": "first launch",
+      "language": "Kyna",
+      "round": 2,
+      "ms": 219.385542
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Kyna",
+      "round": 2,
+      "ms": 9.314583
+    },
+    {
+      "phase": "build",
+      "language": "Go",
+      "round": 2,
+      "ms": 114.178
+    },
+    {
+      "phase": "first launch",
+      "language": "Go",
+      "round": 2,
+      "ms": 240.895167
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Go",
+      "round": 2,
+      "ms": 8.838
+    },
+    {
+      "phase": "build",
+      "language": "Rust",
+      "round": 2,
+      "ms": 116.060875
+    },
+    {
+      "phase": "first launch",
+      "language": "Rust",
+      "round": 2,
+      "ms": 107.257167
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Rust",
+      "round": 2,
+      "ms": 4.987416
+    },
+    {
+      "phase": "check",
+      "language": "Kyna",
+      "round": 3,
+      "ms": 28.515666
+    },
+    {
+      "phase": "check",
+      "language": "Rust",
+      "round": 3,
+      "ms": 50.535583
+    },
+    {
+      "phase": "build",
+      "language": "Rust",
+      "round": 3,
+      "ms": 147.331875
+    },
+    {
+      "phase": "first launch",
+      "language": "Rust",
+      "round": 3,
+      "ms": 97.832042
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Rust",
+      "round": 3,
+      "ms": 4.226583
+    },
+    {
+      "phase": "build",
+      "language": "Kyna",
+      "round": 3,
+      "ms": 690.69225
+    },
+    {
+      "phase": "first launch",
+      "language": "Kyna",
+      "round": 3,
+      "ms": 197.512084
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Kyna",
+      "round": 3,
+      "ms": 3.557792
+    },
+    {
+      "phase": "build",
+      "language": "Go",
+      "round": 3,
+      "ms": 102.979791
+    },
+    {
+      "phase": "first launch",
+      "language": "Go",
+      "round": 3,
+      "ms": 213.691542
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Go",
+      "round": 3,
+      "ms": 5.065708
+    },
+    {
+      "phase": "check",
+      "language": "Rust",
+      "round": 4,
+      "ms": 59.592542
+    },
+    {
+      "phase": "check",
+      "language": "Kyna",
+      "round": 4,
+      "ms": 26.014334
+    },
+    {
+      "phase": "build",
+      "language": "Rust",
+      "round": 4,
+      "ms": 112.429416
+    },
+    {
+      "phase": "first launch",
+      "language": "Rust",
+      "round": 4,
+      "ms": 100.293709
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Rust",
+      "round": 4,
+      "ms": 3.735667
+    },
+    {
+      "phase": "build",
+      "language": "Go",
+      "round": 4,
+      "ms": 126.975375
+    },
+    {
+      "phase": "first launch",
+      "language": "Go",
+      "round": 4,
+      "ms": 221.022167
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Go",
+      "round": 4,
+      "ms": 3.940583
+    },
+    {
+      "phase": "build",
+      "language": "Kyna",
+      "round": 4,
+      "ms": 303.980042
+    },
+    {
+      "phase": "first launch",
+      "language": "Kyna",
+      "round": 4,
+      "ms": 206.776042
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Kyna",
+      "round": 4,
+      "ms": 3.6525
+    },
+    {
+      "phase": "check",
+      "language": "Kyna",
+      "round": 5,
+      "ms": 24.45775
+    },
+    {
+      "phase": "check",
+      "language": "Rust",
+      "round": 5,
+      "ms": 51.557917
+    },
+    {
+      "phase": "build",
+      "language": "Go",
+      "round": 5,
+      "ms": 116.448083
+    },
+    {
+      "phase": "first launch",
+      "language": "Go",
+      "round": 5,
+      "ms": 230.385292
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Go",
+      "round": 5,
+      "ms": 5.324541
+    },
+    {
+      "phase": "build",
+      "language": "Kyna",
+      "round": 5,
+      "ms": 303.315833
+    },
+    {
+      "phase": "first launch",
+      "language": "Kyna",
+      "round": 5,
+      "ms": 209.995917
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Kyna",
+      "round": 5,
+      "ms": 5.905375
+    },
+    {
+      "phase": "build",
+      "language": "Rust",
+      "round": 5,
+      "ms": 107.638875
+    },
+    {
+      "phase": "first launch",
+      "language": "Rust",
+      "round": 5,
+      "ms": 105.589125
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Rust",
+      "round": 5,
+      "ms": 4.673667
+    },
+    {
+      "phase": "check",
+      "language": "Rust",
+      "round": 6,
+      "ms": 57.562834
+    },
+    {
+      "phase": "check",
+      "language": "Kyna",
+      "round": 6,
+      "ms": 22.709458
+    },
+    {
+      "phase": "build",
+      "language": "Go",
+      "round": 6,
+      "ms": 101.287958
+    },
+    {
+      "phase": "first launch",
+      "language": "Go",
+      "round": 6,
+      "ms": 243.624625
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Go",
+      "round": 6,
+      "ms": 10.661208
+    },
+    {
+      "phase": "build",
+      "language": "Rust",
+      "round": 6,
+      "ms": 120.015584
+    },
+    {
+      "phase": "first launch",
+      "language": "Rust",
+      "round": 6,
+      "ms": 105.607584
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Rust",
+      "round": 6,
+      "ms": 3.241708
+    },
+    {
+      "phase": "build",
+      "language": "Kyna",
+      "round": 6,
+      "ms": 289.603333
+    },
+    {
+      "phase": "first launch",
+      "language": "Kyna",
+      "round": 6,
+      "ms": 563.365083
+    },
+    {
+      "phase": "repeat launch",
+      "language": "Kyna",
+      "round": 6,
+      "ms": 10.010541
+    }
+  ]
+}
