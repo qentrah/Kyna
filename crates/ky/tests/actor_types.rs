@@ -7,6 +7,11 @@ use std::{
 #[test]
 fn inherited_members_cannot_be_overwritten() {
     for (source, origin, reason) in [
+        (
+            "intf Named<T> extends Base { name?: str; value: T; (a: int): str; [key: str]: int; }",
+            "Base",
+            "unknown type",
+        ),
         ("intf A extends Lost {x:int;}", "Lost", "unknown type"),
         ("intf A extends Missing<int> {}", "Missing", "unknown type"),
         ("intf A extends int {}", "int", "expected an interface"),
