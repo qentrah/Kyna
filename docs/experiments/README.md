@@ -15,6 +15,8 @@ Each MP4 is a silent 1280 × 720 H.264 recording. Download a clip to play it loc
 
 The recordings use browser renders sampled at controlled simulation steps. Skyrail and the 3D water clips advance at 60 simulation ticks per second with every other frame captured. The channel clip steps through precomputed profiles. Video frame cadence is independent of measured real-time performance.
 
+The [Swell Lab timing summary](swell-m4.json) comes from a separate live run on an Apple M4 in Ego Browser. All 1,024 spheres dropped together at 1.6× swell and +0.5 m mean level. The run lasted 3,960 simulation ticks at 60 Hz. Frame statistics cover the most recent 3,600 intervals. The total, delay count and worst interval cover the full run. Times are in milliseconds. This capture predates the switch to built-in trigonometry and clamp. The updated simulation matched all 649,500 sampled heights in a separate 60-second replay.
+
 ## What is preserved
 
 - **swell.html** embeds the Kyna Wasm simulation and Three.js renderer. The basin link opens the same file with the simultaneous-drop preset. Use **Save log** for timing and state samples from your own run.
