@@ -65,6 +65,32 @@ def affected(paths):
     return suites
 
 
+def launch_times(exe):
+    values = {}
+    for name in ("first-launch", "repeat-launch"):
+        start = time.perf_counter_ns()
+        result = subprocess.check_output([exe], timeout=60, text=True)
+        values["native/v2/" + name] = time.perf_counter_ns() - start
+        if result.strip() != "5133":
+            raise ValueError(f"{name} prime count was {result!r}")
+    return values
+
+
+def kernel_time(cli, source, tmp):
+    kernel = tmp / ("kernel.exe" if os.name == "nt" else "kernel")
+    if not kernel.exists():
+        program = tmp / "kernel.kyna"
+        functions, marker, tail = source.read_text().rpartition("print(countPrimes(50000));")
+        if not marker or tail.strip():
+            raise ValueError("Update the prime kernel for the changed fixture")
+        program.write_text(functions + (Path(__file__).with_name("kernel.ky")).read_text())
+        subprocess.run([cli, "build", program, "-o", kernel], check=True, timeout=300)
+    result = subprocess.check_output([kernel], timeout=60, text=True).split()
+    if len(result) != 2 or result[0] != "82128" or int(result[1]) <= 0:
+        raise ValueError(f"invalid prime kernel output {result!r}")
+    return int(result[1])
+
+
 def measure(cli, suite, tmp):
     phases = tmp / "metrics.json"
     if suite in REPL:
@@ -79,18 +105,15 @@ def measure(cli, suite, tmp):
         return {suite + "/session": elapsed}
     source = PROGRAMS / ("type_heavy.kyna" if suite == "check" else "primes.kyna")
     command = [cli, "check" if suite == "check" else "build", source, "--metrics-file", phases]
-    exe = tmp / ("primes.exe" if os.name == "nt" else "primes")
     if suite == "native":
+        exe = Path(tempfile.mkdtemp(dir=tmp)) / ("primes.exe" if os.name == "nt" else "primes")
         command.extend(["-o", exe])
     subprocess.run(command, check=True, timeout=300)
     metrics = json.loads(phases.read_text())
     values = {suite+"/"+p["phase"]: p["nanoseconds"] for p in metrics["phases"]}
     if suite == "native":
-        start = time.perf_counter_ns()
-        result = subprocess.check_output([exe], timeout=60, text=True)
-        values["native/run"] = time.perf_counter_ns() - start
-        if result.strip() != "5133":
-            raise ValueError(f"prime count was {result!r}")
+        values.update(launch_times(exe))
+        values["native/v2/kernel-16"] = kernel_time(cli, source, tmp)
     return values
 
 
@@ -143,7 +166,7 @@ def run(force):
                {k: v for k, v in os.environ.items() if k.startswith("CARGO_PROFILE_")
                 or k in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER",
                          "CARGO_BUILD_TARGET", "CARGO_INCREMENTAL", "KYNA_PRECOMPILE_RUNTIME"}},
-               "cargo dev CLI / ky build default native"]
+               "cargo dev CLI / ky build default native", "native/v2"]
     compatible = context == old.get("context") and all(
         not p.startswith(("tools/benchmark/local/", "tools/benchmark/programs/")) for p in changes)
     suites = ALL if force or not compatible else affected(changes)

@@ -1,0 +1,11 @@
+# Appended to the prime fixture by run.py.
+fn runKernel(): void {
+    var total = 0;
+    const start = timeNow();
+    for (var i = 0; i < 16; i = i + 1) {
+        total = total + countPrimes(50000 + i);
+    }
+    const elapsed = timeNow() - start;
+    print(total, elapsed);
+}
+runKernel();
