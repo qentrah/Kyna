@@ -12,6 +12,8 @@ A "benchmark" is a same-stem pair under `--programs`:
 Both must print identical stdout so the harness can cross-check correctness;
 mismatched output is reported as a failure, not silently trusted.
 
+Unpaired programs require a same-stem .expected file with the expected stdout.
+
 Usage:
     python3 tools/benchmark/run_benchmark.py [--ky PATH] [--programs DIR]
                                              [--reps N] [--threshold RATIO]
@@ -40,8 +42,16 @@ def median(values: list[float]) -> float:
     return statistics.median(values)
 
 
+def expected_output(source: pathlib.Path) -> str:
+    path = source.with_suffix(".expected")
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as error:
+        raise RuntimeError(f"cannot read independent reference {path.name}: {error}") from error
+
+
 def measure(binary: str, source: pathlib.Path, reps: int, root: pathlib.Path,
-            warmups: int = 2, metrics: bool = False, check: bool = False) -> dict:
+            warmups: int = 2, metrics: bool = False, check: bool = False, reference: str | None = None) -> dict:
     """Run `binary source` `reps` times, returning wall-clock seconds per run."""
     timings: list[float] = []
     memory: list[int | None] = []
@@ -66,6 +76,8 @@ def measure(binary: str, source: pathlib.Path, reps: int, root: pathlib.Path,
             elapsed = (time.perf_counter_ns() - start) / 1e9
             if result.returncode != 0:
                 raise RuntimeError(f"{source.name} exited {result.returncode}: {result.stderr.strip()}")
+            if not check and reference is not None and result.stdout.strip() != reference:
+                raise RuntimeError(f"{source.name} output mismatch during repetition")
             if expected is None:
                 expected = result.stdout
             elif result.stdout != expected:
@@ -232,15 +244,15 @@ def main() -> int:
                 rust_binary = compile_rust(rust, args.compiler, workdir) if rust else None
                 rust_compile_seconds = time.perf_counter() - compile_start if rust_binary else None
                 kyma_out = run_once(str(ky), kyna, repo_root, False)
-                rust_out = run_once(str(rust_binary), rust, workdir) if rust else kyma_out
+                rust_out = run_once(str(rust_binary), rust, workdir) if rust else expected_output(kyna)
                 if kyma_out != rust_out:
-                    print(f"{kyna.stem:<18}OUTPUT MISMATCH (ky={kyma_out!r}, rust={rust_out!r})")
+                    print(f"{kyna.stem:<18}OUTPUT MISMATCH (ky={kyma_out!r}, reference={rust_out!r})")
                     report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, rust), "error": "output mismatch"})
                     errored = True
                     continue
 
-                kyma_times = measure(str(ky), kyna, args.reps, repo_root, args.warmups, args.phase_metrics, args.check)
-                rust_times = measure(str(rust_binary), rust, args.reps, workdir, args.warmups) if rust and not args.check else None
+                kyma_times = measure(str(ky), kyna, args.reps, repo_root, args.warmups, args.phase_metrics, args.check, rust_out)
+                rust_times = measure(str(rust_binary), rust, args.reps, workdir, args.warmups, reference=rust_out) if rust and not args.check else None
                 report["workloads"].append({"name": kyna.stem,
                     "source_sha256": workload_fingerprint(kyna, rust),
                     "output_sha256": hashlib.sha256(kyma_out.encode()).hexdigest(),
