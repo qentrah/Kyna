@@ -74,4 +74,6 @@ Named segments are available in `request.params`; query-string values are availa
 
 The native compiler reuses Cargo’s build output for service applications. The first launch builds the server. Starting the same server again can reuse the linked executable. Editing a route rebuilds the application.
 
-On one macOS development machine, the backend template took 5.27–5.30 seconds from launching `ky serve` to a successful `GET /health` before this change. With dependency artifacts already present, the first launch with the new build path took 4.90 seconds and the next two took 0.29 and 0.47 seconds.
+Service-only builds keep the generated source and build artifacts under `kyna-server-project` inside the configured Cargo target or Kyna’s per-user native cache. Keep this directory private. Its separate target prevents an older compiler from supplying stale libraries. The first build after switching to this layout recompiles the dependencies.
+
+In the original [startup experiment](https://github.com/qentrah/Kyna/pull/57) on macOS, the backend template took 5.27–5.30 seconds from launching `ky serve` to a successful `GET /health` before this change. With dependency artifacts already present, the first launch with the new build path took 4.90 seconds and the next two took 0.29 and 0.47 seconds.

@@ -34,6 +34,7 @@ loop-statement ::= (IDENT ":")? ( "while" "(" expression ")" block | "loop" bloc
 loop-init     ::= ("var" | "const" | "let" | "set") IDENT (":" type)? "=" expression | loop-clause ;
 loop-clause   ::= IDENT "=" expression | expression ;
 switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block | "default" ":" block )+ "}" ;
+void-arrow    ::= "(" ")" "=>" block ;
 match-expr    ::= "match" "(" expression ")" "{" match-arm+ "}" ;
 match-arm     ::= ("_" | expression) "=>" expression ";" ;
 await-expr    ::= "await" unary ;
@@ -47,7 +48,7 @@ such as `public class Item {}` is a syntax error. The visibility modifiers
 A `name-assignment` is also valid inside a block. With an annotation it
 declares a mutable binding in the current scope. Without one it assigns to
 the nearest visible binding or introduces a mutable binding if the name is
-new. A loop label precedes `loop` or `while` after the colon.
+new. A loop label can precede `loop`, `for`, or `while`.
 
 In the `variable` production, both `var` and `const` may omit the
 initializer only with the explicit annotation `: any`.
