@@ -361,7 +361,20 @@ impl<'s> Parser<'s> {
             ));
         }
         if self.take("[") {
-            let items = self.arguments(scope, "]")?;
+            // Array elements are sibling expressions. Charge the brackets to
+            // the parent, give each item its own budget and keep nesting depth.
+            let parent = self.cursor - self.expression_start;
+            let mut items = Vec::new();
+            if !self.take("]") {
+                loop {
+                    items.push(self.statement_expression(scope)?);
+                    if self.take("]") {
+                        break;
+                    }
+                    self.expect(",")?;
+                }
+                self.expression_start = self.cursor - parent - 1;
+            }
             let ty = items
                 .first()
                 .map(|v| v.ty)
