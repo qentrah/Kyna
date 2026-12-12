@@ -608,12 +608,15 @@ impl<'s> Parser<'s> {
             "push" | "setAt" | "reverse" | "clear" | "slice"
         ) || member.text == "concat"
             && values.iter().all(|value| value.ty == receiver_ty);
-        let mut call = self.call_builtin(
+        // The internal callee can be longer than the source member. Keep the
+        // original token for diagnostics even for zero-argument calls.
+        let mut call = self.call_builtin_at(
             Token {
                 text: canonical,
                 ..member
             },
             values,
+            member,
         )?;
         if preserves_receiver {
             call.ty = receiver_ty;

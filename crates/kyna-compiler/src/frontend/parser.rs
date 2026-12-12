@@ -884,7 +884,15 @@ impl<'s> Parser<'s> {
             if index < args.len() {
                 let value = args.remove(index);
                 let element = self.contracts.elements[id];
-                args.insert(index, Value::new(self.coerce(value, element, at)?, element));
+                let origin = if name.text.starts_with("@array.") && !value.tokens.is_empty() {
+                    self.token_at(value.tokens.start)
+                } else {
+                    at
+                };
+                args.insert(
+                    index,
+                    Value::new(self.coerce(value, element, origin)?, element),
+                );
             }
         }
         if matches!(

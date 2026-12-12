@@ -173,7 +173,7 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>, at: Token<'_>) -> Result<V
     if params.len() != args.len() {
         return Err(at.coded(
             "KSEM1204",
-            format!("incorrect argument count for '{}'", name.text),
+            format!("incorrect argument count for '{}'", at.text),
         ));
     }
     let operands = args

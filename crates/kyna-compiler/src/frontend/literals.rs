@@ -79,6 +79,25 @@ impl LiteralValue {
         {
             return None;
         }
+        // An absent member has no token. Point at the containing object and
+        // include the missing field in the path, preserving existing errors
+        // for non-array bindings and nonliteral assignments.
+        if let (true, Some(Literal::Object(_)), Type::Record(actual), Type::Record(required)) =
+            (in_array, &self.literal, self.ty, expected)
+        {
+            let fields = &parser.interfaces.records[actual].fields;
+            for (name, (ty, optional)) in &parser.interfaces.records[required].fields {
+                if !optional && !fields.contains_key(name) {
+                    let expected = parser.literal_type_name(*ty);
+                    let mut error = parser.token_at(self.tokens.start).error(format!(
+                        "{path}.{name}: missing required field of type {expected}"
+                    ));
+                    let last = parser.token_at(self.tokens.end - 1);
+                    error.end = last.offset + last.text.len();
+                    return Some(error);
+                }
+            }
+        }
         match (&self.literal, expected) {
             (Some(literal @ Literal::Array(_)), Type::List(_))
             | (Some(literal @ Literal::Object(_)), Type::Record(_)) => {
