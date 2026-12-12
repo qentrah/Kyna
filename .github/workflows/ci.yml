@@ -122,6 +122,7 @@ jobs:
           python tools/benchmark/uploads/check.py "$RUNNER_TEMP/upload"
           python tests/tooling/verify_http_gc.py "$CLI"
           python tests/tooling/test_benchmark_comparison.py
+          python tools/benchmark/phases/inspect_mir.py "$CLI"
           python tests/tooling/verify_network_examples.py "$CLI" examples/network
 
   postgres:

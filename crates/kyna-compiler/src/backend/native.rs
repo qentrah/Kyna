@@ -168,17 +168,22 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
     let emit_arg = format!("--emit=mir={}", listing.display());
     generated.append_runtime();
     let output = if generated.gui || generated.science || generated.services {
-        crate::gui_project::write(
-            &work.0,
+        let target = crate::build_cache::target_dir()?;
+        let cache = target.join("kyna-mir");
+        let _lock = crate::gui_project::lock_target(&cache)?;
+        let project = BuildDir::create(&cache).map_err(|e| e.to_string())?;
+        crate::gui_project::write_project(
+            &project.0,
             &generated.code,
             generated.gui,
             generated.science,
             generated.services,
+            crate::gui_project::Dependencies::SharedParent,
         )
         .map_err(|e| e.to_string())?;
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         Command::new(cargo)
-            .current_dir(&work.0)
+            .current_dir(&project.0)
             .args([
                 "rustc",
                 "--locked",
@@ -189,7 +194,7 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
                 "2",
                 "--target-dir",
             ])
-            .arg(crate::build_cache::target_dir()?)
+            .arg(target)
             .arg("--")
             .arg(emit_arg)
             .output()
