@@ -276,7 +276,11 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "textCodePointAt" => ("text_code_point_at", &[Text, Int], Int),
         "textFromCodePoint" => ("text_from_code_point", &[Int], Text),
         "textContains" => ("text_contains", &[Text, Text], Bool),
-        "textFind" => ("text_find", &[Text, Text], Any),
+        "textFind" => (
+            "text_find",
+            &[Text, Text],
+            Type::Optional(super::scope::Scalar::Int),
+        ),
         "textSlice" if arity == 2 => ("text_tail", &[Text, Int], Text),
         "textSlice" => ("text_slice", &[Text, Int, Int], Text),
         "textReplace" => ("text_replace", &[Text, Text, Text], Text),

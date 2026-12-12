@@ -224,3 +224,15 @@ print(textCodePointAt("A🙂", -2));  # 65
 ```
 
 For nonempty text, valid indices run from `-len(s)` through `len(s) - 1`. An empty string has no valid index. An invalid index raises `KTEXT2006` in native programs and the REPL and traps in standalone Wasm. Repeated indexed reads can rescan UTF-8 prefixes, so use this API for individual lookups and short labels.
+
+### Finding a substring
+
+[`textFind(text: str, part: str): int?`](https://github.com/qentrah/Kyna/issues/102) returns the first match's zero-based Unicode scalar index. An empty search string matches at zero. A missing match returns `null`.
+
+```kyna
+fn position(part: str): int? { return textFind("🙂Az", part); }
+print(position("A"));  # 1
+print(position("B") == null);  # true
+```
+
+Older compilers typed the result as `any`, so returning a miss directly as `int` could raise `KRT2200` or trap in Wasm. Change such a return type to `int?`. For a standalone Wasm export that only needs a presence check, return `textContains(text, part)` as `bool`. Guard the match before doing arithmetic on its index. For character codes, use [`text.codePointAt`](#reading-unicode-text) instead of searching an ASCII table.

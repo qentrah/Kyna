@@ -136,3 +136,27 @@ KTEXT2006 text index -2 is outside length 1",
         assert_eq!(&source[d.start..d.end], "false");
     }
 }
+
+#[test]
+fn text_find_returns_a_nullable_scalar_index() {
+    check_both(
+        r#"fn lookup(s:str):int? { return textFind("🙂Az",s); }
+print(lookup("A"),lookup("B"),lookup(""),lookup("🙂"));
+const missing = textFind("Az","B");
+print(missing == null, textFind("Az","z") == 1);
+"#,
+        "1 null 0 0
+true true",
+    );
+    for source in [
+        r#"fn missing():int {return textFind("Az","B");}"#,
+        r#"fn found():int {return textFind("Az","A");}"#,
+        r#"const index:int = textFind("Az","B");"#,
+        r#"fn wrong():bool {return textFind("Az","B");}"#,
+    ] {
+        assert!(kyna_sdk::check_detailed(source)
+            .unwrap_err()
+            .message
+            .contains("found int?"));
+    }
+}
