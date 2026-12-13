@@ -62,6 +62,9 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: Test the Rust workspace
         run: cargo test --release --workspace --locked
+      - name: Verify crate boundaries without the compiler
+        if: runner.os == 'Linux'
+        run: python tests/tooling/verify_isolation.py
       - name: Lint all Rust targets
         run: cargo clippy --release --workspace --all-targets --locked -- -D warnings
       - name: Exercise a real window and timer

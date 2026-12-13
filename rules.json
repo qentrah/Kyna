@@ -1,0 +1,21 @@
+{
+  "workspaceDependencies": {
+    "ky": ["kyna-sdk"],
+    "kyna-sdk": ["kyna-compiler"],
+    "kyna-compiler": ["kyna-runtime"],
+    "kyna-runtime": ["kyna-gui", "kyna-science", "kyna-services"],
+    "kyna-gui": [],
+    "kyna-science": [],
+    "kyna-services": []
+  },
+  "adapterDirectory": "crates/kyna-runtime/src/primitives",
+  "maxAdapterLines": 300,
+  "writingRules": [
+    "Keep commands and project files in ky. Expose reusable operations through kyna-sdk.",
+    "Keep type checking and generation in kyna-compiler. Embed host implementations only when packaging generated projects.",
+    "Keep Kyna value conversion and callback bindings in kyna-runtime. Place host operations in their respective host crates.",
+    "Give each adapter one responsibility. Extract a module before exceeding the adapter limit.",
+    "Use the same adapter list for the REPL and emitted Rust. Test both paths after a change.",
+    "Preserve diagnostic codes, original source spans and evaluation order. Verify performance changes with checked outputs."
+  ]
+}

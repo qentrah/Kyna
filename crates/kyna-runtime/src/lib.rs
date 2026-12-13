@@ -2,16 +2,36 @@
 #[cfg(feature = "interactive-gui")]
 pub use kyna_gui::GuiSession;
 
+// The REPL compiles these modules normally. Generated programs receive the
+// same modules inline, without paths back into the compiler checkout.
+macro_rules! adapters {
+    ($feature:literal, $source:ident, $($name:ident),+ $(; $private:ident)?) => {
+        $(#[cfg(feature = $feature)] mod $private;)?
+        $(
+            #[cfg(feature = $feature)]
+            mod $name;
+            #[cfg(feature = $feature)]
+            pub use $name::*;
+        )+
+        pub const $source: &str = concat!(
+            $("mod ", stringify!($private), " {\n",
+            include_str!(concat!("primitives/", stringify!($private), ".rs")), "\n}\n",)?
+            $(
+            "mod ", stringify!($name), " {\n",
+            include_str!(concat!("primitives/", stringify!($name), ".rs")),
+            "\n}\npub use ", stringify!($name), "::*;\n",
+        )+);
+    };
+}
+
 macro_rules! runtime_modules {
     ($($path:literal),+) => {
         mod primitives {
             $(include!($path);)+
-            #[cfg(feature="interactive")]
-            include!("../../kyna-compiler/src/services_adapter.rs.in");
-            #[cfg(feature="interactive")]
-            include!("../../kyna-compiler/src/science_adapter.rs.in");
-            #[cfg(feature="interactive-gui")]
-            include!("../../kyna-compiler/src/gui_adapter.rs.in");
+            adapters!("interactive", SERVICES_SOURCE,
+                formats, client, database, crypto, logging, responses, routing; conversion);
+            adapters!("interactive", SCIENCE_SOURCE, science_adapter);
+            adapters!("interactive-gui", GUI_SOURCE, gui_adapter);
         }
         pub use primitives::*;
         pub const RUNTIME_SOURCE: &str = concat!($(include_str!($path),"\n"),+);

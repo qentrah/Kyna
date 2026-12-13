@@ -268,13 +268,13 @@ impl Source {
         self.push_str("mod rt {\n");
         self.push_str(kyna_runtime::RUNTIME_SOURCE);
         if self.services {
-            self.push_str(include_str!("services_adapter.rs.in"));
+            self.push_str(kyna_runtime::SERVICES_SOURCE);
         }
         if self.science {
-            self.push_str(include_str!("science_adapter.rs.in"));
+            self.push_str(kyna_runtime::SCIENCE_SOURCE);
         }
         if self.gui {
-            self.push_str(include_str!("gui_adapter.rs.in"));
+            self.push_str(kyna_runtime::GUI_SOURCE);
         }
         self.push_str("\n}\n");
     }
