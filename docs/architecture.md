@@ -79,3 +79,9 @@ Each of the seven crates now has a standalone example. The map lists registered 
 - [Kalibera and Jones, 2013](https://kar.kent.ac.uk/33611/) explain why variation between runs matters. Repeat across processes and keep the samples. When results are close, vary build order and repeat builds before drawing conclusions.
 
 The 120-line limit for registered units, sample counts and PR review band are Kyna maintenance choices. They are not universal thresholds from those papers.
+
+### Checking feature selection and measurements
+
+Cargo dependency names alone cannot show which hosts will compile. The `workspaceFeatures` section in [rules.json](../rules.json) records the CLI’s direct SDK features, default-feature behavior on local edges and the feature forwarding chain. The runtime’s `optionalHosts` table still owns the final mapping to host dependencies. Run `python3 -B tests/tooling/verify_isolation.py --owner kyna-compiler --plan` to check the declarations without compiling.
+
+The map recomputes each displayed median from nine finite, positive samples and checks the stored median and positive iteration count. These checks catch incomplete or inconsistent reports. The comparison between revisions still uses the separate PR benchmark suite.

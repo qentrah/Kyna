@@ -11,6 +11,13 @@ def validate_graph(rules, metadata, root):
     hosts = {host for group in features.values() for host in group}
     if hosts != set(edges["kyna-runtime"]) or any(edges[host] for host in hosts):
         raise ValueError("Runtime hosts must be independent leaves")
+    policy = rules["workspaceFeatures"]
+    enabled = policy["dependencyFeatures"]
+    if any(owner not in edges or not set(targets) <= set(edges[owner])
+           for owner, targets in enabled.items()):
+        raise ValueError("Dependency features reference an unknown edge")
+    if not set(policy["forwarding"]) <= (set(edges) - {"kyna-runtime"}):
+        raise ValueError("Feature forwarding must name a workspace owner outside the runtime")
     for name, package in packages.items():
         expected = set(edges[name])
         actual = set()
@@ -27,9 +34,18 @@ def validate_graph(rules, metadata, root):
                 raise ValueError(f"Unexpected dependency declaration {name} -> {target}")
             if dep["optional"] != (target in hosts):
                 raise ValueError(f"Changed optional boundary {name} -> {target}")
+            allowed = enabled.get(name, {}).get(target, [])
+            if (sorted(dep["features"]) != sorted(allowed)
+                    or dep["uses_default_features"] != policy["useDefaultFeatures"]):
+                raise ValueError(f"Dependency features changed for {name} -> {target}")
             actual.add(target)
         if expected != actual:
             raise ValueError(f"{name} is missing dependencies {sorted(expected - actual)}")
+        if name != "kyna-runtime":
+            forwarding = policy["forwarding"].get(name, {})
+            if ({k: sorted(v) for k, v in package["features"].items()}
+                    != {k: sorted(v) for k, v in forwarding.items()}):
+                raise ValueError(f"Feature forwarding changed for {name}")
     runtime = packages["kyna-runtime"]["features"]
     expected_features = {key: sorted("dep:" + name for name in group)
                          for key, group in features.items()}

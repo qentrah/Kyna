@@ -10,7 +10,7 @@ import unittest
 
 from isolation_graph import impacted, validate_graph
 from verify_isolation import ROOT
-from isolation_map import check_map
+from isolation_map import check_map, measured_times
 from verify_units import check_inputs, validate
 from unittest.mock import Mock, patch
 
@@ -55,6 +55,18 @@ class IsolationTests(unittest.TestCase):
     def test_hidden_default_feature(self):
         self.packages["kyna-runtime"]["features"]["default"] = ["interactive"]
         self.reject("Runtime features")
+
+    def test_dependency_cannot_force_optional_host(self):
+        self.dependency("kyna-compiler", "kyna-runtime")["features"] = ["interactive-gui"]
+        self.reject("Dependency features")
+
+    def test_cli_feature_defaults_are_intentional(self):
+        self.dependency("ky", "kyna-sdk")["uses_default_features"] = False
+        self.reject("Dependency features")
+
+    def test_forwarding_cannot_activate_an_unrelated_host(self):
+        self.packages["kyna-sdk"]["features"]["interactive"].append("kyna-compiler/interactive-gui")
+        self.reject("Feature forwarding")
 
     def test_same_name_outside_workspace(self):
         self.dependency("ky", "kyna-sdk")["path"] = str(ROOT / "another-sdk")
@@ -124,6 +136,19 @@ class IsolationTests(unittest.TestCase):
         del rules["isolatedUnits"]["index"]
         with self.assertRaisesRegex(ValueError, "exactly one contract"):
             validate(rules)
+
+    def test_missing_or_invalid_raw_data_invalidates_the_map(self):
+        valid = dict(iterations=100, samplesNs=list(range(1, 10)), medianNs=5)
+        self.assertEqual(measured_times("index", {"range": valid}), {"range": 5})
+        for key, value in (("samplesNs", []), ("samplesNs", [float("nan")] * 9),
+                           ("samplesNs", [-1] * 9), ("samplesNs", [1] * 9),
+                           ("iterations", 0), ("medianNs", True)):
+            with self.subTest(key=key, value=value):
+                case = {**valid, key: value}
+                with self.assertRaisesRegex(ValueError, "index/range"):
+                    measured_times("index", {"range": case})
+        with self.assertRaisesRegex(ValueError, "Missing benchmark cases"):
+            measured_times("index", {})
 
     def test_stale_measurements(self):
         for key in ("sha256", "contractSha256", "harnessSha256"):

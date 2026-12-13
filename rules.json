@@ -230,5 +230,41 @@
       "source": "tracked working files only",
       "limitations": "Declaration matches are heuristic. Confirm behavior and actual callers in code."
     }
+  },
+  "workspaceFeatures": {
+    "dependencyFeatures": {
+      "ky": {
+        "kyna-sdk": [
+          "interactive"
+        ]
+      }
+    },
+    "useDefaultFeatures": true,
+    "forwarding": {
+      "ky": {
+        "default": [
+          "interactive-gui"
+        ],
+        "interactive-gui": [
+          "kyna-sdk/interactive-gui"
+        ]
+      },
+      "kyna-sdk": {
+        "interactive": [
+          "kyna-compiler/interactive"
+        ],
+        "interactive-gui": [
+          "kyna-compiler/interactive-gui"
+        ]
+      },
+      "kyna-compiler": {
+        "interactive": [
+          "kyna-runtime/interactive"
+        ],
+        "interactive-gui": [
+          "kyna-runtime/interactive-gui"
+        ]
+      }
+    }
   }
 }
