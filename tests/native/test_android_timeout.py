@@ -31,6 +31,20 @@ class AndroidTimeoutTests(unittest.TestCase):
             adb.assert_called_with("shell", "dumpsys", "window")
             output.assert_called_once_with("mFocusedApp=Launcher", flush=True)
 
+    def test_timeout_identifies_the_missing_lifecycle_step(self):
+        inactive = ACTIVE.replace("ANDROID_ACTIVE", "ANDROID_INACTIVE")
+        initial = START + ACTIVE
+        for suffix, waiting in [(ACTIVE + inactive, "active after resume"),
+                                (inactive + ACTIVE, "shutdown")]:
+            with self.subTest(waiting=waiting), \
+                    patch.object(smoke.time, "monotonic", side_effect=[0, 1, 2, 66]), \
+                    patch.object(smoke.time, "sleep"), patch("builtins.print"), \
+                    patch.object(smoke, "adb", side_effect=[
+                        initial, "", "", initial + suffix, "mCurrentFocus=Launcher"
+                    ]):
+                with self.assertRaisesRegex(SystemExit, f"waiting for {waiting}"):
+                    smoke.main()
+
     def test_unavailable_focus_does_not_hide_the_application_log(self):
         for error in (subprocess.CalledProcessError(1, ["adb"]), SystemExit("adb timed out")):
             with self.subTest(error=error), \

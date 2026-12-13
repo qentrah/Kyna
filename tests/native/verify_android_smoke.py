@@ -69,6 +69,15 @@ def application_log(log, pid):
     return pid, "\n".join(lines), markers
 
 
+def pending_transition(events):
+    """Only a focus gain after the first focus loss counts as a resume."""
+    if "KYNA_ANDROID_INACTIVE" not in events:
+        return "inactive"
+    if "KYNA_ANDROID_ACTIVE" not in events[events.index("KYNA_ANDROID_INACTIVE") + 1:]:
+        return "active after resume"
+    return None
+
+
 def main(component=None):
     if component:
         launch(component)
@@ -87,11 +96,8 @@ def main(component=None):
             # Each logcat dump includes the earlier markers. Ignore any
             # initial focus changes that occurred before we sent Home.
             events = markers[before_home:markers.index("KYNA_ANDROID_SMOKE_OK")]
-            try:
-                inactive = events.index("KYNA_ANDROID_INACTIVE")
-                events.index("KYNA_ANDROID_ACTIVE", inactive + 1)
-            except ValueError:
-                raise SystemExit(f"Android lifecycle missing inactive then active: {events}") from None
+            if pending_transition(events):
+                raise SystemExit(f"Android lifecycle missing inactive then active: {events}")
             print("Android application callback/shutdown smoke passed")
             return
         if before_home is None and "KYNA_ANDROID_ACTIVE" in markers:
@@ -106,11 +112,7 @@ def main(component=None):
     report_focus()
     waiting = "initial focus" if pid else "startup"
     if before_home is not None:
-        events = markers[before_home:]
-        waiting = "inactive"
-        if "KYNA_ANDROID_INACTIVE" in events:
-            resumed = "KYNA_ANDROID_ACTIVE" in events[events.index("KYNA_ANDROID_INACTIVE") + 1:]
-            waiting = "shutdown" if resumed else "active after resume"
+        waiting = pending_transition(markers[before_home:]) or "shutdown"
     raise SystemExit(f"Android application did not complete (waiting for {waiting}):\n"
                      + application[-12000:])
 
