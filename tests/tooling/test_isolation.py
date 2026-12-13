@@ -7,6 +7,8 @@ import unittest
 from isolation_graph import impacted, validate_graph
 from verify_isolation import ROOT
 from isolation_map import check_map
+from verify_units import check_inputs, validate
+from unittest.mock import Mock, patch
 
 
 class IsolationTests(unittest.TestCase):
@@ -61,6 +63,36 @@ class IsolationTests(unittest.TestCase):
                 edge[key] = value
                 self.reject("Unexpected dependency")
                 edge[key] = None
+
+    def test_hidden_source_and_environment_inputs(self):
+        deps = Mock()
+        expected = {"contract.rs", "unit.rs"}
+        for extra in (" /outside/private.rs", "\n# env-dep:APP_MODE=debug"):
+            deps.read_text.return_value = "deps.d: contract.rs unit.rs" + extra
+            with self.assertRaisesRegex(ValueError, "Unexpected unit build inputs"):
+                check_inputs(deps, expected)
+
+    def test_unit_boundaries(self):
+        validate(self.rules)
+        for key, value in (("source", "../../ky/src/lib.rs"), ("parent", "src/text/index.rs"),
+                           ("owner", "unknown"), ("contract", "")):
+            with self.subTest(key=key):
+                rules = deepcopy(self.rules)
+                rules["isolatedUnits"]["index"][key] = value
+                with self.assertRaises(ValueError):
+                    validate(rules)
+
+    def test_missing_unit(self):
+        rules = deepcopy(self.rules)
+        del rules["isolatedUnits"]["index"]
+        with self.assertRaisesRegex(ValueError, "exactly one contract"):
+            validate(rules)
+
+    def test_stale_measurements(self):
+        for key in ("sha256", "contractSha256", "harnessSha256"):
+            with self.subTest(key=key), patch("isolation_map.fingerprints", return_value={key: "changed"}):
+                with self.assertRaisesRegex(ValueError, "Refresh benchmark"):
+                    check_map(self.rules)
 
     def test_stale_preview(self):
         check_map(self.rules)

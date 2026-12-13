@@ -10,6 +10,7 @@ import tomllib
 
 from isolation_graph import impacted, validate_graph
 from isolation_map import check_map
+import verify_units
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,6 +53,7 @@ def main():
     parser.add_argument("--plan", action="store_true", help="check rules and print the test order")
     args = parser.parse_args()
     check_graph(rules)
+    verify_units.validate(rules)
     check_map(rules)
     adapters = ROOT / rules["adapterDirectory"]
     if not adapters.is_dir():
@@ -68,6 +70,9 @@ def main():
         print("Standalone packages:", ", ".join(order), flush=True)
     if args.plan:
         return
+    for key, spec in rules["isolatedUnits"].items():
+        if not args.owner or spec["owner"] in order:
+            verify_units.verify(key, rules)
     for name in order:
         if name in hosts:
             isolated_tests(name, [name], [[]])

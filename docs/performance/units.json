@@ -1,0 +1,140 @@
+{
+  "system": "Darwin",
+  "arch": "arm64",
+  "units": {
+    "index": {
+      "sha256": "d2f36266747ce51938e5e4c543f1abb8162dd7fec7593554664c2a5b91f45a86",
+      "cases": {
+        "mixed prefix": {
+          "iterations": 10000,
+          "samplesNs": [
+            379.3291,
+            446.8584,
+            438.8459,
+            385.2875,
+            330.6916,
+            344.8666,
+            347.2209,
+            348.2791,
+            354.4542
+          ],
+          "medianNs": 354.4542
+        },
+        "mixed suffix": {
+          "iterations": 10000,
+          "samplesNs": [
+            750.2875,
+            699.3083,
+            675.7666,
+            758.6583,
+            801.1167,
+            790.025,
+            810.6,
+            806.8666,
+            735.5792
+          ],
+          "medianNs": 758.6583
+        },
+        "small range": {
+          "iterations": 100000,
+          "samplesNs": [
+            7.9,
+            7.47708,
+            8.82,
+            7.23459,
+            7.36708,
+            7.09875,
+            7.02,
+            7.47375,
+            12.91875
+          ],
+          "medianNs": 7.47375
+        }
+      },
+      "contractSha256": "e1f5dbd70fd69a5a1cfdd5529d7c5c9d7a127e8f7d511e33ecc579f0f377fef2",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275"
+    },
+    "origin": {
+      "sha256": "dc0467c8249659b42418d6b8e028beed773801dea4d2155b1327d8d0babd54d0",
+      "cases": {
+        "single byte span": {
+          "iterations": 100000,
+          "samplesNs": [
+            8.65875,
+            8.465,
+            8.43917,
+            7.93125,
+            7.66833,
+            7.50583,
+            7.3325,
+            7.31834,
+            7.28875
+          ],
+          "medianNs": 7.66833
+        },
+        "wide span": {
+          "iterations": 100000,
+          "samplesNs": [
+            8.36167,
+            8.01542,
+            8.19,
+            8.03041,
+            10.4425,
+            7.28292,
+            7.18083,
+            7.51583,
+            7.38542
+          ],
+          "medianNs": 8.01542
+        }
+      },
+      "contractSha256": "869a0f62dda31c49f9c8935aea59e7a27d4e23292d9b01e4d3034524469630fb",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275"
+    },
+    "punctuation": {
+      "sha256": "51ba806779e351e19737c23ff8ca6c62d7fd737c466e419a7585db99385eedb5",
+      "cases": {
+        "longest match": {
+          "iterations": 500000,
+          "samplesNs": [
+            1.087918,
+            1.06175,
+            1.015334,
+            0.967166,
+            0.933082,
+            0.965584,
+            0.909666,
+            0.889916,
+            0.878584
+          ],
+          "medianNs": 0.965584
+        }
+      },
+      "contractSha256": "c26095feb5891a63b66194c6ac3c0b91a4e4206e975656e69bd0995e40d97872",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275"
+    },
+    "arguments": {
+      "sha256": "e2187f0eab212d826803a541048ae1c04209c34e40fb910df17aabe904dfdf47",
+      "cases": {
+        "move command": {
+          "iterations": 100000,
+          "samplesNs": [
+            31.04042,
+            24.88667,
+            23.39,
+            20.72375,
+            21.61208,
+            20.02875,
+            17.31667,
+            18.5125,
+            17.87833
+          ],
+          "medianNs": 20.72375
+        }
+      },
+      "contractSha256": "5f8ac21461105041c2de9afae98f817afe1afbcd4a5ae0f266685dd1312a78f8",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275"
+    }
+  },
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+}

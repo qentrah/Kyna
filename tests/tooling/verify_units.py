@@ -13,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests/units"
 
 
+def fingerprints(name, src):
+    def digest(path):
+        return hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest()
+    return dict(sha256=digest(src), contractSha256=digest(TESTS / f"{name}.rs"),
+                harnessSha256=digest(TESTS / "measure.rs"))
+
+
 def validate(rules):
     units = rules["isolatedUnits"]
     if set(units) != {p.stem for p in TESTS.glob("*.rs")} - {"measure"}:
@@ -30,6 +37,14 @@ def validate(rules):
             raise ValueError(f"Missing boundary for {name}")
 
 
+def check_inputs(depfile, expected):
+    # All inputs have fixed, space-free names inside the temporary directory.
+    lines = depfile.read_text().splitlines()
+    files = set(lines[0].partition(": ")[2].split())
+    if files != expected or any(line.startswith("# env-dep:") for line in lines):
+        raise ValueError(f"Unexpected unit build inputs in {lines}")
+
+
 def verify(name, rules, bench=False, replacement=None):
     spec = rules["isolatedUnits"][name]
     src = replacement or ROOT / "crates" / spec["owner"] / spec["source"]
@@ -40,16 +55,25 @@ def verify(name, rules, bench=False, replacement=None):
         dest = Path(tmp)
         shutil.copyfile(src, dest / "unit.rs")
         shutil.copyfile(TESTS / f"{name}.rs", dest / "contract.rs")
-        cmd = ["rustc", "--edition=2021", "-Dwarnings", "contract.rs", "-o", "run"]
-        subprocess.run([*cmd, "--test"], cwd=dest, check=True)
-        subprocess.run([str(dest / "run")], cwd=dest, check=True)
+        exe = dest / ("run.exe" if platform.system() == "Windows" else "run")
+        cmd = ["rustc", "--edition=2021", "-Dwarnings", "contract.rs", "-o", exe.name]
+        deps = dest / "deps.d"
+        inputs = {"contract.rs", "unit.rs"}
+        subprocess.run([*cmd, "--test", "--emit=link,dep-info=deps.d"], cwd=dest, check=True)
+        check_inputs(deps, inputs)
+        listing = subprocess.check_output([exe, "--list"], cwd=dest, text=True)
+        if ": test" not in listing:
+            raise ValueError(f"No tests for {name}")
+        subprocess.run([exe, "--include-ignored"], cwd=dest, check=True)
+        shutil.copyfile(TESTS / "measure.rs", dest / "measure.rs")
+        emit = "link" if bench else "metadata"
+        subprocess.run([*cmd, "-O", f"--emit={emit},dep-info=deps.d"], cwd=dest, check=True)
+        check_inputs(deps, inputs | {"measure.rs"})
         if not bench:
             return
-        shutil.copyfile(TESTS / "measure.rs", dest / "measure.rs")
-        subprocess.run([*cmd, "-O"], cwd=dest, check=True)
         cases = {}
         for run in range(10):
-            output = subprocess.check_output([str(dest / "run")], cwd=dest, text=True)
+            output = subprocess.check_output([exe], cwd=dest, text=True)
             for line in output.splitlines():
                 label, count, ns = line.split("\t")
                 if run:
@@ -60,7 +84,7 @@ def verify(name, rules, bench=False, replacement=None):
         for label, case in cases.items():
             case["medianNs"] = statistics.median(case["samplesNs"])
             print(f"{label}: {case['medianNs']:.2f} ns/op")
-        return dict(sha256=hashlib.sha256(src.read_bytes()).hexdigest(), cases=cases)
+        return dict(**fingerprints(name, src), cases=cases)
 
 
 if __name__ == "__main__":

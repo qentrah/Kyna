@@ -28,3 +28,41 @@ For example, a change to HTTP body parsing starts in the services crate. Reprodu
 Run `cargo fetch --locked` first on a cold checkout. Isolated package tests use Cargo offline. The compiler, SDK and CLI use package-scoped tests in the real workspace because their build scripts and fixtures require the host sources, templates or installer assets. The compiler packages host files for generated applications. These packaging inputs also count when finding consumers.
 
 The graph cannot prove semantic compatibility. Validate callers outside Cargo, such as editor integrations, public SDK consumers and Wasm hosts. The live database test needs a separate PostgreSQL instance. Run the full [PR comparison](../tools/benchmark/pr/README.md) after focused checks.
+
+## Inside a crate
+
+Start with one decision you might want to replace. Write down what must stay true for its caller. Put the decision behind a private function, pass it only the data it needs and keep the caller responsible for connecting the pieces. Repeat at the next level only when another decision varies independently. A function with three closely related helpers can remain one unit.
+
+For example, the runtime receives a Kyna string and signed indices. The text adapter owns Kyna values and errors. Its private indexing module knows how to walk UTF-8. It returns a byte range or `None`. An alternate search algorithm can replace that module without changing value conversion, the compiler or the SDK. Both embedded programs and the interactive runtime include the same source.
+
+| Unit | Fixed behavior | Parent integration |
+|---|---|---|
+| [index](../tests/units/index.rs) | Signed scalar bounds, combining marks, invalid ranges and extreme coordinates | Runtime text operations and emitted programs |
+| [origin](../tests/units/origin.rs) | Sorted, nonempty token table, exclusive end offsets and module boundaries | SDK source map and public diagnostics |
+| [punctuation](../tests/units/punctuation.rs) | Longest match, UTF-8 byte width and rejection | Compiler lexer and parser |
+| [arguments](../tests/units/arguments.rs) | Preserve flag values and their order as the command moves | CLI argument parser |
+
+### Replace one implementation
+
+1. Select a piece in the [map](isolation.html). Run the existing contract first. Each standalone build copies the implementation and its external contract to a fresh directory and uses Rust with the standard library. The unit compiles without Cargo. The checker reads Rust dependency files for both the test build and the benchmark build, rejecting undeclared source files and compile-time environment inputs. This checks build independence. It does not sandbox untrusted code or prove the absence of I/O.
+2. Copy the implementation to a scratch file. Change only that file. Keep the tests unchanged and run both commands below. For a bug fix, first add a test that fails on the old version. For a new contract, migrate the parent separately.
+3. If the candidate passes, compare repeated runs on the same idle machine. Inspect each workload, including the slowest and the common case. If a local win comes with a slowdown elsewhere, investigate and test representative end-to-end workloads before adopting it.
+4. Once adopted, refresh measurements and the map as described in [AGENTS.md](../AGENTS.md). Retest the owner, its consumers, then the workspace and full PR suite. A failure in the isolated test points to the decision. A failure only after composition suggests checking the parent's conversions, feature configuration and packaging first.
+
+```sh
+python3 -B tests/tooling/verify_units.py --unit index --bench
+python3 -B tests/tooling/verify_units.py --unit index --replace /tmp/candidate.rs --bench
+python3 -B tests/tooling/verify_isolation.py --owner kyna-runtime
+```
+
+The [raw samples](performance/units.json) use optimized Rust with one discarded process and nine measured processes. Each process checks its aggregate result and reports elapsed nanoseconds divided by iterations. The chart shows the median. It includes loop overhead and, for arguments, restoring the input order. Prefix and suffix use opposite directions to reach the same position in 8,192 mixed scalars. A short range uses four scalars. These are component costs. To estimate application impact, measure call frequency and confirm with a profile of the application.
+
+The first four units are examples. The map lists registered decisions only. It cannot infer every function call, external client or dynamic dependency. The three optional hosts have standalone package coverage. Their internal decisions remain to be mapped. CI checks the registry, file limits, standalone builds, measurement fingerprints and package relationships. Reviewers still check that each parent calls the intended implementation and that its tests cover the public behavior.
+
+### Research behind the rules
+
+- [Parnas, 1972](https://cse.hkust.edu.hk/~charlesz/comp610/paper/p1053-parnas.pdf) explains how hiding a changeable design decision limits what its callers need to know. Group code by what changes together.
+- [Baldwin, MacCormack and Rusnak, 2014](https://www.hbs.edu/ris/Publication%20Files/13-093_3011858c-cd52-494b-b58b-f46af7331e85.pdf) study direct and indirect dependencies. Use reachability to select consumers for retesting and look for cycles that tie separate decisions together.
+- [Kalibera and Jones, 2013](https://kar.kent.ac.uk/33611/) explain why variation between runs matters. Repeat across processes and keep the samples. When results are close, vary build order and repeat builds before drawing conclusions.
+
+The 120-line limit for registered units, sample counts and PR review band are Kyna maintenance choices. They are not universal thresholds from those papers.

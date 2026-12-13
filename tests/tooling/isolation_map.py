@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from isolation_graph import impacted
+from verify_units import fingerprints
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs/isolation.html"
@@ -10,8 +11,18 @@ START = '<script type="application/json" id="contract">'
 
 
 def contract(rules):
-    keys = ("workspaceDependencies", "optionalHosts", "packagingInputs")
-    return {**{k: rules[k] for k in keys},
+    keys = ("workspaceDependencies", "optionalHosts", "packagingInputs", "isolatedUnits")
+    data = json.loads((ROOT / "docs/performance/units.json").read_text())
+    if set(data["units"]) != set(rules["isolatedUnits"]):
+        raise ValueError("Benchmark every registered unit")
+    for name, spec in rules["isolatedUnits"].items():
+        src = ROOT / "crates" / spec["owner"] / spec["source"]
+        for key, value in fingerprints(name, src).items():
+            if data["units"][name].get(key) != value:
+                raise ValueError(f"Refresh benchmark for {name} and regenerate the map")
+    times = {name: {label: round(case["medianNs"], 2) for label, case in row["cases"].items()}
+             for name, row in data["units"].items()}
+    return {"machine": data["system"] + " " + data["arch"], "times": times, **{k: rules[k] for k in keys},
             "plans": {k: impacted(rules, k) for k in rules["workspaceDependencies"]}}
 
 
