@@ -100,7 +100,7 @@ Indexing helped most when the checker saw many distinct layouts. Repeated layout
 | --- | --- |
 | Language | [Examples](examples/language/) · [Types](docs/type-system.md) · [Arrays](docs/arrays.md) · [Modules](docs/modules.md) · [Standard library](docs/stdlib.md) |
 | Applications | [Project templates](docs/projects.md) · [HTTP and JSON](docs/networking.md) · [Native libraries](docs/libraries.md) · [Android](docs/android.md) |
-| Tooling | [VS Code](editors/vscode-kyna/README.md) · [Diagnostics](docs/diagnostics.md) · [Compiler architecture](docs/architecture.md) |
+| Tooling | [VS Code](editors/vscode-kyna/README.md) · [Diagnostics](docs/diagnostics.md) · [Compiler architecture](docs/architecture.md) · [Agent map](docs/agent-map.md) |
 | Contributing | [Development guide](CONTRIBUTING.md) · [Tests](docs/testing.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Releases](https://github.com/qentrah/Kyna/releases) |
 
 Created and maintained by Ahmed Mansour with help from open-source contributors and coding agents. [MIT license](LICENSE)

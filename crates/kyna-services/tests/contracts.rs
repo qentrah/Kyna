@@ -110,3 +110,34 @@ fn keep_alive_is_stateless_across_calls_and_honors_new_deadlines() {
     assert_eq!(error.kind, "timeout");
     worker.join().unwrap();
 }
+
+#[test]
+fn sqlite_batch_rejects_manual_commits_and_invalid_parameters() {
+    use kyna_services::transaction;
+    let folder = std::env::temp_dir().join(format!("kyna-sqlite-test-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let url = format!("sqlite:{}", folder.join("test.db").display());
+    query(&url, "CREATE TABLE items(n INTEGER)", &json!([])).unwrap();
+    for sql in ["COMMIT", "END", "SAVEPOINT bypass", "SELECT 1; SELECT 2"] {
+        let steps = json!([{"sql":"INSERT INTO items VALUES (?)", "params":[1]}, {"sql":sql}]);
+        assert_eq!(transaction(&url, &steps).unwrap_err().0, "KDB2001");
+        assert_eq!(
+            query(&url, "SELECT * FROM items", &json!([])).unwrap()["rows"],
+            json!([])
+        );
+    }
+    assert_eq!(
+        query(&url, "SELECT ?", &json!([{}])).unwrap_err().0,
+        "KDB1002"
+    );
+    assert_eq!(
+        query(
+            &url,
+            "SELECT ? AS n, ? AS f, ? AS b",
+            &json!([null, 2.25, true])
+        )
+        .unwrap()["rows"],
+        json!([{"n":null,"f":2.25,"b":1}])
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}

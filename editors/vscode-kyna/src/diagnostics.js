@@ -2,7 +2,7 @@
 const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
+const { addOverlay } = require('./overlays');
 const childProcess = require('child_process');
 
 function diagnosticRange(entry, text) {
@@ -71,18 +71,10 @@ function createDiagnostics(executable, spawn = childProcess.spawn) {
     const version = document.version;
     const epoch = generation;
     const args = ['check', '-', '--source-name', document.fileName, '--diagnostic-format', 'json', '--no-color'];
-    let overlayDirectory;
-    const cleanup = () => { if (overlayDirectory) { fs.rmSync(overlayDirectory, { recursive: true, force: true }); overlayDirectory = undefined; } };
+    let cleanup = () => {};
     let process;
     try {
-      const dirty = vscode.workspace.textDocuments.filter(item => item.languageId === 'kyna' && item.isDirty && item.uri.scheme === 'file');
-      if (dirty.length) {
-        const contents = dirty.map(item => `[[source]]\npath = ${JSON.stringify(item.fileName)}\ncontent = ${JSON.stringify(item.getText())}\n`).join('\n');
-        if (Buffer.byteLength(contents) > 8 * 1024 * 1024) throw new Error('unsaved source exceeds the 8 MiB overlay limit');
-        overlayDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'kyna-overlay-'));
-        const overlay = path.join(overlayDirectory, 'sources.toml'); fs.writeFileSync(overlay, contents, { mode: 0o600 });
-        args.push('--source-overlay', overlay);
-      }
+      cleanup = addOverlay(args);
       process = spawn(executable(document), args, { cwd: path.dirname(document.fileName), stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (error) { cleanup(); failure(error.message); return; }
     process.kynaCleanup = cleanup;

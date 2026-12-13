@@ -478,6 +478,7 @@ impl<'s> Parser<'s> {
             self.identifier()?
         };
         if let Some((binding, global)) = self.find_binding(scope, name.text) {
+            self.reference_type(name, binding.declaration);
             let expr = if global {
                 let value = Expr::Global(binding.slot);
                 if binding.ty.dynamic() {
@@ -494,12 +495,21 @@ impl<'s> Parser<'s> {
                     return Ok(Value::new(Expr::UnboxValue(ty, Box::new(expr)), ty));
                 }
             }
-            return Ok(Value::new(expr, binding.ty));
+            let ty = self
+                .successful
+                .iter()
+                .rev()
+                .find(|(offset, _)| *offset == binding.declaration)
+                .map_or(binding.ty, |(_, ty)| *ty);
+            return Ok(Value::new(expr, ty));
         }
         if self.current_closure == Some(name.text) {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
         let bundled = self.bundled.get(name.text).copied();
+        if bundled.is_none() {
+            self.reference_function(name);
+        }
         let mut builtin_at = name;
         if let Some(namespace) = bundled {
             if !self.take(".") {

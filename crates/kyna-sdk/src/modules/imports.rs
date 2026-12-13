@@ -16,7 +16,11 @@ pub(super) struct Import<'a> {
 
 impl<'a> Import<'a> {
     pub fn request(&self) -> &'a str {
-        &self.path.text[1..self.path.text.len() - 1]
+        if self.path.kind == "string" {
+            &self.path.text[1..self.path.text.len() - 1]
+        } else {
+            self.path.text
+        }
     }
 }
 
@@ -58,11 +62,59 @@ impl<'s> Cursor<'_, 's> {
     }
 }
 
+/// Keep `include` contextual so existing variables and calls named include still work.
+pub(super) fn starts(tokens: &[SourceToken<'_>], i: usize) -> bool {
+    tokens[i].kind == "import"
+        || (tokens[i].text == "include"
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| matches!(t.kind, "identifier" | "string")))
+}
+
+fn implicit_name(path: &str) -> Result<&str, String> {
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let name = [
+        ".kyna.d", ".d.ky", ".ky.d", ".t.ky", ".t.kyna", ".kyna", ".ky",
+    ]
+    .into_iter()
+    .find_map(|suffix| file.strip_suffix(suffix))
+    .unwrap_or(file);
+    let token = crate::tokenize(name)[0];
+    if token.kind == "identifier" && token.text == name {
+        Ok(name)
+    } else {
+        Err("expected 'as <name>' after this include path".into())
+    }
+}
+
 pub(super) fn parse<'s>(tokens: &[SourceToken<'s>], start: usize) -> Result<Import<'s>, String> {
     let mut c = Cursor {
         tokens,
         i: start + 1,
     };
+    if tokens[start].text == "include" {
+        let path = c.peek();
+        if path.kind == "string" {
+            c.path()?;
+        } else {
+            c.name()?;
+        }
+        let alias = if c.take("as") {
+            c.name()?
+        } else if path.kind == "string" {
+            implicit_name(&path.text[1..path.text.len() - 1])?
+        } else {
+            path.text
+        };
+        c.expect(";")?;
+        return Ok(Import {
+            start,
+            end: c.i,
+            types_only: false,
+            path,
+            names: Imported::Namespace(alias),
+        });
+    }
     let types_only = c.take("type");
     let (names, path) = if c.peek().kind == "string" {
         let path = c.path()?;

@@ -1,0 +1,15 @@
+# Isolate response conversion from network and scheduling.
+const url = "mock://kyna/users";
+const expected = "[{\"id\":1,\"name\":\"Ada\",\"active\":true},{\"id\":2,\"name\":\"Linus\",\"active\":false},{\"id\":3,\"name\":\"Grace\",\"active\":true}]";
+for (var trial = 0; trial < 13; trial = trial + 1) {
+    var matches = 0;
+    const start = timeNow();
+    for (var i = 0; i < 10000; i = i + 1) {
+        if (fetch(url).text() == expected) {
+            matches = matches + 1;
+        }
+    }
+    const elapsed = timeNow() - start;
+    if (matches != 10000) { throw "incorrect response"; }
+    print(elapsed);
+}

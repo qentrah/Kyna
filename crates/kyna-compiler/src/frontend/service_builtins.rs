@@ -3,6 +3,7 @@ use super::Type;
 pub fn namespace(space: &str, member: &str) -> Option<&'static str> {
     Some(match (space, member) {
         ("json", "parse") | ("process", "json") => "jsonParse",
+        ("json", "prepare") => "jsonPrepare",
         ("json", "decode") => "jsonDecode",
         ("json", "stringify") | ("process", "stringify") => "jsonStringify",
         ("fs", "readJson") => "readJsonFile",
@@ -17,6 +18,7 @@ pub fn namespace(space: &str, member: &str) -> Option<&'static str> {
         ("http", "redirect") => "httpRedirect",
         ("http", "fetch") => "fetch",
         ("http", "tryFetch") => "fetchResult",
+        ("db", "transaction") => "dbTransaction",
         ("db", "query") | ("db", "execute") => "dbQuery",
         _ => return None,
     })
@@ -26,6 +28,7 @@ pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Ty
     use Type::*;
     Some(match name {
         "jsonParse" => ("service_json_parse", &[Text], Any),
+        "jsonPrepare" => ("service_json_prepare", &[Object], Object),
         "jsonDecode" => ("service_json_decode", &[Text, Object], Object),
         "jsonStringify" => ("service_json_stringify", &[Any], Text),
         "readJsonFile" => ("service_read_json", &[Text], Any),
@@ -52,6 +55,7 @@ pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Ty
         "httpRedirect" if count == 1 => ("service_redirect", &[Text], Object),
         "httpRedirect" => ("service_redirect_status", &[Text, Int], Object),
         "parseIP" => ("service_parse_ip", &[Text], Any),
+        "dbTransaction" => ("service_db_transaction", &[Text, Array], Object),
         "dbQuery" if count == 2 => ("service_db", &[Text, Text], Object),
         "dbQuery" => ("service_db_params", &[Text, Text, Array], Object),
         _ => return None,

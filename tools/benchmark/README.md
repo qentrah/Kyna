@@ -1,5 +1,7 @@
 # Benchmarks
 
+For every pull request, [compare the full suite against the target branch](pr/README.md) and publish the charts and raw results.
+
 Build the compiler with `cargo build --release --locked -p ky`. Run `python3 tools/benchmark/run_benchmark.py --json-output baseline.json` to measure CLI wall time and peak RSS. Workloads with same-name Rust companions compile their reference with rustc and require matching stdout. The legacy CLI ratio compares Kyna build-and-run time with execution of a prebuilt Rust executable. Use the game harness for separate native build and executable-only runtime comparisons. Use `--check` for checking latency. For repeated measurements use the same build configuration and machine, then pass `--baseline-report baseline.json`. The report compares workload and output fingerprints before computing timing changes.
 
 The native application benchmark separates build time from startup and execution. Run the following from a graphical desktop or under Xvfb on Linux.
@@ -120,10 +122,14 @@ Use the [suite inventory and language coverage](INVENTORY.md) to choose a compar
 
 ## Native HTTP forwarding
 
-[Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/REPORT.md).
+[Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/README.md).
 
 ## Typed arrays and type checking
 
 [Compare two compiler builds](../../docs/performance/typed-arrays-m4.md) using
 `typed_arrays/compare.mjs`. The driver checks the native and WebAssembly sums
 before recording times, and covers repeated and unique layouts separately.
+
+## WebAssembly scenes
+
+[Build and verify headless scenes](scene/README.md) with the optional Kyna camera and box module. The grid benchmark compares typed and scalar construction for 16, 128 and 512 boxes. It times the Wasm export and copy separately from rasterization.

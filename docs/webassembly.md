@@ -40,7 +40,7 @@ for one source and `ModuleProgram::build_wasm(output, exports)` for projects.
 List each function defined in the entry file explicitly, including private
 functions intended for the host. A module import alone cannot be re-exported
 through this flag. Wrap it in an entry function. The toolchain can also expose
-linear memory and metadata globals. Treat memory as internal to the module.
+linear memory and metadata globals. Only read the documented float snapshot range.
 
 | Kyna | WebAssembly | JavaScript |
 | --- | --- | --- |
@@ -100,3 +100,9 @@ Compiling the external Skyrail entry and its modules with six exports took
 787.74 ms median across five processes, including optimized rustc and linking.
 Each series excluded one warmup and included CLI startup. Two fresh builds
 produced identical offline bundles. These figures describe one local machine.
+
+## Copying float snapshots
+
+An exported Kyna function returning `array<float>` receives one extra trailing WebAssembly i64 argument for destination capacity in elements. It runs the function once and checks the returned length. A short or negative capacity returns -1. The function's own side effects still occur. An empty result returns zero. Otherwise the high 32 bits contain the count and the low 32 bits contain the aligned byte offset of a reusable float64 staging buffer. All elements are checked. No caller-supplied pointer is dereferenced.
+
+Copy immediately into a host-owned Float64Array using [copyFloats](../tools/benchmark/waves/snapshot.mjs). The next snapshot can overwrite the staging buffer. Read memory.buffer after each call because memory growth can detach older views. Keep all other memory private. Existing scalar exports are unchanged. See [#94](https://github.com/qentrah/Kyna/issues/94).

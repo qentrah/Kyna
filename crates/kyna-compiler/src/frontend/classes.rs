@@ -83,6 +83,12 @@ impl<'s> Classes<'s> {
         }
         Ok(declarations)
     }
+    pub(super) fn name(&self, id: usize) -> &str {
+        self.names
+            .iter()
+            .find_map(|(&n, &i)| (i == id).then_some(n))
+            .unwrap_or("class")
+    }
     pub fn id(&self, name: &str) -> Option<usize> {
         self.names.get(name).copied()
     }
@@ -412,6 +418,7 @@ impl<'s> Parser<'s> {
                 )?;
             }
             for (param, ty) in &method.params {
+                self.declare_type(*param, *ty, "parameter");
                 locals.bind(*param, *ty, false)?;
             }
             let body = self.block(&mut locals, true, 0)?;

@@ -142,3 +142,11 @@ For Rust module loading, use `kyna_sdk::modules::ModuleProgram`. The SDK stores 
 ### Short type filenames
 
 Use `user.t.ky` for a declaration module. For example, `import type { UserSummary } from "../types/user.t.ky";` imports the interface for checking. Keep function bodies in a separate `.ky` or `.kyna` implementation module.
+
+### Local includes and interactive projects
+
+`include numbers;` resolves a local file or installed package as a namespace. For a specific file use `include "./numbers.ky" as numbers;`. A bundled name like `include os;` selects the standard namespace. Quote the path for a local file with the same name. Existing named and type-only imports still work.
+
+In `ky repl` submit the include and then call `print(numbers.twice(21))` on the next line. The project entry directory and extra `--module-path DIRECTORY` locations participate in lookup. Initializers run once per session, including across aliases. Use `:reset` to reload edited dependencies. Failed checks leave the last working bindings intact. SDK callers can use `modules::ModuleSession` with a virtual entry path and module options. The original `Session` remains filesystem-free. See [#77](https://github.com/qentrah/Kyna/issues/77).
+
+Function argument mismatches now highlight the supplied expression, including in a module-qualified call ([#108](https://github.com/qentrah/Kyna/issues/108)).

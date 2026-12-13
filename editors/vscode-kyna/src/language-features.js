@@ -2,6 +2,7 @@
 const vscode = require('vscode');
 const path = require('path');
 const { describeBuiltin } = require('./builtin-docs');
+const { compilerTypes } = require('./compiler-types');
 const { contextAt } = require('./hover-context');
 const fs = require('fs');
 const { wordCompletions, namespaceMembers } = require('./language-catalog');
@@ -312,6 +313,18 @@ const hoverProvider = {
     const range = document.getWordRangeAtPosition(position);
     if (!range) return undefined;
     const word = document.getText(range);
+    if (document.uri?.scheme === 'file' && /^[A-Za-z_]\w*$/.test(word)) {
+      const version = document.version;
+      const resolved = await compilerTypes.at(document, document.offsetAt(range.start));
+      if (document.version !== version || document.isClosed) return;
+      if (resolved && resolved.kind !== 'function') {
+        const card = new vscode.MarkdownString();
+        card.appendCodeblock(word + ': ' + resolved.type, 'kyna');
+        const at = resolved.declaration;
+        card.appendText(resolved.kind + ' declared in ' + path.basename(at.file) + ' at line ' + at.line);
+        return new vscode.Hover(card, range);
+      }
+    }
     let fields = collectDeclarations(document.getText()).get(word);
     const prefix = document.lineAt(position.line).text.slice(0, range.start.character);
     const receiver = prefix.match(/([A-Za-z_][A-Za-z0-9_]*)\.$/)?.[1];

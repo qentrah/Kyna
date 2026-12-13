@@ -16,7 +16,11 @@ See the [integrated compiler measurements](../../docs/performance/compiler-integ
 | Which phase rejects invalid programs? | [Diagnostics](compare_diagnostics.py) | Kyna, Rust and Lua. Rejection phase and diagnostic markers, distinct from speed. |
 | How fast is a small persistent app? | [To-do suite](todo/measure.py) and [samples](todo/results.json) | Kyna, Rust, C++, Python and JavaScript. Includes startup and synchronous JSON persistence. |
 | How does Kyna perform on published numerical kernels? | [Spectral norm, n-body and fannkuch](programs/published) | Kyna runs locally. Published C++ rows use other hardware and sometimes other input sizes. |
-| Does HTTP scheduling or connection reuse change behavior? | [Scheduling issue](https://github.com/qentrah/Kyna/issues/60), [native proxy comparison](http_compare/REPORT.md) | Kyna scheduling probes and the Kyna/Rust/Go sequential proxy experiment. Concurrent comparison is tracked in #67. |
+| Do HTTP response conversion and scheduling affect wire time? | [Native proxy and mock runs](http_compare/README.md) | Kyna, Rust and Go with one or three clients. [Slow handler blocking](https://github.com/qentrah/Kyna/issues/60) remains. |
+| Can Kyna read an upload before it finishes? | [Incremental uploads](uploads/README.md) | Native Kyna checksums, Python loopback client and a first-chunk progress gate. |
+| How expensive is repeated JSON validation? | [Prepared schemas](json_validator/README.md) | Native Kyna timing and Rust service allocation counts. |
+| How much work belongs to the renderer? | [Headless orbit](scene/README.md) | Kyna Wasm scene construction and checked copies timed separately from Node ray casting. |
+| How does splitting 256 functions across nine files change checking? | [Matched layouts](check_layouts.py) | Kyna and Rust, one and nine files, matching output and a deliberate type error. |
 | What did earlier compiler milestones measure? | [Performance archive](../../docs/performance) | Bytecode, safety, native workload, type-heavy and first-assignment checkpoints with their original build and cache conditions. |
 
 ## Reading the existing results
@@ -31,3 +35,9 @@ Each row below is one archived workload on its own terms. Times are median milli
 | [Persist 12 tasks](todo/results.json) | 4.72 | 3.51 | 3.33 | — | 20.83 | 25.68 |
 
 ¹ The C++ trial-division sample is from a separate run. The values in this table are historical. The fresh checking, build and launch experiment is documented in the [phase report](phases/REPORT.md).
+
+### Matched module layouts
+
+Run `python3 tools/benchmark/check_layouts.py --ky target/debug/ky --output target/layouts.json` for [#74](https://github.com/qentrah/Kyna/issues/74). Each variant defines 256 functions in one or nine files. Each must print 36 and reject the same boolean argument. The first and six repeated invocations each launch a fresh process. OS caches can persist. Rust writes metadata while Kyna checks without an output file. Go is excluded pending a comparable check operation.
+
+See [JSON validation](json_validator/README.md) for prepared versus one-shot timing and service allocation counts. The [HTTP comparison](http_compare/README.md) includes local and forwarded responses, concurrency and independent gate probes.

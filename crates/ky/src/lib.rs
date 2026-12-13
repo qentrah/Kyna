@@ -1,3 +1,4 @@
+mod arguments;
 mod bundle;
 mod check;
 mod dependencies;
@@ -29,6 +30,7 @@ With no source, use the current project's entry.
 
 Options:
   --source-name PATH              Set the source name for standard input
+  --types                         Print compiler-resolved identifier types as JSON
   --source-overlay PATH           Read source overlays from a TOML file";
 
 const BUILD_HELP: &str = "Usage: ky build [<source>|-] [options]
@@ -74,6 +76,7 @@ struct Options {
     source_name: Option<PathBuf>,
     overlay: Option<PathBuf>,
     module_paths: Vec<PathBuf>,
+    types: bool,
     json: bool,
     color: Option<bool>,
     metrics: Option<PathBuf>,
@@ -103,6 +106,7 @@ impl Options {
             source_name: None,
             overlay: None,
             module_paths: Vec::new(),
+            types: false,
             json: false,
             color: None,
             metrics: None,
@@ -152,6 +156,7 @@ impl Options {
                     options.gui_project = Some(value()?.into())
                 }
                 Some("--module-path") => options.module_paths.push(value()?.into()),
+                Some("--types") if action == Action::Check => options.types = true,
                 Some("--source-overlay") if action == Action::Check => {
                     options.overlay = Some(value()?.into())
                 }
@@ -301,8 +306,12 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     }
     let mut metrics = Metrics::new(options.metrics.as_deref());
-    let checked = kyna_sdk::modules::ModuleProgram::check_report_with_package_roots(
-        &name, &code, &modules, &packages,
+    let checked = kyna_sdk::modules::ModuleProgram::check_indexed(
+        &name,
+        &code,
+        &modules,
+        &packages,
+        options.types,
     );
     metrics.record("check");
     metrics.save(false)?;
@@ -320,6 +329,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     })?;
     match options.action {
+        Action::Check if options.types => check::print_types(&name, &program),
         Action::Check => (),
         Action::Build => {
             if let Some(directory) = options.bundle {
@@ -371,7 +381,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                 metrics.record("wasm_build");
             } else {
                 program
-                    .build(&output)
+                    .build_with_phases(&output, metrics.native_stages())
                     .map_err(|e| format!("{}: {e}", name.display()))?;
             }
         }
@@ -415,31 +425,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
 // The desktop CLI accepts global options on either side of its subcommand.
 fn command_arguments() -> Vec<OsString> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let mut i = 0;
-    while let Some(arg) = args.get(i).and_then(|s| s.to_str()) {
-        match arg {
-            "--no-color"
-            | "--no-interactive"
-            | "--quiet"
-            | "--json"
-            | "--diagnostic-format=json" => i += 1,
-            "--metrics-file"
-            | "--color"
-            | "--module-path"
-            | "--source-overlay"
-            | "--source-name"
-            | "--diagnostic-format" => i += 2,
-            "check" | "build" | "run" | "serve" | "dev" | "tokens" | "inspect" | "fmt" | "self"
-            | "doctor" | "generate" | "ast" | "hir" | "mir" | "new" | "init" | "add" | "remove"
-            | "install" | "repl"
-                if i > 0 =>
-            {
-                args[..=i].rotate_right(1);
-                break;
-            }
-            _ => break,
-        }
-    }
+    arguments::normalize(&mut args);
     args
 }
 

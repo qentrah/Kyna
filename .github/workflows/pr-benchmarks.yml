@@ -1,0 +1,50 @@
+name: PR benchmarks
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: pr-benchmarks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install benchmark prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 xvfb xauth fonts-dejavu-core
+          python -m pip install 'Pillow>=11,<13'
+          rustup target add wasm32-unknown-unknown
+      - name: Verify comparison rules
+        run: python -B -m unittest discover -s tools/benchmark/pr
+      - name: Compare full PR suite against the target branch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: xvfb-run -a bash tools/benchmark/pr/compare.sh "$BASE_SHA"
+      - name: Publish comparison table
+        if: always()
+        run: |
+          if test -f target/pr-comparison/README.md; then
+            grep -vE '^(!?\[)' target/pr-comparison/README.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Comparison incomplete. Check the first failed step.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-benchmarks-${{ github.event.pull_request.number }}
+          path: target/pr-comparison/
+          if-no-files-found: warn

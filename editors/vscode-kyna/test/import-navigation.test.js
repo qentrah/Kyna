@@ -20,7 +20,10 @@ function document(file, text) {
 }
 class Position { constructor(line, character) { Object.assign(this, { line, character }); } }
 class Location { constructor(uri, position) { Object.assign(this, { uri, position }); } }
-class MarkdownString { constructor(value = '') { this.value = value; } appendMarkdown(value) { this.value += value; } }
+class MarkdownString {
+  appendText(text) { this.value += text; }
+  appendCodeblock(text) { this.value += text; }
+ constructor(value = '') { this.value = value; } appendMarkdown(value) { this.value += value; } }
 class Hover { constructor(contents, range) { Object.assign(this, { contents, range }); } }
 const vscode = { Position, Location, MarkdownString, Hover, CompletionItemKind: {}, Uri: { file: fsPath => ({ fsPath }) }, workspace: {
   openTextDocument: async uri => {
@@ -168,4 +171,88 @@ test('default import navigates and shows the factory signature under a local ali
   const at = {line:1,character:15};
   assert.equal((await definitionProvider.provideDefinition(main,at)).uri.fsPath,app.fileName);
   assert.match((await hoverProvider.provideHover(main,at)).contents.value,/fn createApp\(\) → any/);
+});
+
+test('compiler type lookup shares one request per version and discards stale responses', async () => {
+  const { createTypeLookup } = require('../src/compiler-types');
+  const doc = document('types-cached.ky', '😀 value');
+  doc.uri.scheme = 'file';
+  doc.version = 1;
+  const requests = [];
+  const lookup = createTypeLookup((_, signal) => new Promise(resolve => requests.push({ signal, resolve })));
+  const first = lookup.at(doc, 3);
+  const same = lookup.at(doc, 3);
+  assert.equal(requests.length, 1);
+  requests[0].resolve([{ start: 5, type: 'int' }]);
+  assert.equal((await first).type, 'int');
+  assert.equal((await same).type, 'int');
+  assert.equal((await lookup.at(doc, 3)).type, 'int');
+  assert.equal(requests.length, 1);
+  doc.version++;
+  const stale = lookup.at(doc, 3);
+  doc.version++;
+  const latest = lookup.at(doc, 3);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[1].signal.aborted, true);
+  requests[1].resolve([{ start: 5, type: 'str' }]);
+  requests[2].resolve([{ start: 5, type: 'float' }]);
+  assert.equal(await stale, undefined);
+  assert.equal((await latest).type, 'float');
+  lookup.dispose();
+});
+
+test('compiler hover follows parameter uses, shadowing, inference, unions and unsaved imports', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const cli = process.env.KYNA_TEST_CLI ? path.resolve(process.env.KYNA_TEST_CLI) : path.resolve(__dirname, '../../../target/debug', process.platform === 'win32' ? 'ky.exe' : 'ky');
+  assert.ok(fs.existsSync(cli), 'build ky or set KYNA_TEST_CLI to run compiler integration');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kyna-types-'));
+  const { compilerTypes } = require('../src/compiler-types');
+  const workspace = vscode.workspace;
+  const make = (file, source) => {
+    const doc = document(path.join(root, file), source);
+    Object.assign(doc, { version: 1, languageId: 'kyna', isDirty: true });
+    doc.uri.scheme = 'file';
+    doc.offsetAt = ({line, character}) => source.split('\n').slice(0,line).reduce((sum,s) => sum+s.length+1,character);
+    return doc;
+  };
+  const lib = make('lib.ky', 'export const limit = 42;');
+  fs.writeFileSync(lib.fileName, 'export const limit = false;');
+  const source = [
+    'import {limit as max} from "./lib.ky";',
+    'fn first(letter: char): char { return letter; }',
+    'fn read(): void {',
+    '  const n = 42;',
+    '  if (true) { const n = 3.5; print(n); }',
+    '  print("😀", n, max);',
+    '}',
+    'const maybe: int | null = null;',
+    'const mixed = if (true) {1} else {1.5};',
+    'print(maybe, mixed);'
+  ];
+  const doc = make('main.ky', source.join('\n'));
+  workspace.textDocuments = [doc, lib];
+  workspace.getConfiguration = () => ({ get: () => cli });
+  async function hover(line, name) {
+    const column = source[line].lastIndexOf(name);
+    const result = await hoverProvider.provideHover(doc, { line, character: column });
+    return result?.contents.value;
+  }
+  try {
+    assert.match(await hover(1, 'letter'), /letter: char.*parameter declared in main.ky at line 2/s);
+    assert.match(await hover(4, 'n);'), /n: float.*main.ky at line 5/s);
+    assert.match(await hover(5, 'n,'), /n: int.*main.ky at line 4/s);
+    assert.match(await hover(5, 'max'), /max: int.*lib.ky at line 1/s);
+    assert.match(await hover(9, 'maybe'), /maybe: int \| null/);
+    assert.match(await hover(9, 'mixed'), /mixed: num/);
+    lib.getText = () => 'export const limit = "new";';
+    ++lib.version;
+    compilerTypes.invalidate();
+    assert.match(await hover(5, 'max'), /max: str.*lib.ky at line 1/s);
+  } finally {
+    compilerTypes.dispose();
+    delete workspace.getConfiguration;
+    delete workspace.textDocuments;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

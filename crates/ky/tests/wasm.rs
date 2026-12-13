@@ -312,3 +312,64 @@ fn sdk_reports_invalid_exports_and_cli_requires_explicit_target_and_path() {
         assert!(!out.exists());
     }
 }
+
+#[test]
+fn snapshots_are_checked_independent_copies_after_growth_and_reset() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("main.ky"),
+        r#"
+var samples: array<float> = [];
+fn reset(x:float):void { samples = [x, 2.5]; }
+fn corrupt():void { var raw:array = samples; raw[1] = "bad"; }
+fn snapshot():array<float> { return samples; }
+fn other(x:float):array<float> { var a:array<float> = [x]; return a; }
+"#,
+    )
+    .unwrap();
+    let out = build(dir.path(), &["reset", "corrupt", "snapshot", "other"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    fs::write(
+        dir.path().join("snapshot.mjs"),
+        include_str!("../../../tools/benchmark/waves/snapshot.mjs"),
+    )
+    .unwrap();
+    let out = Command::new("node")
+        .current_dir(dir.path())
+        .args([
+            "--input-type=module",
+            "-e",
+            r#"
+import {copyFloats} from './snapshot.mjs';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const module = new WebAssembly.Module(readFileSync('lib.wasm'));
+assert.deepEqual(WebAssembly.Module.imports(module), []);
+const create = () => new WebAssembly.Instance(module).exports;
+const a = create(), b = create(), dest = new Float64Array(2);
+assert.equal(a.snapshot(0n), 0n);
+for (let i=0; i<4; i++) {
+  a.reset(i);
+  assert.equal(a.snapshot(-1n), -1n);
+  assert.throws(()=>copyFloats(a.memory, a.snapshot, dest.subarray(1)), RangeError);
+  assert.equal(copyFloats(a.memory,a.snapshot,dest),2);
+  assert.deepEqual([...dest],[i,2.5]);
+  const ptr = Number(a.snapshot(2n) & 0xffffffffn);
+  new Float64Array(a.memory.buffer,ptr,2)[0]=99;
+  a.memory.grow(1);
+  assert.equal(copyFloats(a.memory,a.snapshot,dest),2);
+  assert.equal(dest[0],i);
+  assert.equal(copyFloats(a.memory,a.other,dest,4.25),1);
+  assert.deepEqual([...dest],[4.25,2.5]);
+  assert.equal(b.snapshot(0n),0n);
+}
+a.corrupt();
+assert.throws(()=>a.snapshot(2n),WebAssembly.RuntimeError);
+"#,
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}

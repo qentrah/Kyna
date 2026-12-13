@@ -69,43 +69,8 @@ fn keyword(word: &str) -> &'static str {
     }
 }
 
-fn punctuation(s: &str) -> Option<(&'static str, usize)> {
-    // Match the longest operator first without scanning unrelated symbols.
-    let token = match s.as_bytes() {
-        [b'=', b'=', ..] => ("'=='", 2),
-        [b'!', b'=', ..] => ("'!='", 2),
-        [b'<', b'=', ..] => ("'<='", 2),
-        [b'>', b'=', ..] => ("'>='", 2),
-        [b'&', b'&', ..] => ("'&&'", 2),
-        [b'|', b'|', ..] => ("'||'", 2),
-        [b'-', b'>', ..] => ("'->'", 2),
-        [b'=', b'>', ..] => ("'=>'", 2),
-        [b':', b':', ..] => ("'::'", 2),
-        [b'+', ..] => ("'+'", 1),
-        [b'-', ..] => ("'-'", 1),
-        [b'*', ..] => ("'*'", 1),
-        [b'/', ..] => ("'/'", 1),
-        [b'%', ..] => ("'%'", 1),
-        [b'!', ..] => ("'!'", 1),
-        [b'=', ..] => ("'='", 1),
-        [b'<', ..] => ("'<'", 1),
-        [b'>', ..] => ("'>'", 1),
-        [b'|', ..] => ("'|'", 1),
-        [b'?', ..] => ("'?'", 1),
-        [b'.', ..] => ("'.'", 1),
-        [b',', ..] => ("','", 1),
-        [b':', ..] => ("':'", 1),
-        [b';', ..] => ("';'", 1),
-        [b'(', ..] => ("'('", 1),
-        [b')', ..] => ("')'", 1),
-        [b'{', ..] => ("'{'", 1),
-        [b'}', ..] => ("'}'", 1),
-        [b'[', ..] => ("'['", 1),
-        [b']', ..] => ("']'", 1),
-        _ => return None,
-    };
-    Some(token)
-}
+mod punctuation;
+use punctuation::punctuation;
 
 type Classification = (&'static str, usize, Option<(&'static str, &'static str)>);
 
@@ -293,6 +258,10 @@ fn mark_for_headers(tokens: &mut [SourceToken<'_>]) {
             _ => {}
         }
     }
+}
+
+pub fn bundled_namespace(name: &str) -> bool {
+    crate::frontend::bundled_namespace(name)
 }
 
 /// A file-local binding of a compiler-provided namespace.
