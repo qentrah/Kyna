@@ -87,6 +87,10 @@ fn distinct_keys_preserve_order_across_thresholds_and_mixed_types() {
             );
         }
     }
+    let mut irregular = [7, 3, 7, 2, 1, 4, 6, 5, 0, 0, 2, 6, 1, 4, 7].repeat(32);
+    check_unique(irregular.iter().copied().map(Value::Int).collect());
+    irregular.extend([8, 0, 8, 9, 4]);
+    check_unique(irregular.into_iter().map(Value::Int).collect());
     let a = object(vec![]);
     let b = object(vec![]);
     let mut mixed: Vec<_> = (0..64)

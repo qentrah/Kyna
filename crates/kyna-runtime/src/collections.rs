@@ -296,8 +296,6 @@ pub fn pop(a: Array) -> Value {
 pub fn keys(o: Object) -> Array {
     array(o.0.borrow().keys().cloned().map(Value::Text).collect())
 }
-// Compare a few distinct keys directly. Only allocate a hash table when
-// the number of different values makes a linear search expensive.
 fn unique_keys<'a, K: Copy + Eq + std::hash::Hash>(
     values: &'a VecDeque<Value>,
     key: impl Fn(&'a Value) -> Option<K>,
@@ -307,26 +305,28 @@ fn unique_keys<'a, K: Copy + Eq + std::hash::Hash>(
     let first = items.next()?;
     let mut small = [key(first)?; SMALL];
     let mut out = vec![first.clone()];
-    for value in items.by_ref() {
+    // Repeated runs of the same keys often follow first-seen order.
+    let mut next = 1;
+    while let Some(value) = items.next() {
         let k = key(value)?;
-        if k == small[0] || small[1..out.len()].contains(&k) {
+        if k == small[0] { continue; }
+        if k == small[next] {
+            next = if next + 1 >= out.len() { 1 } else { next + 1 };
             continue;
+        }
+        if small[1..out.len()].contains(&k) { continue; }
+        if out.len() == SMALL {
+            let mut seen = HashSet::with_capacity(values.len().min(4096));
+            seen.extend(small);
+            seen.insert(k);
+            out.push(value.clone());
+            for v in items {
+                if seen.insert(key(v)?) { out.push(v.clone()); }
+            }
+            break;
         }
         small[out.len()] = k;
         out.push(value.clone());
-        if out.len() == SMALL {
-            break;
-        }
-    }
-    if items.len() != 0 {
-        // Cap the initial reservation for large, repetitive inputs.
-        let mut seen = HashSet::with_capacity(values.len().min(4096));
-        seen.extend(small);
-        for value in items {
-            if seen.insert(key(value)?) {
-                out.push(value.clone());
-            }
-        }
     }
     Some(out)
 }
