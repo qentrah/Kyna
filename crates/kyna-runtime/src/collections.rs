@@ -425,31 +425,6 @@ pub fn array_join(a: Array, sep: Text) -> Text {
 pub fn array_join_plain(a: Array) -> Text {
     array_join(a, "".into())
 }
-pub fn array_slice(a: Array, start: i64, end: i64) -> Array {
-    let data = a.0.borrow();
-    let len = data.len() as i64;
-    let bound = |i: i64| {
-        if i < 0 {
-            (i + len).max(0) as usize
-        } else {
-            i.min(len) as usize
-        }
-    };
-    let start = bound(start);
-    let end = bound(end).max(start);
-    // Bulk-clone contiguous ranges, including ordinary non-queue arrays.
-    let (first, _) = data.as_slices();
-    if end <= first.len() {
-        return array(first[start..end].to_vec());
-    }
-    array(data.range(start..end).cloned().collect())
-}
-pub fn array_copy(a: Array) -> Array {
-    array_slice(a, 0, i64::MAX)
-}
-pub fn array_tail(a: Array, start: i64) -> Array {
-    array_slice(a, start, i64::MAX)
-}
 pub fn array_concat(args: Vec<Value>) -> Array {
     let mut items = Vec::new();
     for v in args {

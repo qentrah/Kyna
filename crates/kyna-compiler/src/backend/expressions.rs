@@ -22,28 +22,8 @@ pub(super) fn without_site(mut expr: &Expr) -> &Expr {
     expr
 }
 
-// A fresh response cannot be modified before this exact call. Keep the
-// original fetch site for transport diagnostics and evaluate the URL once.
-fn emit_fetch_text(out: &mut Source, callee: &Expr) -> bool {
-    let Expr::Member(receiver, key) = without_site(callee) else {
-        return false;
-    };
-    let Expr::At(site, fetch) = receiver.as_ref() else {
-        return false;
-    };
-    let Expr::Builtin(builtin, args) = fetch.as_ref() else {
-        return false;
-    };
-    if key != "text" || builtin.runtime != "service_fetch_url" || args.len() != 1 {
-        return false;
-    }
-    out.services = true;
-    out.referenced_sites[*site] = true;
-    write!(out, "{{let _operation=TRACE.then(|| rt::operation(SITE{site}));rt::Value::Text(rt::service_fetch_text(").unwrap();
-    emit_expr(out, &args[0]);
-    out.push_str("))}");
-    true
-}
+mod immediate;
+use immediate::{emit_fetch_text, emit_slice_len};
 
 pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
     if let Some(literal) = fold_literal(expr) {
@@ -210,6 +190,9 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str(" })");
         }
         Expr::Builtin(builtin, args) => {
+            if builtin.runtime == "value_len" && emit_slice_len(out, args) {
+                return;
+            }
             if let Some((slot, operation)) = local_arrays::array_builtin(builtin.runtime, args) {
                 if out.frame.local_arrays.contains_key(&slot) {
                     use local_arrays::ArrayBuiltin;

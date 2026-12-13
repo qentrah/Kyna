@@ -144,7 +144,7 @@
     "crates/kyna-compiler/src/frontend/expressions.rs": 801,
     "crates/kyna-compiler/src/frontend/parser.rs": 1264,
     "crates/kyna-compiler/src/frontend.rs": 452,
-    "crates/kyna-runtime/src/collections.rs": 461,
+    "crates/kyna-runtime/src/collections.rs": 436,
     "crates/kyna-runtime/src/value.rs": 440,
     "crates/kyna-sdk/src/modules/loader.rs": 729
   },

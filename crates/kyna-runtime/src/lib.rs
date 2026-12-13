@@ -50,6 +50,7 @@ runtime_modules!(
     "text.rs",
     "value.rs",
     "collections.rs",
+    "array_slices.rs",
     "unique.rs",
     "host.rs",
     "extra_natives.rs",

@@ -88,6 +88,7 @@ Retest kyna-compiler → kyna-sdk → ky
 |---|---|---|
 | [backend.rs](../crates/kyna-compiler/src/backend.rs) | — | — |
 | [backend/expressions.rs](../crates/kyna-compiler/src/backend/expressions.rs) | — | — |
+| [backend/expressions/immediate.rs](../crates/kyna-compiler/src/backend/expressions/immediate.rs) | — | — |
 | [backend/integers.rs](../crates/kyna-compiler/src/backend/integers.rs) | — | — |
 | [backend/literals.rs](../crates/kyna-compiler/src/backend/literals.rs) | — | — |
 | [backend/local_arrays.rs](../crates/kyna-compiler/src/backend/local_arrays.rs) | — | — |
@@ -148,6 +149,7 @@ Retest kyna-runtime → kyna-compiler → kyna-sdk → ky
 
 | Source | Standalone test | Immediate caller |
 |---|---|---|
+| [array_slices.rs](../crates/kyna-runtime/src/array_slices.rs) | — | — |
 | [callbacks.rs](../crates/kyna-runtime/src/callbacks.rs) | — | — |
 | [collections.rs](../crates/kyna-runtime/src/collections.rs) | — | — |
 | [diagnostics.rs](../crates/kyna-runtime/src/diagnostics.rs) | — | — |
