@@ -87,6 +87,10 @@ fn distinct_keys_preserve_order_across_thresholds_and_mixed_types() {
             );
         }
     }
+    let mut irregular = [7, 3, 7, 2, 1, 4, 6, 5, 0, 0, 2, 6, 1, 4, 7].repeat(32);
+    check_unique(irregular.iter().copied().map(Value::Int).collect());
+    irregular.extend([8, 0, 8, 9, 4]);
+    check_unique(irregular.into_iter().map(Value::Int).collect());
     let a = object(vec![]);
     let b = object(vec![]);
     let mut mixed: Vec<_> = (0..64)
@@ -107,6 +111,20 @@ fn distinct_keys_preserve_order_across_thresholds_and_mixed_types() {
         Value::Int(3),
     ]);
     check_unique(nums);
+}
+
+#[test]
+fn repeated_prefix_can_diverge_after_hash_promotion() {
+    let mut input: Vec<_> = (0..48)
+        .map(|i| Value::Text(format!("key-{i}").into()))
+        .collect();
+    input.extend_from_within(0..24);
+    input.push(Value::Text("new".into()));
+    input.extend_from_within(25..48);
+    input.extend_from_within(0..48);
+    check_unique(input.clone());
+    input.push(Value::Int(1));
+    check_unique(input);
 }
 
 #[test]

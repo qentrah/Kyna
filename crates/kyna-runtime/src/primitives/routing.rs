@@ -1,12 +1,33 @@
 use super::conversion::service_result;
 use super::dispatch::{service_dispatch, ServiceHandler, ServiceRoute};
 use super::{
-    closure, fail, guard, member, object, Flow, Globals, Null, Object, Rc, RefCell, Text, Value,
+    closure, fail, guard, member, object, track_capture, Flow, Globals, NodeId, Null, Object, Rc,
+    RefCell, Text, TraceCapture, Value,
 };
 
 type Routes = Rc<RefCell<Rc<Vec<ServiceRoute>>>>;
 
-fn registration(routes: &Routes) -> Vec<(Text, Value)> {
+impl TraceCapture for RefCell<Rc<Vec<ServiceRoute>>> {
+    fn visit_values(&self, visit: &mut dyn FnMut(&Value)) {
+        let routes = self.borrow();
+        // A dispatch snapshot shares the vector's handler references. Keep those
+        // references external roots until the snapshot drops or a write splits it.
+        if Rc::strong_count(&routes) > 1 {
+            return;
+        }
+        for route in routes.iter() {
+            if let ServiceRoute::Handler(route) = route {
+                visit(&route.handler);
+            }
+        }
+    }
+
+    fn clear(&self) {
+        self.take();
+    }
+}
+
+fn registration(routes: &Routes, routes_id: NodeId) -> Vec<(Text, Value)> {
     let mut server = Vec::new();
     for (key, method) in [
         ("get", "GET"),
@@ -21,7 +42,7 @@ fn registration(routes: &Routes) -> Vec<(Text, Value)> {
         let count = if middleware { 1 } else { 2 };
         server.push((
             key.into(),
-            closure(count, vec![], move |_, _, _, args| {
+            closure(count, vec![routes_id], move |_, _, _, args| {
                 let invalid = || {
                     if middleware {
                         fail("KHTTP1102", "app.use expects a middleware function")
@@ -61,7 +82,7 @@ fn registration(routes: &Routes) -> Vec<(Text, Value)> {
     let mounts = routes.clone();
     server.push((
         "mount".into(),
-        closure(2, vec![], move |_, _, _, args| {
+        closure(2, vec![routes_id], move |_, _, _, args| {
             let [Value::Text(prefix), Value::Text(directory)] = args.as_slice() else {
                 fail("KHTTP1105", "app.mount expects a URL prefix and directory");
             };
@@ -106,12 +127,13 @@ pub fn service_server_options(options: Object) -> Object {
         3000
     };
     let routes = Rc::new(RefCell::new(Rc::new(Vec::<ServiceRoute>::new())));
-    let mut server = registration(&routes);
+    let routes_id = track_capture(&routes);
+    let mut server = registration(&routes, routes_id);
     let worker_host = host.clone();
     let existing = routes.clone();
     server.push((
         "listenWorkers".into(),
-        closure(2, vec![], move |_, _, depth, args| {
+        closure(2, vec![routes_id], move |_, _, depth, args| {
             let [Value::Int(count), Value::Function(_, 1, setup)] = args.as_slice() else {
                 fail(
                     "KHTTP1109",
@@ -135,7 +157,8 @@ pub fn service_server_options(options: Object) -> Object {
                 move || {
                     let globals = Globals::default();
                     let local = Routes::default();
-                    let router = object(registration(&local));
+                    let local_id = track_capture(&local);
+                    let router = object(registration(&local, local_id));
                     if let Flow::Throw(error) =
                         guard(|| Flow::Return(setup(&globals, depth + 1, vec![router.into()])))
                     {
@@ -158,7 +181,7 @@ pub fn service_server_options(options: Object) -> Object {
     ));
     server.push((
         "listen".into(),
-        closure(0, vec![], move |_, g, depth, args| {
+        closure(0, vec![routes_id], move |_, g, depth, args| {
             if !args.is_empty() {
                 fail("KHTTP1103", "app.listen expects no arguments")
             }

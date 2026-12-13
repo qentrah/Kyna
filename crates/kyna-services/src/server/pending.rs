@@ -7,6 +7,12 @@ pub(super) struct Pending {
 }
 
 impl Pending {
+    pub(super) fn reset(&mut self) -> &mut Vec<u8> {
+        self.start = 0;
+        self.bytes.clear();
+        &mut self.bytes
+    }
+
     pub(super) fn unread(&self) -> &[u8] {
         &self.bytes[self.start..]
     }

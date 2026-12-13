@@ -7,7 +7,7 @@ pub(super) enum Start {
 }
 
 // Both modes use the same decoder, deadline and cumulative byte limit.
-impl Reader<'_> {
+impl Reader {
     fn chunk(
         &mut self,
         recv: &mut Reply<RecvBody>,
@@ -34,19 +34,21 @@ impl Reader<'_> {
         Ok(0)
     }
 
-    pub(super) fn dispatch(
+    pub(super) fn dispatch<B>(
         &mut self,
         start: Start,
         mut request: Incoming,
         streaming: bool,
-        callback: &impl Fn(Incoming, Option<BodyStream>) -> Outgoing,
-    ) -> Result<(Reply<ProvideResponse>, Outgoing), Outgoing> {
+        callback: &impl Fn(Incoming, Option<BodyStream>) -> Outgoing<B>,
+    ) -> Result<(Reply<ProvideResponse>, Outgoing<B>), Outgoing> {
         if streaming {
             let state = State {
                 start,
-                socket: self.stream.try_clone().map_err(bad_request)?,
-                pending: std::mem::take(&mut self.data),
-                deadline: self.deadline,
+                reader: Reader {
+                    stream: self.stream.try_clone().map_err(bad_request)?,
+                    data: std::mem::take(&mut self.data),
+                    deadline: self.deadline,
+                },
                 total: 0,
                 error: None,
             };
@@ -58,6 +60,7 @@ impl Reader<'_> {
             // A handler can return early. Consume and validate the remaining
             // body before sending success, unless it explicitly cancelled.
             while state.read(&mut [0; 8192])? != 0 {}
+            self.data = state.reader.data;
             return Ok((state.start.finish()?, response));
         }
         if let Start::Body(mut recv) = start {
@@ -71,7 +74,8 @@ impl Reader<'_> {
                 }
                 bytes.extend_from_slice(&buf[..n]);
             }
-            request.body = String::from_utf8_lossy(&bytes).into_owned();
+            request.body = String::from_utf8(bytes)
+                .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
             Ok((
                 recv.proceed().map_err(bad_request)?,
                 callback(request, None),
@@ -93,9 +97,7 @@ impl Start {
 
 struct State {
     start: Start,
-    socket: TcpStream,
-    pending: Pending,
-    deadline: Instant,
+    reader: Reader,
     total: usize,
     error: Option<Outgoing>,
 }
@@ -107,14 +109,7 @@ impl State {
         let Start::Body(recv) = &mut self.start else {
             return Ok(0);
         };
-        let mut reader = Reader {
-            stream: &mut self.socket,
-            data: std::mem::take(&mut self.pending),
-            deadline: self.deadline,
-        };
-        let result = reader.chunk(recv, &mut self.total, buf);
-        self.pending = reader.data;
-        result
+        self.reader.chunk(recv, &mut self.total, buf)
     }
 }
 
@@ -148,6 +143,30 @@ impl BodyStream {
                 let message = error.body.clone();
                 state.error = Some(error);
                 Err(("KHTTP1108", message))
+            }
+        }
+    }
+
+    /// Count and sum remaining unsigned bytes without creating per-byte values.
+    pub fn read_summary(&self) -> crate::Result<(usize, u64)> {
+        let mut active = self.0.borrow_mut();
+        let state = active
+            .as_mut()
+            .ok_or_else(|| ("KHTTP1107", "request reader has expired".into()))?;
+        let mut buf = [0; 8192];
+        let (mut count, mut sum) = (0, 0);
+        loop {
+            match state.read(&mut buf) {
+                Ok(0) => return Ok((count, sum)),
+                Ok(n) => {
+                    count += n;
+                    sum += checksum::sum(&buf[..n]);
+                }
+                Err(error) => {
+                    let message = error.body.clone();
+                    state.error = Some(error);
+                    return Err(("KHTTP1108", message));
+                }
             }
         }
     }

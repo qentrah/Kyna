@@ -1450,10 +1450,13 @@ name = "kyna-services"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "httparse",
+ "mio",
  "postgres",
  "postgres-types",
  "roxmltree",
  "rusqlite",
+ "rustix 1.1.6",
  "rustls",
  "serde_json",
  "sha2",

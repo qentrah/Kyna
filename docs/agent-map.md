@@ -88,6 +88,7 @@ Retest kyna-compiler → kyna-sdk → ky
 |---|---|---|
 | [backend.rs](../crates/kyna-compiler/src/backend.rs) | — | — |
 | [backend/expressions.rs](../crates/kyna-compiler/src/backend/expressions.rs) | — | — |
+| [backend/expressions/immediate.rs](../crates/kyna-compiler/src/backend/expressions/immediate.rs) | — | — |
 | [backend/integers.rs](../crates/kyna-compiler/src/backend/integers.rs) | — | — |
 | [backend/literals.rs](../crates/kyna-compiler/src/backend/literals.rs) | — | — |
 | [backend/local_arrays.rs](../crates/kyna-compiler/src/backend/local_arrays.rs) | — | — |
@@ -148,6 +149,7 @@ Retest kyna-runtime → kyna-compiler → kyna-sdk → ky
 
 | Source | Standalone test | Immediate caller |
 |---|---|---|
+| [array_slices.rs](../crates/kyna-runtime/src/array_slices.rs) | — | — |
 | [callbacks.rs](../crates/kyna-runtime/src/callbacks.rs) | — | — |
 | [collections.rs](../crates/kyna-runtime/src/collections.rs) | — | — |
 | [diagnostics.rs](../crates/kyna-runtime/src/diagnostics.rs) | — | — |
@@ -173,6 +175,7 @@ Retest kyna-runtime → kyna-compiler → kyna-sdk → ky
 | [primitives/science_adapter.rs](../crates/kyna-runtime/src/primitives/science_adapter.rs) | — | — |
 | [text.rs](../crates/kyna-runtime/src/text.rs) | — | — |
 | [text/index.rs](../crates/kyna-runtime/src/text/index.rs) | [index](../tests/units/index.rs) | [text.rs](../crates/kyna-runtime/src/text.rs) |
+| [unique.rs](../crates/kyna-runtime/src/unique.rs) | — | — |
 | [unwind.rs](../crates/kyna-runtime/src/unwind.rs) | — | — |
 | [value.rs](../crates/kyna-runtime/src/value.rs) | — | — |
 
@@ -224,8 +227,12 @@ Retest kyna-services → kyna-runtime → kyna-compiler → kyna-sdk → ky
 | [network.rs](../crates/kyna-services/src/network.rs) | — | — |
 | [server.rs](../crates/kyna-services/src/server.rs) | — | — |
 | [server/body.rs](../crates/kyna-services/src/server/body.rs) | — | — |
+| [server/buffered.rs](../crates/kyna-services/src/server/buffered.rs) | — | — |
+| [server/checksum.rs](../crates/kyna-services/src/server/checksum.rs) | — | — |
 | [server/pending.rs](../crates/kyna-services/src/server/pending.rs) | — | — |
+| [server/response.rs](../crates/kyna-services/src/server/response.rs) | — | — |
 | [server/workers.rs](../crates/kyna-services/src/server/workers.rs) | — | — |
+| [server/workers/connections.rs](../crates/kyna-services/src/server/workers/connections.rs) | — | — |
 | [sqlite.rs](../crates/kyna-services/src/sqlite.rs) | — | — |
 | [static_files.rs](../crates/kyna-services/src/static_files.rs) | — | — |
 | [static_files/media_type.rs](../crates/kyna-services/src/static_files/media_type.rs) | [media_type](../tests/units/media_type.rs) | [static_files.rs](../crates/kyna-services/src/static_files.rs) |

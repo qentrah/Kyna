@@ -296,68 +296,6 @@ pub fn pop(a: Array) -> Value {
 pub fn keys(o: Object) -> Array {
     array(o.0.borrow().keys().cloned().map(Value::Text).collect())
 }
-// Compare a few distinct keys directly. Only allocate a hash table when
-// the number of different values makes a linear search expensive.
-fn unique_keys<'a, K: Copy + Eq + std::hash::Hash>(
-    values: &'a VecDeque<Value>,
-    key: impl Fn(&'a Value) -> Option<K>,
-) -> Option<Vec<Value>> {
-    const SMALL: usize = 8;
-    let mut items = values.iter();
-    let first = items.next()?;
-    let mut small = [key(first)?; SMALL];
-    let mut out = vec![first.clone()];
-    for value in items.by_ref() {
-        let k = key(value)?;
-        if k == small[0] || small[1..out.len()].contains(&k) {
-            continue;
-        }
-        small[out.len()] = k;
-        out.push(value.clone());
-        if out.len() == SMALL {
-            break;
-        }
-    }
-    if items.len() != 0 {
-        // Cap the initial reservation for large, repetitive inputs.
-        let mut seen = HashSet::with_capacity(values.len().min(4096));
-        seen.extend(small);
-        for value in items {
-            if seen.insert(key(value)?) {
-                out.push(value.clone());
-            }
-        }
-    }
-    Some(out)
-}
-
-pub fn unique(a: Array) -> Array {
-    let values = a.0.borrow();
-    if values.len() >= 16 {
-        let distinct = match values.front() {
-            Some(Value::Int(_)) => unique_keys(&values, |v| match v {
-                Value::Int(n) => Some(*n),
-                _ => None,
-            }),
-            Some(Value::Text(_)) => unique_keys(&values, |v| match v {
-                Value::Text(s) => Some(s.as_ref()),
-                _ => None,
-            }),
-            _ => None,
-        };
-        if let Some(out) = distinct {
-            return array(out);
-        }
-    }
-    // Preserve mixed numeric equality and the identity of reference values.
-    let mut out = Vec::new();
-    for v in values.iter() {
-        if !out.contains(v) {
-            out.push(v.clone());
-        }
-    }
-    array(out)
-}
 pub fn sorted(a: Array) -> Array {
     let values = a.0.borrow();
     // Equal integers are indistinguishable. Sorting a compact integer buffer
@@ -414,7 +352,10 @@ pub fn text_split(text: Text, sep: Text) -> Array {
     if let [byte] = sep.as_bytes() {
         // A one-byte UTF-8 separator is ASCII. Use the character matcher
         // for delimited rows without changing multi-character semantics.
-        return array(text.split(char::from(*byte)).map(part).collect());
+        // Estimate a short field per 24 bytes, but bound waste on long undelimited input.
+        let mut fields = Vec::with_capacity((text.len() / 24 + 1).min(128));
+        fields.extend(text.split(char::from(*byte)).map(part));
+        return array(fields);
     }
     array(text.split(&*sep).map(part).collect())
 }
@@ -483,31 +424,6 @@ pub fn array_join(a: Array, sep: Text) -> Text {
 }
 pub fn array_join_plain(a: Array) -> Text {
     array_join(a, "".into())
-}
-pub fn array_slice(a: Array, start: i64, end: i64) -> Array {
-    let data = a.0.borrow();
-    let len = data.len() as i64;
-    let bound = |i: i64| {
-        if i < 0 {
-            (i + len).max(0) as usize
-        } else {
-            i.min(len) as usize
-        }
-    };
-    let start = bound(start);
-    let end = bound(end).max(start);
-    // Bulk-clone contiguous ranges, including ordinary non-queue arrays.
-    let (first, _) = data.as_slices();
-    if end <= first.len() {
-        return array(first[start..end].to_vec());
-    }
-    array(data.range(start..end).cloned().collect())
-}
-pub fn array_copy(a: Array) -> Array {
-    array_slice(a, 0, i64::MAX)
-}
-pub fn array_tail(a: Array, start: i64) -> Array {
-    array_slice(a, start, i64::MAX)
 }
 pub fn array_concat(args: Vec<Value>) -> Array {
     let mut items = Vec::new();

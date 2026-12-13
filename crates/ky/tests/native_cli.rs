@@ -826,3 +826,41 @@ fn bulk_local_copy_and_shift_preserve_partial_writes() {
         }
     }
 }
+
+#[test]
+fn immediate_slice_length_preserves_bounds_and_argument_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("length.ky");
+    fs::write(
+        &source,
+        r#"fn bound(n: int): int { print(n); return n; }
+const q = createQueue();
+enqueue(q, 10);
+enqueue(q, 20);
+enqueue(q, 30);
+print(len(q.slice(bound(-9), bound(-1))));
+print(len(q.slice(2, 1)));
+print(len(q.slice(-2, 99)));
+const part = q.slice(1, 3);
+dequeue(q);
+print(len(part), part[0], part[1]);
+"#,
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .args(["run", "--quiet"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["-9", "-1", "2", "0", "2", "2 20 30"]
+    );
+}
