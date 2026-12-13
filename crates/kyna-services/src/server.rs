@@ -13,9 +13,11 @@ use ureq_proto::server::{
 
 mod body;
 mod pending;
+mod workers;
 pub use body::BodyStream;
 use body::Start;
 use pending::Pending;
+pub use workers::listen_workers;
 
 pub type Fields = BTreeMap<String, String>;
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -291,22 +293,32 @@ pub fn listen_with_body(
     streaming: bool,
     callback: impl Fn(Incoming, Option<BodyStream>) -> Outgoing,
 ) -> crate::Result<()> {
+    let listener = bind(host, port)?;
+    announce(&listener)?;
+    for client in listener.incoming() {
+        let mut stream = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
+        // Incomplete or disconnected clients do not terminate the listener.
+        let _ = connection(&mut stream, REQUEST_TIMEOUT, streaming, &callback);
+    }
+    Ok(())
+}
+
+fn bind(host: &str, port: u16) -> crate::Result<TcpListener> {
     let host: IpAddr = host
         .parse()
         .map_err(|_| ("KHTTP2001", format!("invalid bind address '{host}'")))?;
     let listener = TcpListener::bind((host, port))
         .map_err(|e| ("KHTTP2001", format!("bind {host}:{port}: {e}")))?;
+    Ok(listener)
+}
+
+fn announce(listener: &TcpListener) -> crate::Result<()> {
     eprintln!(
         "Listening on http://{}",
         listener
             .local_addr()
             .map_err(|e| ("KHTTP2001", e.to_string()))?
     );
-    for client in listener.incoming() {
-        let mut stream = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
-        // Incomplete or disconnected clients do not terminate the listener.
-        let _ = connection(&mut stream, REQUEST_TIMEOUT, streaming, &callback);
-    }
     Ok(())
 }
 

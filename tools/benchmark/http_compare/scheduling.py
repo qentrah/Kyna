@@ -9,7 +9,6 @@ import queue
 import select
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -72,7 +71,7 @@ def blocked(port, upstream):
     return client
 
 
-def probe(binary, upstream, pending):
+def probe(binary, upstream, pending, workers):
     with running(binary, upstream) as (_, port), blocked(port, upstream) as slow:
         clients = []
         try:
@@ -88,6 +87,8 @@ def probe(binary, upstream, pending):
             for client in clients:
                 read(client, b"ready")
             end = time.perf_counter_ns()
+            if workers and not early:
+                raise RuntimeError("health requests blocked behind a single stalled handler")
             return dict(pending=pending, repliesStartedBeforeRelease=early,
                         holdNs=release-start, drainNs=end-release)
         finally:
@@ -112,20 +113,28 @@ def shutdown(binary, upstream):
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli")
+    parser.add_argument("--workers", type=int, choices=range(2, 33))
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Slow) as upstream:
         upstream.entered = threading.Event()
         upstream.release = threading.Event()
         binary = Path(tmp) / "app"
+        setup = "fn setup(app:any):void {" if args.workers else ""
+        listen = f"}} app.listenWorkers({args.workers}, setup);" if args.workers else "app.listen();"
         source = f'''const app=http.server({{port:0}});
 fn health(req:any):any {{ return "ready"; }}
 fn slow(req:any):any {{ return fetch("http://127.0.0.1:{upstream.server_port}/").text(); }}
+{setup}
 app.get("/slow",slow);
 app.get("/health",health);
-app.listen();'''
-        subprocess.run([sys.argv[1], "build", "-", "-o", binary], input=source, text=True, check=True)
+{listen}'''
+        subprocess.run([args.cli, "build", "-", "-o", binary], input=source, text=True, check=True)
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
         try:
-            print(json.dumps(dict(runs=[probe(binary, upstream, n) for n in (1,4,16) for _ in range(3)],
+            print(json.dumps(dict(workers=args.workers, runs=[probe(binary, upstream, n, args.workers) for n in (1,4,16) for _ in range(3)],
                                   shutdown=shutdown(binary, upstream)), indent=2))
         finally:
             upstream.shutdown()

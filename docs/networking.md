@@ -370,3 +370,26 @@ Use `http.server({streamBody:true})` when a handler must consume binary data bef
 Middleware and the route share one cursor. A saved reader expires when dispatch ends. The host drains remaining input before returning success. A declared or cumulative decoded size above 1 MiB yields 413. Incomplete input and read timeouts yield 400. The 30 second request deadline starts at accept. Validate the complete input before committing side effects because a later chunk can fail. Streaming retains serial callback scheduling.
 
 See the [upload handler](../tools/benchmark/uploads/server.ky) and [loopback check](../tools/benchmark/uploads/README.md) for [#78](https://github.com/qentrah/Kyna/issues/78).
+
+## Isolated HTTP workers
+
+For a native server that needs to stay responsive during blocking calls, register routes inside a top-level setup function ([#60](https://github.com/qentrah/Kyna/issues/60)).
+
+```kyna
+const app = http.server({port: 8080});
+fn setup(router: any): void {
+    var visits = 0;
+    fn count(req: any): any {
+        visits = visits + 1;
+        return json.stringify(visits);
+    }
+    router.get("/count", count);
+}
+app.listenWorkers(3, setup);
+```
+
+Each worker runs setup once in a fresh Kyna session. Keep state inside setup. Workers do not inherit initialized module globals or share counters. Requests can reach any worker. Use external storage for shared data. Registration order and the streaming body cursor are local to each request.
+
+The Rust host starts 1 to 32 threads and announces readiness after every setup succeeds. It queues up to one socket per worker, then holds the next accepted socket until space opens. Queue time counts toward the request deadline. Forced process termination can interrupt active requests.
+
+Use `app.listen()` for serial execution or interactive sessions. Invalid counts, previously registered routes and unsupported setup functions raise `KHTTP1109`. Setup errors and empty routers raise `KHTTP1110`.

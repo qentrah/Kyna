@@ -1,174 +1,12 @@
-use super::conversion::*;
-use super::responses::{service_fields, service_outgoing};
+use super::conversion::service_result;
+use super::dispatch::{service_dispatch, ServiceHandler, ServiceRoute};
 use super::{
-    arity, array, closure, fail, guard, invoke, object, service_json_parse, Flow, Globals, Null,
-    Object, Rc, RefCell, Text, Value,
+    closure, fail, guard, member, object, Flow, Globals, Null, Object, Rc, RefCell, Text, Value,
 };
 
-#[derive(Clone)]
-enum ServiceRoute {
-    Mount(Rc<kyna_services::StaticFiles>),
-    Handler(ServiceHandler),
-}
+type Routes = Rc<RefCell<Rc<Vec<ServiceRoute>>>>;
 
-#[derive(Clone)]
-struct ServiceHandler {
-    method: &'static str,
-    pattern: Text,
-    handler: Value,
-}
-
-fn service_dispatch(
-    g: &Globals,
-    depth: usize,
-    routes: &[ServiceRoute],
-    incoming: kyna_services::server::Incoming,
-    stream: Option<kyna_services::server::BodyStream>,
-) -> kyna_services::server::Outgoing {
-    use kyna_services::server::{route_params, Outgoing};
-    let body: Text = incoming.body.into();
-    let text = body.clone();
-    let mut auth = incoming
-        .headers
-        .iter()
-        .filter(|(key, _)| key.eq_ignore_ascii_case("authorization"));
-    let bearer = auth
-        .next()
-        .and_then(|(_, value)| value.split_once(' '))
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .map(|(_, token)| token.trim_start_matches(' '))
-        .filter(|token| {
-            !token.is_empty() && !token.chars().any(char::is_whitespace) && auth.next().is_none()
-        })
-        .map(|token| Value::Text(token.into()))
-        .unwrap_or(Value::Null(Null));
-    let mut fields = vec![
-        (
-            "method".into(),
-            Value::Text(incoming.method.as_str().into()),
-        ),
-        ("path".into(), Value::Text(incoming.path.as_str().into())),
-        ("headers".into(), service_fields(incoming.headers)),
-        ("bearerToken".into(), bearer),
-        ("query".into(), service_fields(incoming.query)),
-    ];
-    if let Some(reader) = stream {
-        let cursor = reader.clone();
-        fields.push((
-            "read".into(),
-            closure(1, vec![], move |_, _, _, args| {
-                let [Value::Int(n)] = args.as_slice() else {
-                    fail("KHTTP1106", "request.read expects a byte count");
-                };
-                let bytes = service_result(cursor.read(usize::try_from(*n).unwrap_or(0)));
-                array(
-                    bytes
-                        .into_iter()
-                        .map(|b| Value::Int(i64::from(b)))
-                        .collect(),
-                )
-                .into()
-            }),
-        ));
-        fields.push((
-            "cancel".into(),
-            closure(0, vec![], move |_, _, _, args| {
-                arity(0, args.len());
-                reader.cancel();
-                Null.into()
-            }),
-        ));
-    } else {
-        fields.extend([
-            ("body".into(), body.clone().into()),
-            (
-                "text".into(),
-                closure(0, vec![], move |_, _, _, args| {
-                    arity(0, args.len());
-                    text.clone().into()
-                }),
-            ),
-            (
-                "json".into(),
-                closure(0, vec![], move |_, _, _, args| {
-                    arity(0, args.len());
-                    service_json_parse(body.clone())
-                }),
-            ),
-        ]);
-    }
-    let request = object(fields);
-    for entry in routes {
-        let route = match entry {
-            ServiceRoute::Mount(files) => {
-                if matches!(incoming.method.as_str(), "GET" | "HEAD") {
-                    if let Some(reply) = files.lookup(&incoming.path) {
-                        return reply;
-                    }
-                }
-                continue;
-            }
-            ServiceRoute::Handler(route) => route,
-        };
-        if route.method != "*" {
-            if route.method != incoming.method {
-                continue;
-            }
-            let Some(params) = route_params(&route.pattern, &incoming.path) else {
-                continue;
-            };
-            let fields = service_fields(params);
-            request.0.borrow_mut().insert("params".into(), fields);
-        }
-        match guard(|| {
-            Flow::Return(invoke(
-                g,
-                route.handler.clone(),
-                depth + 1,
-                vec![request.clone().into()],
-            ))
-        }) {
-            Flow::Return(Value::Null(_)) if route.method == "*" => (),
-            Flow::Return(value) => return service_outgoing(value),
-            _ => return Outgoing::text(500, "internal server error"),
-        }
-    }
-    Outgoing::text(404, "not found")
-}
-
-pub fn service_server() -> Object {
-    service_server_options(object(vec![]))
-}
-pub fn service_server_options(options: Object) -> Object {
-    let fields = options.0.borrow();
-    let streaming = match fields.get("streamBody") {
-        None => false,
-        Some(Value::Bool(enabled)) => *enabled,
-        _ => fail("KHTTP1106", "streamBody must be a boolean"),
-    };
-    let host = std::env::var("KYNA_SERVER_HOST")
-        .ok()
-        .unwrap_or_else(|| match fields.get("host") {
-            Some(Value::Text(addr)) => addr.to_string(),
-            _ => "127.0.0.1".to_owned(),
-        });
-    let port = if let Ok(value) = std::env::var("KYNA_SERVER_PORT") {
-        value
-            .parse::<u16>()
-            .ok()
-            .filter(|&n| n != 0)
-            .unwrap_or_else(|| {
-                fail(
-                    "KHTTP1104",
-                    "KYNA_SERVER_PORT must be an integer from 1 to 65535",
-                )
-            })
-    } else if let Some(Value::Int(n)) = fields.get("port") {
-        u16::try_from(*n).unwrap_or_else(|_| fail("KHTTP1104", "invalid server port"))
-    } else {
-        3000
-    };
-    let routes = Rc::new(RefCell::new(Rc::new(Vec::<ServiceRoute>::new())));
+fn registration(routes: &Routes) -> Vec<(Text, Value)> {
     let mut server = Vec::new();
     for (key, method) in [
         ("get", "GET"),
@@ -229,6 +67,92 @@ pub fn service_server_options(options: Object) -> Object {
             };
             let files = service_result(kyna_services::StaticFiles::load(prefix, directory));
             Rc::make_mut(&mut *mounts.borrow_mut()).push(ServiceRoute::Mount(Rc::new(files)));
+            Null.into()
+        }),
+    ));
+    server
+}
+
+pub fn service_server() -> Object {
+    service_server_options(object(vec![]))
+}
+pub fn service_server_options(options: Object) -> Object {
+    let fields = options.0.borrow();
+    let streaming = match fields.get("streamBody") {
+        None => false,
+        Some(Value::Bool(enabled)) => *enabled,
+        _ => fail("KHTTP1106", "streamBody must be a boolean"),
+    };
+    let host = std::env::var("KYNA_SERVER_HOST")
+        .ok()
+        .unwrap_or_else(|| match fields.get("host") {
+            Some(Value::Text(addr)) => addr.to_string(),
+            _ => "127.0.0.1".to_owned(),
+        });
+    let port = if let Ok(value) = std::env::var("KYNA_SERVER_PORT") {
+        value
+            .parse::<u16>()
+            .ok()
+            .filter(|&n| n != 0)
+            .unwrap_or_else(|| {
+                fail(
+                    "KHTTP1104",
+                    "KYNA_SERVER_PORT must be an integer from 1 to 65535",
+                )
+            })
+    } else if let Some(Value::Int(n)) = fields.get("port") {
+        u16::try_from(*n).unwrap_or_else(|_| fail("KHTTP1104", "invalid server port"))
+    } else {
+        3000
+    };
+    let routes = Rc::new(RefCell::new(Rc::new(Vec::<ServiceRoute>::new())));
+    let mut server = registration(&routes);
+    let worker_host = host.clone();
+    let existing = routes.clone();
+    server.push((
+        "listenWorkers".into(),
+        closure(2, vec![], move |_, _, depth, args| {
+            let [Value::Int(count), Value::Function(_, 1, setup)] = args.as_slice() else {
+                fail(
+                    "KHTTP1109",
+                    "listenWorkers expects a count and a native top-level setup(router) function",
+                );
+            };
+            if !existing.borrow().is_empty() {
+                fail(
+                    "KHTTP1109",
+                    "register all worker routes and middleware inside setup(router)",
+                );
+            }
+            // Only the generated function pointer crosses threads. Create the
+            // session, router and every captured value inside the worker.
+            let setup = *setup;
+            service_result(kyna_services::server::listen_workers(
+                &worker_host,
+                port,
+                streaming,
+                usize::try_from(*count).unwrap_or(0),
+                move || {
+                    let globals = Globals::default();
+                    let local = Routes::default();
+                    let router = object(registration(&local));
+                    if let Flow::Throw(error) =
+                        guard(|| Flow::Return(setup(&globals, depth + 1, vec![router.into()])))
+                    {
+                        return Err((
+                            "KHTTP1110",
+                            format!("worker setup failed: {}", member(error, "message")),
+                        ));
+                    }
+                    if local.borrow().is_empty() {
+                        return Err(("KHTTP1110", "worker setup registered no routes".into()));
+                    }
+                    Ok(move |incoming, stream| {
+                        let snapshot = local.borrow().clone();
+                        service_dispatch(&globals, depth, &snapshot, incoming, stream)
+                    })
+                },
+            ));
             Null.into()
         }),
     ));

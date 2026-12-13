@@ -119,6 +119,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--baseline", type=Path, help="optional prior ky for paired Kyna trials")
     parser.add_argument("--rounds", type=int, choices=[1, 6], default=6)
+    parser.add_argument("--workers", type=int, choices=[3], help="three isolated Kyna workers")
     args = parser.parse_args()
     cli = args.cli.resolve()
     state = checkout()
@@ -141,9 +142,12 @@ def main():
         commands = dict(Kyna=Path(tmp)/"kyna", Rust=Path(os.environ.get(
             "CARGO_TARGET_DIR", Path(tmp)/"target")).resolve()/"release/http-comparison",
                         Go=Path(tmp)/"go-proxy")
+        setup = "fn setup(app:any):void {" if args.workers else ""
+        listen = f"}} app.listenWorkers({args.workers}, setup);" if args.workers else "app.listen();"
         source = f'''const app = http.server();
 fn health(req: any): any {{ return "ready"; }}
 fn plain(req: any): any {{ return fetch("http://127.0.0.1:{upstream.server_port}/plain").text(); }}
+{setup}
 var payload = "xx";
 for (var i = 0; i < 16; i = i+1) {{ payload = payload + payload; }}
 fn large(req: any): any {{ return payload; }}
@@ -152,8 +156,9 @@ app.get("/small", small);
 app.get("/large", large);
 app.get("/health", health);
 app.get("/plain", plain);
-app.listen();
+{listen}
 '''
+        report["kyna_workers"] = args.workers or 1
         report["source"] = source
         if args.baseline:
             commands = dict(Kyna=commands["Kyna"], Baseline=Path(tmp)/"baseline")
@@ -170,6 +175,8 @@ app.listen();
         upstream.plain_body = b"xx"
         for name in names:
             report["gates"][name] = trial(commands[name], upstream, 0, 3, "gated")
+        if args.workers and not report["gates"]["Kyna"]["health_before_release"]:
+            raise RuntimeError("worker health request failed during stalled fetch")
         for size, count in [(2, 1000), (131072, 256)]:
             upstream.plain_body = b"x"*size
             for clients in (1, 3):
