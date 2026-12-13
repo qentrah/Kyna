@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {cpus} from 'node:os';
 import {copyFloats} from '../waves/snapshot.mjs';
+import {measureGrid} from './grid.mjs';
 import {render} from './render.mjs';
 
 const mod = new WebAssembly.Module(readFileSync(process.argv[2]));
 assert.deepEqual(WebAssembly.Module.imports(mod), []);
-const {memory, scene} = new WebAssembly.Instance(mod).exports;
+const {memory, scene, grid} = new WebAssembly.Instance(mod).exports;
 const frame = new Float64Array(18);
-for (const width of [0, -1, NaN]) {
+for (const width of [0, -1, NaN, Infinity, -Infinity]) {
     assert.equal(copyFloats(memory, scene, frame, 0, width), 0);
+}
+for (const angle of [NaN, Infinity, -Infinity]) {
+    assert.equal(copyFloats(memory, scene, frame, angle, 2), 0);
 }
 function update(angle) {
     assert.equal(copyFloats(memory, scene, frame, angle, 2), frame.length);
@@ -42,4 +46,4 @@ for (let run = -2; run < 11; run++) {
     }
 }
 assert.ok(checksum > 0);
-console.log(JSON.stringify({node: process.version, cpu: cpus()[0].model, side, checksum, nsPerFrame: samples}, null, 2));
+console.log(JSON.stringify({node: process.version, cpu: cpus()[0].model, side, checksum, nsPerFrame: samples, grid: measureGrid(memory, grid)}, null, 2));

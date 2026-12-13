@@ -1,35 +1,26 @@
-intf Part {
-    x: float; y: float; z: float;
-    width: float; height: float; depth: float;
-    color: int;
-}
-
-intf Camera { x: float; z: float; rightX: float; rightZ: float; }
-
-fn orbit(angle: float): Camera {
-    const s = math.sin(angle);
-    const c = math.cos(angle);
-    return { x: 6.0*s, z: 6.0*c, rightX: c, rightZ: -s };
-}
-
-fn appendPart(frame: array<float>, part: Part): bool {
-    if (!(part.width > 0.0 && part.height > 0.0 && part.depth > 0.0)) {
-        return false;
-    }
-    push(frame, part.x);
-    push(frame, part.y);
-    push(frame, part.z);
-    push(frame, part.width);
-    push(frame, part.height);
-    push(frame, part.depth);
-    push(frame, 1.0 * part.color);
-    return true;
-}
+import { orbit, begin, appendPart, appendBox } from "../../../examples/scene/boxes.ky";
 
 export fn scene(angle: float, width: float): array<float> {
-    const eye = orbit(angle);
-    var frame: array<float> = [eye.x, eye.z, eye.rightX, eye.rightZ];
+    const eye = orbit(angle, 6.0);
+    var frame: array<float> = begin(eye);
     if (!appendPart(frame, {x:0.0, y:0.0, z:1.0, width:width, height:2.0, depth:1.0, color:16711680})) { return []; }
     if (!appendPart(frame, {x:0.0, y:0.0, z:-1.0, width:2.0, height:2.0, depth:1.0, color:255})) { return []; }
+    return frame;
+}
+
+export fn grid(angle: float, count: int, typed: bool): array<float> {
+    if (count < 1 || count > 512) { return []; }
+    var frame = begin(orbit(angle, 24.0));
+    for (var i = 0; i < count; i = i + 1) {
+        const x = (i % 16) * 1.0 - 7.5;
+        const z = math.floor(i * 0.0625) - 15.5;
+        if (typed) {
+            if (!appendPart(frame, {x:x, y:0.0, z:z, width:0.8, height:1.0, depth:0.8, color:i + 1})) {
+                return [];
+            }
+        } else if (!appendBox(frame, x, 0.0, z, 0.8, 1.0, 0.8, i + 1)) {
+            return [];
+        }
+    }
     return frame;
 }

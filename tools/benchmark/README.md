@@ -127,3 +127,7 @@ Use the [suite inventory and language coverage](INVENTORY.md) to choose a compar
 [Compare two compiler builds](../../docs/performance/typed-arrays-m4.md) using
 `typed_arrays/compare.mjs`. The driver checks the native and WebAssembly sums
 before recording times, and covers repeated and unique layouts separately.
+
+## WebAssembly scenes
+
+[Build and verify headless scenes](scene/README.md) with the optional Kyna camera and box module. The grid benchmark compares typed and scalar construction for 16, 128 and 512 boxes. It times the Wasm export and copy separately from rasterization.

@@ -75,8 +75,9 @@ jobs:
         run: cargo build --locked --release -p ky
       - name: Check headless scene depth and camera orbit
         run: |
-          "$CLI" build tools/benchmark/scene/scene.ky --target wasm32-unknown-unknown --export scene -o scene.wasm
+          "$CLI" build tools/benchmark/scene/scene.ky --target wasm32-unknown-unknown --export scene --export grid -o scene.wasm
           node tools/benchmark/scene/check.mjs scene.wasm
+          node tools/benchmark/scene/native.mjs "$CLI"
       - name: Benchmark native UI layout and timers
         if: runner.os == 'Linux'
         timeout-minutes: 8
