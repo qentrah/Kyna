@@ -12,21 +12,21 @@ Install the native CLI from source. You’ll need Git, Rust, Cargo and a system 
 git clone https://github.com/qentrah/Kyna.git
 cd Kyna
 cargo install --path crates/ky --locked
-ky run examples/match.kyna
+ky run examples/http_status.kyna
 ```
 
-The [example](examples/match.kyna) prints `one`. Each branch of `match` returns a string. The final `_` handles every other integer.
+The [HTTP status example](examples/http_status.kyna) prints `Not Found`. Change `404` in the last line to `200` and run it again to see `OK`. The `_` branch handles any other code.
 
 ```kyna
-fn label(value: int): str {
-    return match (value) {
-        0 => "zero";
-        1 => "one";
-        _ => "other";
+fn describeStatus(code: int): str {
+    return match (code) {
+        200 => "OK";
+        404 => "Not Found";
+        _ => "Other status";
     };
 }
 
-print(label(1));
+print(describeStatus(404));
 ```
 
 ### Create a project

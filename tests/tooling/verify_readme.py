@@ -26,15 +26,17 @@ def verify_text(cli: Path, directory: Path, document: str) -> None:
 
 def main(cli: Path) -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    example = (ROOT / "examples/match.kyna").read_text(encoding="utf-8")
+    example = (ROOT / "examples/http_status.kyna").read_text(encoding="utf-8")
+    if "ky run examples/http_status.kyna" not in readme:
+        raise ValueError("Check the README quick start command")
     if f"```kyna\n{example}```" not in readme:
-        raise ValueError("Synchronize the README snippet with examples/match.kyna")
+        raise ValueError("Synchronize the README snippet with examples/http_status.kyna")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder / "match.kyna").write_text(example, encoding="utf-8")
-        result = subprocess.check_output([cli, "run", "match.kyna"], cwd=folder,
+        (folder / "http_status.kyna").write_text(example, encoding="utf-8")
+        result = subprocess.check_output([cli, "run", "http_status.kyna"], cwd=folder,
                                          text=True, timeout=120)
-        if result.strip() != "one":
+        if result.strip() != "Not Found":
             raise ValueError(f"Unexpected quick start output: {result!r}")
         for doc in ("Kyna 🙂\n", "x" * 4807, "字" * 4808):
             verify_text(cli, folder, doc)
