@@ -25,8 +25,9 @@ macro_rules! adapters {
 }
 
 macro_rules! runtime_modules {
-    ($($path:literal),+) => {
+    ($($unit:ident => $file:literal;)+ $($path:literal),+) => {
         mod primitives {
+            $(mod $unit { include!($file); })+
             $(include!($path);)+
             adapters!("interactive", SERVICES_SOURCE,
                 formats, client, database, crypto, logging, responses, routing; conversion; dispatch);
@@ -34,10 +35,13 @@ macro_rules! runtime_modules {
             adapters!("interactive-gui", GUI_SOURCE, gui_adapter);
         }
         pub use primitives::*;
-        pub const RUNTIME_SOURCE: &str = concat!($(include_str!($path),"\n"),+);
+        pub const RUNTIME_SOURCE: &str = concat!(
+            $("mod ", stringify!($unit), " {\n", include_str!($file), "\n}\n",)+
+            $(include_str!($path),"\n"),+);
     };
 }
 runtime_modules!(
+    text_index => "text/index.rs";
     "integer.rs",
     "integer_loops.rs",
     "integer_slices.rs",

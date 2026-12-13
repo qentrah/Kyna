@@ -1,3 +1,4 @@
+mod arguments;
 mod bundle;
 mod check;
 mod dependencies;
@@ -424,31 +425,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
 // The desktop CLI accepts global options on either side of its subcommand.
 fn command_arguments() -> Vec<OsString> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let mut i = 0;
-    while let Some(arg) = args.get(i).and_then(|s| s.to_str()) {
-        match arg {
-            "--no-color"
-            | "--no-interactive"
-            | "--quiet"
-            | "--json"
-            | "--diagnostic-format=json" => i += 1,
-            "--metrics-file"
-            | "--color"
-            | "--module-path"
-            | "--source-overlay"
-            | "--source-name"
-            | "--diagnostic-format" => i += 2,
-            "check" | "build" | "run" | "serve" | "dev" | "tokens" | "inspect" | "fmt" | "self"
-            | "doctor" | "generate" | "ast" | "hir" | "mir" | "new" | "init" | "add" | "remove"
-            | "install" | "repl"
-                if i > 0 =>
-            {
-                args[..=i].rotate_right(1);
-                break;
-            }
-            _ => break,
-        }
-    }
+    arguments::normalize(&mut args);
     args
 }
 

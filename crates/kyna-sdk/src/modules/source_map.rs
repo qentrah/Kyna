@@ -4,14 +4,9 @@ use std::path::PathBuf;
 
 pub(super) const ENTRY_PREFIX: &str = "__ky_module_0_";
 
-struct Origin {
-    offset: usize,
-    module: usize,
-    start: usize,
-    end: usize,
-    line: usize,
-    column: usize,
-}
+mod origin;
+use origin::Origin;
+
 #[derive(Default)]
 pub(super) struct Sources {
     pub(super) code: String,
@@ -59,7 +54,7 @@ impl Sources {
         self.code.push(' ');
     }
     pub(super) fn module_at(&self, at: usize) -> (&std::path::Path, usize) {
-        let origin = self.origin_at(at);
+        let origin = origin::lookup(&self.origins, at);
         (&self.files[origin.module], origin.start)
     }
 
@@ -67,7 +62,7 @@ impl Sources {
         &self,
         site: &mut kyna_compiler::SourceLocation,
     ) -> &std::path::Path {
-        let at = self.origin_at(site.start);
+        let at = origin::lookup(&self.origins, site.start);
         site.start = at.start;
         site.end = at.end;
         site.line = at.line;
@@ -75,16 +70,8 @@ impl Sources {
         &self.files[at.module]
     }
 
-    fn origin_at(&self, offset: usize) -> &Origin {
-        let i = self
-            .origins
-            .partition_point(|origin| origin.offset <= offset)
-            .saturating_sub(1);
-        &self.origins[i]
-    }
-
     pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
-        let at = self.origin_at(d.start);
+        let (at, last) = origin::span(&self.origins, d.start, d.end);
         let prefix = if at.module == 0 {
             ENTRY_PREFIX.to_owned()
         } else {
@@ -96,14 +83,6 @@ impl Sources {
         if d.message.contains(&prefix) {
             d.message = d.message.replace(&prefix, "");
         }
-        // The end is exclusive. A linked expression can span many tokens,
-        // with renamed identifiers of different lengths in generated source.
-        let last = self.origin_at(d.end.saturating_sub(1));
-        let last = if last.module == at.module && last.start >= at.start {
-            last
-        } else {
-            at
-        };
         if let Some(binding) = &mut d.binding_origin {
             if binding.file != "<repl history>" {
                 binding.file = self.map_location(binding).to_string_lossy().into_owned();
