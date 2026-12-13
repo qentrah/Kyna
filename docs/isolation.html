@@ -97,19 +97,28 @@ select{border:1px solid var(--border,#ccc)}
   "machine": "Darwin arm64",
   "times": {
     "index": {
-      "mixed prefix": 354.45,
-      "mixed suffix": 758.66,
-      "small range": 7.47
+      "mixed prefix": 344.71,
+      "mixed suffix": 684.24,
+      "small range": 7.25
     },
     "origin": {
-      "single byte span": 7.67,
-      "wide span": 8.02
+      "single byte span": 9.91,
+      "wide span": 9.58
     },
     "punctuation": {
-      "longest match": 0.97
+      "longest match": 1.5
     },
     "arguments": {
-      "move command": 20.72
+      "move command": 21.31
+    },
+    "dimensions": {
+      "window size": 0.93
+    },
+    "observations": {
+      "4096 feature values": 1329.78
+    },
+    "media_type": {
+      "Wasm extension": 31.14
     }
   },
   "workspaceDependencies": {
@@ -175,6 +184,27 @@ select{border:1px solid var(--border,#ccc)}
       "parent": "src/lib.rs",
       "contract": "Move the command before global flags while preserving option values.",
       "consumer": "Argument collection \u2192 command parser"
+    },
+    "dimensions": {
+      "owner": "kyna-gui",
+      "source": "src/dimensions.rs",
+      "parent": "src/lib.rs",
+      "contract": "Validate positive 32-bit window sizes before converting to display coordinates.",
+      "consumer": "Window creation \u2192 GUI session"
+    },
+    "observations": {
+      "owner": "kyna-science",
+      "source": "src/regression/observations.rs",
+      "parent": "src/regression.rs",
+      "contract": "Check feature dimensions, observation limit and finite inputs before allocation.",
+      "consumer": "Matrix construction \u2192 training and prediction"
+    },
+    "media_type": {
+      "owner": "kyna-services",
+      "source": "src/static_files/media_type.rs",
+      "parent": "src/static_files.rs",
+      "contract": "Choose a content type from the final extension with a binary fallback.",
+      "consumer": "Static snapshot \u2192 HTTP response headers"
     }
   },
   "plans": {

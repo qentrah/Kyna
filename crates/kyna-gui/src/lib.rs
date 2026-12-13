@@ -1,6 +1,7 @@
 //! Rust widget and event runtime used by compiled Kyna GUI applications.
 #[cfg(target_os = "android")]
 mod android_loop;
+mod dimensions;
 mod render;
 use eframe::egui;
 use std::{
@@ -128,16 +129,8 @@ fn insert(parent: Option<i64>, widget: Widget) -> GuiResult<i64> {
 }
 
 pub fn window(title: &str, width: i64, height: i64) -> GuiResult<i64> {
-    if ![width, height]
-        .iter()
-        .all(|n| (1..=i32::MAX as i64).contains(n))
-    {
-        return Err("window dimensions must be positive 32-bit integers".into());
-    }
-    insert(
-        None,
-        Widget::Window(title.into(), [width as f32, height as f32]),
-    )
+    let size = dimensions::dimensions(width, height)?;
+    insert(None, Widget::Window(title.into(), size))
 }
 pub fn row(parent: i64) -> GuiResult<i64> {
     insert(Some(parent), Widget::Row)

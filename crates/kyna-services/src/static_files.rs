@@ -1,4 +1,5 @@
 //! Read a bounded public directory once. Request paths only index this snapshot.
+mod media_type;
 use crate::server::{decode, Outgoing};
 use std::collections::BTreeMap;
 use std::fs;
@@ -78,21 +79,7 @@ impl StaticFiles {
             key = format!("{}/index.html", key.trim_end_matches('/'));
         }
         let bytes = self.files.get(&key)?;
-        let mime = match key.rsplit('.').next()?.to_ascii_lowercase().as_str() {
-            "html" | "htm" => "text/html; charset=utf-8",
-            "css" => "text/css; charset=utf-8",
-            "js" | "mjs" => "text/javascript; charset=utf-8",
-            "json" => "application/json",
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "webp" => "image/webp",
-            "gif" => "image/gif",
-            "svg" => "image/svg+xml",
-            "wasm" => "application/wasm",
-            "woff2" => "font/woff2",
-            "txt" => "text/plain; charset=utf-8",
-            _ => "application/octet-stream",
-        };
+        let mime = media_type::for_key(&key);
         let mut reply = Outgoing::text(200, "");
         reply.binary = Some(bytes.clone());
         reply.headers.insert("content-type".into(), mime.into());

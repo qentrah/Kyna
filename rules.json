@@ -77,6 +77,27 @@
       "parent": "src/lib.rs",
       "contract": "Move the command before global flags while preserving option values.",
       "consumer": "Argument collection → command parser"
+    },
+    "dimensions": {
+      "owner": "kyna-gui",
+      "source": "src/dimensions.rs",
+      "parent": "src/lib.rs",
+      "contract": "Validate positive 32-bit window sizes before converting to display coordinates.",
+      "consumer": "Window creation → GUI session"
+    },
+    "observations": {
+      "owner": "kyna-science",
+      "source": "src/regression/observations.rs",
+      "parent": "src/regression.rs",
+      "contract": "Check feature dimensions, observation limit and finite inputs before allocation.",
+      "consumer": "Matrix construction → training and prediction"
+    },
+    "media_type": {
+      "owner": "kyna-services",
+      "source": "src/static_files/media_type.rs",
+      "parent": "src/static_files.rs",
+      "contract": "Choose a content type from the final extension with a binary fallback.",
+      "consumer": "Static snapshot → HTTP response headers"
     }
   }
 }
