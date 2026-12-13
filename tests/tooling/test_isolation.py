@@ -10,6 +10,7 @@ import unittest
 
 from isolation_graph import impacted, validate_graph
 from verify_isolation import ROOT
+from verify_host_exports import check_export
 from isolation_map import check_map, measured_times
 from verify_units import check_inputs, validate
 from unittest.mock import Mock, patch
@@ -162,6 +163,53 @@ class IsolationTests(unittest.TestCase):
         stale["optionalHosts"]["interactive"].pop()
         with self.assertRaisesRegex(ValueError, "Stale isolation map"):
             check_map(stale)
+
+    def test_packaging_requires_exactly_the_compiler_and_all_hosts(self):
+        for mutation in ("missing", "duplicate", "unrelated", "wrong owner"):
+            with self.subTest(mutation=mutation):
+                rules = deepcopy(self.rules)
+                inputs = rules["packagingInputs"]
+                hosts = inputs["kyna-compiler"]
+                if mutation == "missing":
+                    hosts.pop()
+                elif mutation == "duplicate":
+                    hosts.append(hosts[0])
+                elif mutation == "unrelated":
+                    hosts.append("kyna-runtime")
+                else:
+                    inputs["ky"] = inputs.pop("kyna-compiler")
+                with self.assertRaisesRegex(ValueError, "Compiler packaging"):
+                    validate_graph(rules, self.data, ROOT)
+
+    def test_export_detects_stale_missing_extra_and_wrongly_enabled_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            host = project / "host"
+            host.mkdir(parents=True)
+            original = Path(tmp) / "source.rs"
+            original.write_bytes(b"original")
+            copied = host / "source.rs"
+            copied.write_bytes(original.read_bytes())
+            manifest = project / "Cargo.toml"
+            config = '[dependencies]\nhost={path="host",optional=true}\n[features]\ndefault=[]'
+            manifest.write_text(config)
+            args = (project, {"host/source.rs": original}, {"host"}, set())
+            check_export(*args)
+            copied.write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "Stale host source"):
+                check_export(*args)
+            copied.unlink()
+            with self.assertRaisesRegex(ValueError, "file set"):
+                check_export(*args)
+            copied.write_bytes(original.read_bytes())
+            extra = host / "extra.rs"
+            extra.touch()
+            with self.assertRaisesRegex(ValueError, "file set"):
+                check_export(*args)
+            extra.unlink()
+            manifest.write_text(config.replace("default=[]", 'default=["dep:host"]'))
+            with self.assertRaisesRegex(ValueError, "default features"):
+                check_export(*args)
 
     def test_packaging_cycle(self):
         rules = deepcopy(self.rules)

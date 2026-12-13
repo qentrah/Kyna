@@ -11,6 +11,10 @@ def validate_graph(rules, metadata, root):
     hosts = {host for group in features.values() for host in group}
     if hosts != set(edges["kyna-runtime"]) or any(edges[host] for host in hosts):
         raise ValueError("Runtime hosts must be independent leaves")
+    packaging = rules["packagingInputs"]
+    if (set(packaging) != {"kyna-compiler"}
+            or sorted(packaging["kyna-compiler"]) != sorted(hosts)):
+        raise ValueError("Compiler packaging must include each optional host exactly once")
     policy = rules["workspaceFeatures"]
     enabled = policy["dependencyFeatures"]
     if any(owner not in edges or not set(targets) <= set(edges[owner])

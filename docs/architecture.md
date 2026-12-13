@@ -85,3 +85,7 @@ The 120-line limit for registered units, sample counts and PR review band are Ky
 Cargo dependency names alone cannot show which hosts will compile. The `workspaceFeatures` section in [rules.json](../rules.json) records the CLI’s direct SDK features, default-feature behavior on local edges and the feature forwarding chain. The runtime’s `optionalHosts` table still owns the final mapping to host dependencies. Run `python3 -B tests/tooling/verify_isolation.py --owner kyna-compiler --plan` to check the declarations without compiling.
 
 The map recomputes each displayed median from nine finite, positive samples and checks the stored median and positive iteration count. These checks catch incomplete or inconsistent reports. The comparison between revisions still uses the separate PR benchmark suite.
+
+### Checking the compiler’s packaged sources
+
+After building the release CLI, run `python3 -B tests/tooling/verify_host_exports.py target/release/ky` (use `ky.exe` on Windows). The verifier exports four fresh GUI projects outside the checkout. All three host crates travel with every project as optional local dependencies. Only the hosts requested by each program should be enabled. The check compares each packaged manifest and source file byte for byte with the tracked working copy. A stale file can mean the CLI needs rebuilding. An unexpected file can mean the source directory contains an untracked file that would ship with the compiler. Inspect it before publishing.
