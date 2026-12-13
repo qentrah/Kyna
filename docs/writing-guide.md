@@ -35,7 +35,7 @@ The [text](../tools/benchmark/compare_text.py) and [collection](../tools/benchma
 
 ## Before opening a pull request
 
-1. Run `python3 -B tests/tooling/verify_readme.py target/release/ky` after building the release CLI. Follow the instructions in a clean directory with the documented CLI. Verify the output, file names and exit status. State which platforms you tested.
+1. Run `python3 -B tests/tooling/verify_readme.py target/release/ky` after building the release CLI and installing Node.js and the Rust `wasm32-unknown-unknown` target. Follow the instructions in a clean directory with the documented CLI. Verify the output, file names and exit status. State which platforms you tested.
 2. Check relative links, section anchors, paths and image previews. Preserve existing heading links when possible.
 3. Compare numbers against their source reports, including units and rounding. Remove unsupported claims.
 4. Read the rendered Markdown at a narrow width. Shorten wide tables and move optional details to guides.

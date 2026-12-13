@@ -1,9 +1,0 @@
-fn describeStatus(code: int): str {
-    return match (code) {
-        200 => "OK";
-        404 => "Not Found";
-        _ => "Other status";
-    };
-}
-
-print(describeStatus(404));
