@@ -173,6 +173,7 @@ Retest kyna-runtime → kyna-compiler → kyna-sdk → ky
 | [primitives/science_adapter.rs](../crates/kyna-runtime/src/primitives/science_adapter.rs) | — | — |
 | [text.rs](../crates/kyna-runtime/src/text.rs) | — | — |
 | [text/index.rs](../crates/kyna-runtime/src/text/index.rs) | [index](../tests/units/index.rs) | [text.rs](../crates/kyna-runtime/src/text.rs) |
+| [unique.rs](../crates/kyna-runtime/src/unique.rs) | — | — |
 | [unwind.rs](../crates/kyna-runtime/src/unwind.rs) | — | — |
 | [value.rs](../crates/kyna-runtime/src/value.rs) | — | — |
 

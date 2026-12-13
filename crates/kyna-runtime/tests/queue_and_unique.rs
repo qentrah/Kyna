@@ -114,6 +114,20 @@ fn distinct_keys_preserve_order_across_thresholds_and_mixed_types() {
 }
 
 #[test]
+fn repeated_prefix_can_diverge_after_hash_promotion() {
+    let mut input: Vec<_> = (0..48)
+        .map(|i| Value::Text(format!("key-{i}").into()))
+        .collect();
+    input.extend_from_within(0..24);
+    input.push(Value::Text("new".into()));
+    input.extend_from_within(25..48);
+    input.extend_from_within(0..48);
+    check_unique(input.clone());
+    input.push(Value::Int(1));
+    check_unique(input);
+}
+
+#[test]
 fn split_preserves_empty_fields_and_separator_boundaries() {
     for (text, separator) in [
         ("", ","),

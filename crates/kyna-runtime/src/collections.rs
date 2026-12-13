@@ -296,68 +296,6 @@ pub fn pop(a: Array) -> Value {
 pub fn keys(o: Object) -> Array {
     array(o.0.borrow().keys().cloned().map(Value::Text).collect())
 }
-fn unique_keys<'a, K: Copy + Eq + std::hash::Hash>(
-    values: &'a VecDeque<Value>,
-    key: impl Fn(&'a Value) -> Option<K>,
-) -> Option<Vec<Value>> {
-    const SMALL: usize = 8;
-    let mut items = values.iter();
-    let first = items.next()?;
-    let mut small = [key(first)?; SMALL];
-    let mut out = vec![first.clone()];
-    // Repeated runs of the same keys often follow first-seen order.
-    let mut next = 1;
-    while let Some(value) = items.next() {
-        let k = key(value)?;
-        if k == small[0] { continue; }
-        if k == small[next] {
-            next = if next + 1 >= out.len() { 1 } else { next + 1 };
-            continue;
-        }
-        if small[1..out.len()].contains(&k) { continue; }
-        if out.len() == SMALL {
-            let mut seen = HashSet::with_capacity(values.len().min(4096));
-            seen.extend(small);
-            seen.insert(k);
-            out.push(value.clone());
-            for v in items {
-                if seen.insert(key(v)?) { out.push(v.clone()); }
-            }
-            break;
-        }
-        small[out.len()] = k;
-        out.push(value.clone());
-    }
-    Some(out)
-}
-
-pub fn unique(a: Array) -> Array {
-    let values = a.0.borrow();
-    if values.len() >= 16 {
-        let distinct = match values.front() {
-            Some(Value::Int(_)) => unique_keys(&values, |v| match v {
-                Value::Int(n) => Some(*n),
-                _ => None,
-            }),
-            Some(Value::Text(_)) => unique_keys(&values, |v| match v {
-                Value::Text(s) => Some(s.as_ref()),
-                _ => None,
-            }),
-            _ => None,
-        };
-        if let Some(out) = distinct {
-            return array(out);
-        }
-    }
-    // Preserve mixed numeric equality and the identity of reference values.
-    let mut out = Vec::new();
-    for v in values.iter() {
-        if !out.contains(v) {
-            out.push(v.clone());
-        }
-    }
-    array(out)
-}
 pub fn sorted(a: Array) -> Array {
     let values = a.0.borrow();
     // Equal integers are indistinguishable. Sorting a compact integer buffer
@@ -414,7 +352,10 @@ pub fn text_split(text: Text, sep: Text) -> Array {
     if let [byte] = sep.as_bytes() {
         // A one-byte UTF-8 separator is ASCII. Use the character matcher
         // for delimited rows without changing multi-character semantics.
-        return array(text.split(char::from(*byte)).map(part).collect());
+        // Estimate a short field per 24 bytes, but bound waste on long undelimited input.
+        let mut fields = Vec::with_capacity((text.len() / 24 + 1).min(128));
+        fields.extend(text.split(char::from(*byte)).map(part));
+        return array(fields);
     }
     array(text.split(&*sep).map(part).collect())
 }
