@@ -32,7 +32,7 @@ def response(client, status):
         return result.read()
 
 
-def check(port, signals):
+def check(port, signals, sizes):
     def connect(path):
         client = socket.create_connection(("127.0.0.1", port), timeout=5)
         client.sendall(f"POST /{path} HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n".encode())
@@ -44,7 +44,7 @@ def check(port, signals):
         client.sendall(frame(b""))
         assert json.loads(response(client, 200)) == [0, 0]
     samples = {}
-    for size in (256, 131072, 1048576):
+    for size in sizes:
         data = bytes(range(256)) * (size // 256)
         checksum = 0
         for byte in data:
@@ -65,19 +65,20 @@ def check(port, signals):
     return samples
 
 
-def main():
+def measure(binary, sizes=(256, 131072, 1048576)):
+    if not __debug__:
+        raise RuntimeError("upload checks require Python assertions")
     env = {k: v for k, v in os.environ.items() if k not in ("KYNA_SERVER_PORT", "KYNA_SERVER_HOST")}
-    with subprocess.Popen([Path(sys.argv[1]).resolve()], env=env, text=True,
+    with subprocess.Popen([Path(binary).resolve()], env=env, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as server:
         try:
             line = lines(server.stderr).get(timeout=10)
             assert line.startswith("Listening on http://127.0.0.1:"), line
-            samples = check(int(line.rsplit(":", 1)[1]), lines(server.stdout))
-            print(json.dumps({"system": platform.system(), "arch": platform.machine(),
-                              "firstAndTotalNs": samples}, indent=2))
+            return check(int(line.rsplit(":", 1)[1]), lines(server.stdout), sizes)
         finally:
             server.kill()
 
 
 if __name__ == "__main__":
-    main()
+    print(json.dumps({"system": platform.system(), "arch": platform.machine(),
+                      "firstAndTotalNs": measure(sys.argv[1])}, indent=2))

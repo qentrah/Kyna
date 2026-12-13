@@ -12,8 +12,10 @@ use ureq_proto::server::{
 };
 
 mod body;
+mod pending;
 pub use body::BodyStream;
 use body::Start;
+use pending::Pending;
 
 pub type Fields = BTreeMap<String, String>;
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -109,7 +111,7 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
 
 struct Reader<'a> {
     stream: &'a mut TcpStream,
-    data: Vec<u8>,
+    data: Pending,
     deadline: Instant,
 }
 impl Reader<'_> {
@@ -121,30 +123,30 @@ impl Reader<'_> {
         if n == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        self.data.extend_from_slice(&buffer[..n]);
+        self.data.append(&buffer[..n]);
         Ok(())
     }
     fn receive(&mut self) -> Result<(Start, Incoming), Outgoing> {
         let mut recv = Reply::new().map_err(bad_request)?;
         let (request, headers) = loop {
-            let (used, req) = recv.try_request(&self.data).map_err(bad_request)?;
+            let (used, req) = recv.try_request(self.data.unread()).map_err(bad_request)?;
             if let Some(req) = req {
                 if used > HEADER_LIMIT {
                     return Err(bad_request(()));
                 }
                 // Preserve the header spelling used by Kyna object member lookups.
                 // The HTTP parser has already validated this exact header section.
-                let lines = String::from_utf8_lossy(&self.data[..used]);
+                let lines = String::from_utf8_lossy(&self.data.unread()[..used]);
                 let headers = lines
                     .lines()
                     .skip(1)
                     .filter_map(|line| line.split_once(':'))
                     .map(|(k, v)| (k.to_owned(), v.trim().to_owned()))
                     .collect();
-                self.data.drain(..used);
+                self.data.consume(used);
                 break (req, headers);
             }
-            if self.data.len() >= HEADER_LIMIT {
+            if self.data.unread().len() >= HEADER_LIMIT {
                 return Err(bad_request(()));
             }
             self.more().map_err(bad_request)?;
@@ -255,7 +257,7 @@ fn connection(
 ) -> io::Result<()> {
     let mut reader = Reader {
         stream,
-        data: Vec::new(),
+        data: Pending::default(),
         deadline: Instant::now() + timeout,
     };
     match reader

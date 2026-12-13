@@ -15,17 +15,17 @@ impl Reader<'_> {
         buf: &mut [u8],
     ) -> Result<usize, Outgoing> {
         while !recv.is_ended() {
-            let (used, n) = recv.read(&self.data, buf).map_err(bad_request)?;
+            let (used, n) = recv.read(self.data.unread(), buf).map_err(bad_request)?;
             *total += n;
             if *total > BODY_LIMIT {
                 return Err(too_large());
             }
-            self.data.drain(..used);
+            self.data.consume(used);
             if n > 0 {
                 return Ok(n);
             }
             if used == 0 && !recv.is_ended() {
-                if self.data.len() >= HEADER_LIMIT {
+                if self.data.unread().len() >= HEADER_LIMIT {
                     return Err(bad_request(()));
                 }
                 self.more().map_err(bad_request)?;
@@ -94,7 +94,7 @@ impl Start {
 struct State {
     start: Start,
     socket: TcpStream,
-    pending: Vec<u8>,
+    pending: Pending,
     deadline: Instant,
     total: usize,
     error: Option<Outgoing>,
