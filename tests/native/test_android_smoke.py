@@ -31,6 +31,16 @@ class AndroidSmokeTests(unittest.TestCase):
             ("shell", "monkey", "-p", "org.kyna.application", "1"),
         ])
 
+    def test_start_without_focus_is_a_failure(self):
+        with patch.object(smoke.time, "monotonic", side_effect=[0, 1, 66]), \
+                patch.object(smoke.time, "sleep"), \
+                patch.object(smoke, "adb", side_effect=[START, "mCurrentFocus=Launcher"]) as adb, \
+                patch("builtins.print") as output:
+            with self.assertRaisesRegex(SystemExit, "did not complete"):
+                smoke.main()
+            adb.assert_called_with("shell", "dumpsys", "window", "windows")
+            output.assert_called_once_with("mCurrentFocus=Launcher", flush=True)
+
     def test_foreign_processes_and_lookalike_messages_are_ignored(self):
         log = START + row("FATAL EXCEPTION", pid=99) + row("KYNA_ANDROID_SMOKE_OK", tag="Other")
         pid, output, markers = smoke.application_log(log, None)

@@ -183,6 +183,8 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot
           script: |
             adb install android-artifacts/kyna-emulator.apk
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb logcat -c
-            adb shell monkey -p org.kyna.application 1
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p org.kyna.application
             python3 tests/native/verify_android_smoke.py

@@ -47,6 +47,12 @@ def main():
             adb("shell", "monkey", "-p", "org.kyna.application", "1")
             transitioned = True
         time.sleep(1)
+    # A started process may never receive window focus. Preserve the actual
+    # foreground activity on timeout without changing the success criteria.
+    focus = adb("shell", "dumpsys", "window", "windows")
+    for line in focus.splitlines():
+        if "mCurrentFocus" in line or "mFocusedApp" in line:
+            print(line, flush=True)
     raise SystemExit("Android application did not complete:\n" + application[-12000:])
 
 
