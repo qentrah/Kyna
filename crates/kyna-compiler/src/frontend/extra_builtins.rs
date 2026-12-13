@@ -1,15 +1,5 @@
 use super::Type;
 
-pub(super) fn namespace(space: &str, member: &str) -> Option<&'static str> {
-    Some(match (space, member) {
-        ("process", "run") => "processRun",
-        ("crypto", "sha256") => "cryptoSha256",
-        ("slog", "info") => "slogInfo",
-        ("slog", "warn") => "slogWarn",
-        ("slog", "error") => "slogError",
-        _ => return None,
-    })
-}
 pub(super) fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Type], Type)> {
     use Type::*;
     Some(match (name, count) {
@@ -21,6 +11,8 @@ pub(super) fn signature(name: &str, count: usize) -> Option<(&'static str, &'sta
         ("slogError", 1) => ("service_error", &[Text], Void),
         ("slogError", _) => ("service_error_fields", &[Text, Any], Void),
         ("createApiStore", _) => ("create_api_store", &[Array], Object),
+        ("cryptoHmacSha256", _) => ("service_hmac_sha256", &[Text, Text], Text),
+        ("cryptoVerifyHmacSha256", _) => ("service_verify_hmac_sha256", &[Text, Text, Text], Bool),
         ("cryptoSha256", _) => ("service_sha256", &[Text], Text),
         ("copyFile", _) => ("copy_file", &[Text, Text], Int),
         ("processRun" | "build", _) => ("process_run", &[Text], Int),

@@ -5,6 +5,8 @@ pub fn gui_row(parent:i64)->i64 {gui_result(kyna_gui::row(parent))}
 pub fn gui_column(parent:i64)->i64 {gui_result(kyna_gui::column(parent))}
 pub fn gui_input(parent:i64,text:Text)->i64 {gui_result(kyna_gui::input(parent,&text))}
 pub fn gui_text(parent:i64,text:Text)->i64 {gui_result(kyna_gui::text(parent,&text))}
+pub fn gui_panel(parent:i64)->i64 {gui_result(kyna_gui::panel(parent))}
+pub fn gui_set_text(item:i64,text:Text)->Null {gui_result(kyna_gui::set_text(item,&text));Null}
 pub fn gui_read(item:i64)->Text {gui_result(kyna_gui::read(item)).into()}
 pub fn gui_icon(path:Text)->Null {gui_result(kyna_gui::icon(&path));Null}
 fn gui_callback(globals: &Globals, depth: usize, callback: Value, arity: usize) -> impl Fn(Vec<Value>) {
@@ -24,6 +26,11 @@ fn gui_callback(globals: &Globals, depth: usize, callback: Value, arity: usize) 
 pub fn gui_after(g: &Globals, depth: usize, ms: i64, f: Value) -> i64 {
     let callback = gui_callback(g, depth, f, 0);
     gui_result(kyna_gui::after(ms, move || callback(vec![])))
+}
+pub fn gui_set_checked(item:i64,value:bool)->Null {gui_result(kyna_gui::set_checked(item,value));Null}
+pub fn gui_checkbox(g: &Globals, depth: usize, parent: i64, text: Text, f: Value) -> i64 {
+    let callback = gui_callback(g, depth, f, 0);
+    gui_result(kyna_gui::checkbox(parent, &text, move || callback(vec![])))
 }
 pub fn gui_button(g: &Globals, depth: usize, parent: i64, text: Text, f: Value) -> i64 {
     let callback = gui_callback(g, depth, f, 0);

@@ -19,8 +19,8 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
             service_json_parse(s),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
             service_toml_parse(s),service_toml_stringify(o),service_xml_parse(s),service_xml_stringify(o),
             service_fetch_url(s),service_fetch(s,o),service_try_url(s),service_try_fetch(s,o),service_response_text(o),
-            service_response_json(o),service_http_get(s),service_parse_ip(s),service_db(s,q),service_db_params(s,q,p),
-            service_sha256(s),service_info(s),service_warn(s),service_error(s),service_info_fields(s,f),
+            service_response_json(o),service_http_get(s),service_parse_ip(s),service_db(s,q),service_db_params(s,q,p),service_db_transaction(s,p),
+            service_hmac_sha256(k,m),service_verify_hmac_sha256(k,m,t),service_sha256(s),service_info(s),service_warn(s),service_error(s),service_info_fields(s,f),
             service_warn_fields(s,f),service_error_fields(s,f),service_reply_options(b,o),service_reply(b),
             service_reply_json_status(v,s),service_reply_json(v),service_redirect_status(u,s),service_redirect(u),
             service_server(),service_server_options(o),geometry_orientation(a,b,c),geometry_distance(a,b),
@@ -37,11 +37,16 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
                     .unwrap_or_else(|_: Vec<Value>| unreachable!());
                 return rt::gui_after(g, d, rt::coerce(ms), f).into();
             }
-            "gui_button" => {
+            "gui_checkbox" | "gui_button" => {
                 let [p, t, f] = args
                     .try_into()
                     .unwrap_or_else(|_: Vec<Value>| unreachable!());
-                return rt::gui_button(g, d, rt::coerce(p), rt::coerce(t), f).into();
+                let create = if name == "gui_checkbox" {
+                    rt::gui_checkbox
+                } else {
+                    rt::gui_button
+                };
+                return create(g, d, rt::coerce(p), rt::coerce(t), f).into();
             }
             "gui_on_lifecycle" => {
                 let [f] = args
@@ -52,7 +57,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
             _ => (),
         }
         return functions!(name,args;gui_window(t,w,h),gui_row(p),gui_column(p),gui_input(p,t),gui_text(p,t),
-            gui_read(h),gui_icon(p),gui_unsubscribe(h),gui_draw(p,pts,c),gui_run(),gui_quit());
+            gui_set_checked(h,v),gui_panel(p),gui_set_text(h,t),gui_read(h),gui_icon(p),gui_unsubscribe(h),gui_draw(p,pts,c),gui_run(),gui_quit());
     }
     match name {
         "log" => return rt::log(args).into(),
@@ -89,7 +94,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
     functions!(name,args;
         array_push(a,v),array_last(a),array_get(a,i),array_set(a,i,v),array_contains(a,v),array_index(a,v),
         array_clear(a),array_reverse(a),array_join_plain(a),array_join(a,s),array_copy(a),array_tail(a,s),array_slice(a,s,e),
-        value_len(v),type_of(v),to_string(v),float_sqrt(v),user_error(v),text_contains(s,n),text_find(s,n),text_tail(s,i),
+        value_len(v),type_of(v),to_string(v),float_sqrt(v),int_div(a,b),user_error(v),text_contains(s,n),text_find(s,n),text_tail(s,i),
         text_slice(s,i,j),text_replace(s,n,r),text_trim(s),text_lower(s),text_upper(s),text_split(s,n),
         read_file(p),write_file(p,s),file_exists(p),create_directory(p),remove_path(p),list_directory(p),
         os_name(),os_architecture(),working_directory(),terminal_interactive(),terminal_color(),process_env(k),

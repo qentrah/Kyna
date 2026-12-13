@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     env,
     ffi::OsString,
     fs,
@@ -8,6 +7,8 @@ use std::{
     process::{Command, ExitCode},
 };
 
+mod route;
+
 const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 type Result<T> = std::result::Result<T, String>;
 
@@ -15,7 +16,7 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     let command = args.first()?.to_str()?;
     if !matches!(
         command,
-        "new" | "init" | "generate" | "doctor" | "--version" | "-V"
+        "create" | "new" | "init" | "generate" | "doctor" | "--version" | "-V"
     ) {
         return None;
     }
@@ -25,7 +26,7 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
         .collect();
     let json = flag(&mut args, "--json");
     flag(&mut args, "--no-color");
-    if !matches!(command, "init" | "new") {
+    if !matches!(command, "create" | "init" | "new") {
         flag(&mut args, "--no-interactive");
     }
     let result = match command {
@@ -33,7 +34,7 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
             println!("ky {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "new" | "init" => new_project(command, args),
+        "create" | "new" | "init" => new_project(command, args),
         "doctor" => doctor(&args, json),
         _ => generate(args),
     };
@@ -88,6 +89,18 @@ fn prompt(message: &str) -> Result<String> {
 }
 
 fn new_project(command: &str, mut args: Vec<String>) -> Result<()> {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    {
+        println!(
+            "Usage: ky {command} [directory] [--template default|minimal|backend] [--no-git] [--no-interactive] [--quiet] [--force]"
+        );
+        if command == "create" {
+            println!("Choose a template and install its dependencies. The default is minimal.");
+        }
+        return Ok(());
+    }
     let noninteractive = flag(&mut args, "--no-interactive");
     let template = option(&mut args, "--template")?;
     let git = !flag(&mut args, "--no-git");
@@ -106,18 +119,42 @@ fn new_project(command: &str, mut args: Vec<String>) -> Result<()> {
     }
     let kind = match template {
         Some(kind) => kind,
-        None if terminal => prompt("Template [minimal/backend] (minimal)  ")?,
+        None if terminal => loop {
+            match prompt(
+                "Template  [1] minimal (default)  [2] backend\nChoose a number or name [1]  ",
+            )?
+            .as_str()
+            {
+                "" | "1" | "default" | "minimal" => break "minimal".into(),
+                "2" | "backend" => break "backend".into(),
+                _ => eprintln!("Choose 1 for minimal or 2 for backend."),
+            }
+        },
         None => "minimal".into(),
     };
-    let kind = if kind.is_empty() { "minimal" } else { &kind };
+    let kind = match kind.as_str() {
+        "" | "default" => "minimal",
+        other => other,
+    };
     let root = env::current_dir().map_err(|e| e.to_string())?.join(dir);
     let name = scaffold(&root, kind, force)?;
+    if command == "create" {
+        crate::dependencies::install(&root).map_err(|e| {
+            format!(
+                "created {name}, but dependency setup failed: {e}. Retry with `ky install` in {}",
+                root.display()
+            )
+        })?;
+    }
     if git && Command::new("git").arg("--version").output().is_ok() {
         execute(&root, "git", &["init", "--quiet"])?;
     }
     if !quiet {
         let next = if kind == "backend" { "dev" } else { "run" };
-        println!("Created {name}\n  Template  {kind}\n  Location  {}\n  Entry     src/main.kyna\n\n  ky {next}", root.display());
+        println!(
+            "Created {name}\n  Template  {kind}\n  Location  {}\n  Entry     src/main.kyna\n\nOpen the project directory and run `ky {next}`.",
+            root.display()
+        );
     }
     Ok(())
 }
@@ -260,7 +297,7 @@ fn generate(mut args: Vec<String>) -> Result<()> {
     let quiet = flag(&mut args, "--quiet");
     let kind = args.first().ok_or("expected repo or route")?.clone();
     if kind == "route" {
-        return route(args, quiet);
+        return route::generate(args, quiet);
     }
     let template = option(&mut args, "--template")?.unwrap_or_else(|| "minimal".into());
     let github = option(&mut args, "--github")?;
@@ -310,106 +347,6 @@ fn generate(mut args: Vec<String>) -> Result<()> {
         }
     } else if !quiet {
         println!("Created local repository {}", root.display());
-    }
-    Ok(())
-}
-
-fn route(mut args: Vec<String>, quiet: bool) -> Result<()> {
-    let method = option(&mut args, "--method")?
-        .unwrap_or_else(|| "get".into())
-        .to_ascii_lowercase();
-    let url = option(&mut args, "--path")?;
-    let [_, name] = args.as_slice() else {
-        return Err("expected route NAME".into());
-    };
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-    {
-        return Err("invalid route name".into());
-    }
-    if !matches!(
-        method.as_str(),
-        "get" | "put" | "post" | "delete" | "patch" | "head" | "options"
-    ) {
-        return Err("unknown HTTP method".into());
-    }
-    let url = url.unwrap_or_else(|| format!("/{name}"));
-    let mut params = BTreeSet::new();
-    let segments = url.strip_prefix('/').ok_or("path must begin with '/'")?;
-    if !segments.is_empty() {
-        for part in segments.split('/') {
-            if let Some(p) = part.strip_prefix(':') {
-                if p.is_empty()
-                    || p.as_bytes()[0].is_ascii_digit()
-                    || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                {
-                    return Err("invalid path parameter".into());
-                }
-                if !params.insert(p) {
-                    return Err(format!("duplicate parameter :{p}"));
-                }
-            } else if part.is_empty()
-                || !part
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
-            {
-                return Err("invalid route path".into());
-            }
-        }
-    }
-    let routes = root()?.join("src/routes");
-    let index = routes.join("index.kyna");
-    let text = fs::read_to_string(&index).map_err(|e| format!("{}: {e}", index.display()))?;
-    let mut alias = name.to_ascii_lowercase().replace('-', "_");
-    if alias.as_bytes()[0].is_ascii_digit() {
-        alias.insert(0, '_');
-    }
-    alias.push_str("Route");
-    if text.contains(&format!("app.{method}(\"{url}\"")) {
-        return Err(format!("{method} {url} is already registered"));
-    }
-    if text.contains(&format!(" as {alias};")) {
-        return Err(format!("alias {alias} is already registered"));
-    }
-    let mut import = Some(format!("import \"./{name}.kyna\" as {alias};"));
-    let mut route = Some(format!("    app.{method}(\"{url}\", {alias}.index);"));
-    let mut updated = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        updated.push_str(line);
-        let insertion = match line.trim_end_matches(['\r', '\n']) {
-            "# ky:imports" => import.take(),
-            "    # ky:routes" => route.take(),
-            _ => None,
-        };
-        if let Some(insertion) = insertion {
-            let newline = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
-            if !line.ends_with('\n') {
-                updated.push_str(newline);
-            }
-            updated.push_str(&insertion);
-            updated.push_str(newline);
-        }
-    }
-    if import.is_some() || route.is_some() {
-        return Err("routes/index.kyna is missing its generation markers".into());
-    }
-    let path = routes.join(format!("{name}.kyna"));
-    let mut file = fs::File::create_new(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let source=format!("# ky:route method={method} path=\"{url}\" handler=index\nexport func index(request: any): any {{\n    return http.json({{\n        route: \"{name}\",\n        method: request.method,\n        path: request.path,\n        params: request.params,\n        query: request.query\n    }});\n}}\n");
-    let write = file
-        .write_all(source.as_bytes())
-        .and_then(|_| super::project::replace(&index, updated.as_bytes()));
-    if let Err(error) = write {
-        let _ = fs::remove_file(path);
-        return Err(error.to_string());
-    }
-    if !quiet {
-        println!(
-            "Generated {method} {url}\n  Route  {}\n  Wired  src/routes/index.kyna",
-            path.display()
-        );
     }
     Ok(())
 }

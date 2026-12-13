@@ -17,6 +17,9 @@ pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
     let first = tokens[0];
     let second = tokens.get(1).copied().unwrap_or(first);
     let (kind, name, at) = match first.text {
+        "include" if crate::namespaces::members(second.text).is_some() => {
+            ("include", second.text, first)
+        }
         "fn" | "func" => ("function", second.text, second),
         "class" => ("class", second.text, second),
         "intf" => ("interface", second.text, second),
@@ -27,6 +30,7 @@ pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
         "if" => ("if", "", first),
         "while" => ("while", "", first),
         "loop" => ("loop", "", first),
+        "for" if first.for_header => ("loop", "", first),
         "switch" => ("switch", "", first),
         "throw" => ("throw", "", first),
         "try" => ("try", "", first),

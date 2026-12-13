@@ -1,17 +1,15 @@
 fn science_result<T>(r: Result<T, String>) -> T {
     r.unwrap_or_else(|s| fail("KNATIVE1003", &s))
 }
+fn coordinate(v: &Value) -> f64 {
+    let n = as_float(v).0;
+    if !n.is_finite() {
+        fail("KNATIVE1003", "expected finite coordinates");
+    }
+    n
+}
 fn scientific_row(a: Array) -> Vec<f64> {
-    a.0.borrow()
-        .iter()
-        .map(|v| {
-            let n = as_float(v).0;
-            if !n.is_finite() {
-                fail("KNATIVE1003", "expected finite coordinates");
-            }
-            n
-        })
-        .collect()
+    a.0.borrow().iter().map(coordinate).collect()
 }
 fn scientific_matrix(a: Array) -> Vec<Vec<f64>> {
     a.0.borrow()
@@ -20,9 +18,15 @@ fn scientific_matrix(a: Array) -> Vec<Vec<f64>> {
         .collect()
 }
 fn point(a: Array) -> [f64; 2] {
-    scientific_row(a)
-        .try_into()
-        .unwrap_or_else(|_| fail("KNATIVE1003", "expected 2 coordinates"))
+    let values = a.0.borrow();
+    if let [x, y] = values.as_slice() {
+        return [coordinate(x), coordinate(y)];
+    }
+    // Preserve element diagnostics before reporting an invalid point length.
+    for value in values.iter() {
+        coordinate(value);
+    }
+    fail("KNATIVE1003", "expected 2 coordinates")
 }
 fn real_array(values: impl IntoIterator<Item = f64>) -> Array {
     array(values.into_iter().map(|n| Value::Float(Float(n))).collect())

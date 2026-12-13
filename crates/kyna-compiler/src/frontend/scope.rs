@@ -72,6 +72,7 @@ impl Type {
 #[derive(Copy, Clone)]
 pub(super) struct Binding {
     pub slot: usize,
+    pub declaration: usize,
     pub ty: Type,
     pub mutable: bool,
 }
@@ -104,7 +105,15 @@ impl<'s> Scope<'s> {
         }
         let slot = self.next_slot;
         self.next_slot += 1;
-        frame.insert(name.text, Binding { slot, ty, mutable });
+        frame.insert(
+            name.text,
+            Binding {
+                slot,
+                declaration: name.start,
+                ty,
+                mutable,
+            },
+        );
         Ok(slot)
     }
 

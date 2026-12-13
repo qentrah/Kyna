@@ -1,0 +1,10 @@
+fn makeShutdown(message: str): any {
+    const shutdown = () => {
+        console.log(message);
+        return;
+    };
+    return shutdown;
+}
+
+const stop = makeShutdown("Shutting down...");
+stop();

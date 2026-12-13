@@ -2,7 +2,20 @@
 pub type Text = std::rc::Rc<str>;
 
 pub fn text_len(text: Text) -> i64 {
-    text.chars().count() as i64
+    if text.is_ascii() {
+        text.len() as i64
+    } else {
+        text.chars().count() as i64
+    }
+}
+
+pub fn text_with_prefix(prefix: &str, suffix: impl std::fmt::Display) -> Text {
+    use std::fmt::Write;
+    // Reserve enough space for any decimal i64, including its sign.
+    let mut result = String::with_capacity(prefix.len() + 20);
+    result.push_str(prefix);
+    write!(result, "{suffix}").expect("writing to a String");
+    result.into()
 }
 
 pub fn text_contains(text: Text, needle: Text) -> bool {
@@ -54,7 +67,8 @@ pub fn text_replace(text: Text, needle: Text, replacement: Text) -> Text {
 }
 
 fn slice(text: &str, start: i64, end: Option<i64>) -> Text {
-    let length = text.chars().count() as i64;
+    let ascii = text.is_ascii();
+    let length = if ascii { text.len() } else { text.chars().count() } as i64;
     let end = end.unwrap_or(length);
     let normalize = |index: i64| if index < 0 { length + index } else { index };
     let first = normalize(start);
@@ -64,6 +78,9 @@ fn slice(text: &str, start: i64, end: Option<i64>) -> Text {
             "KTEXT2002",
             &format!("text slice [{start}, {end}) is outside length {length}"),
         );
+    }
+    if ascii {
+        return text[first as usize..last as usize].into();
     }
     text.chars()
         .skip(first as usize)
@@ -83,6 +100,15 @@ pub fn text_tail(text: Text, start: i64) -> Text {
 #[cfg(test)]
 mod text_tests {
     use super::*;
+
+    #[test]
+    fn ascii_slices_and_integer_suffixes_keep_text_semantics() {
+        assert_eq!(text_len("abc".into()), 3);
+        assert_eq!(&*text_slice("abc".into(), -3, -1), "ab");
+        assert_eq!(&*text_tail("abc".into(), 3), "");
+        assert_eq!(&*text_slice("".into(), 0, 0), "");
+        assert_eq!(&*text_with_prefix("猫", i64::MIN), "猫-9223372036854775808");
+    }
 
     #[test]
     fn unicode_coordinates_and_case_mapping_match_reference() {

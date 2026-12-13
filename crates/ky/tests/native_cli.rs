@@ -206,7 +206,7 @@ fn concurrent_builds_share_a_precompiled_runtime() {
             .join(format!("{name}{}", env::consts::EXE_SUFFIX));
         let child = Command::new(env!("CARGO_BIN_EXE_ky"))
             .env("CARGO_TARGET_DIR", &cache)
-            .env("KYNA_PRECOMPILE_RUNTIME", "1")
+            .env_remove("KYNA_PRECOMPILE_RUNTIME")
             .arg("build")
             .arg(&source)
             .arg("-o")
@@ -236,7 +236,7 @@ fn concurrent_builds_share_a_precompiled_runtime() {
     assert_eq!(keys.len(), 1);
     let archive = keys[0].join("libkyna_precompiled_runtime.rlib");
     assert!(archive.is_file());
-    fs::write(&archive, b"!<ar").unwrap();
+    fs::write(&archive, b"!<arch>\ntruncated").unwrap();
     for (exe, child) in [start("repair-first"), start("repair-second")] {
         let build = child.wait_with_output().unwrap();
         assert!(
@@ -468,7 +468,7 @@ run();"#,
     )
     .unwrap();
     let build = Command::new(env!("CARGO_BIN_EXE_ky"))
-        .env_remove("KYNA_PRECOMPILE_RUNTIME")
+        .env("KYNA_PRECOMPILE_RUNTIME", "0")
         .arg("build")
         .arg(&source)
         .arg("-o")
@@ -824,5 +824,57 @@ fn bulk_local_copy_and_shift_preserve_partial_writes() {
             );
             assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), output);
         }
+    }
+}
+
+#[test]
+fn range_append_preserves_prefix_and_traced_execution_without_a_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("range.ky");
+    let exe = dir
+        .path()
+        .join("range")
+        .with_extension(env::consts::EXE_EXTENSION);
+    fs::write(
+        &source,
+        r#"
+        fn run(n: int): void {
+            var ids: array<int> = [42];
+            loop (var i = 0; i < n; i = i + 1) { push(ids, i); }
+            print(len(ids), ids[0], ids[len(ids) - 1]);
+        }
+        run(-1);
+        run(0);
+        run(5);
+    "#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_ky"))
+        .env("CARGO_TARGET_DIR", &source)
+        .env_remove("KYNA_PRECOMPILE_RUNTIME")
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    for format in ["text", "json"] {
+        let run = Command::new(&exe)
+            .env("KYNA_DIAGNOSTIC_FORMAT", format)
+            .output()
+            .unwrap();
+        assert!(run.status.success());
+        assert_eq!(
+            String::from_utf8(run.stdout)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            ["1 42 42", "1 42 42", "6 42 4"]
+        );
     }
 }

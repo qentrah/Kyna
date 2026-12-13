@@ -2,6 +2,17 @@ use crate::{json, Data, Result};
 use std::time::Duration;
 use ureq::ResponseExt;
 
+// A runtime thread shares transport connections only. The cookies feature is
+// disabled and each call creates its own request, headers and deadline.
+thread_local! {
+    static HTTP: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(8)
+        .user_agent("Kyna/1.0.0")
+        .build()
+        .into();
+}
+
 pub fn fetch(url: &str, options: &Data) -> Result<Data> {
     let opts = options.as_object().ok_or((
         "KNET1001",
@@ -23,6 +34,13 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
             "fetch option 'timeout' must be a positive integer".into(),
         ))? as u64,
         None => 30000,
+    };
+    let response_limit = match opts.get("maxResponseBytes") {
+        Some(value) => value.as_u64().filter(|n| *n > 0).ok_or((
+            "KNET1002",
+            "fetch option 'maxResponseBytes' must be a positive integer".into(),
+        ))?,
+        None => 10 * 1024 * 1024,
     };
     let mut builder = ureq::http::Request::builder()
         .method(method.as_str())
@@ -62,18 +80,18 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
                 "unsupported URL scheme; expected http or https".into(),
             ));
         }
-        let config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .max_redirects(8)
-            .timeout_global(Some(Duration::from_millis(ms)))
-            .timeout_connect(Some(Duration::from_millis(ms.min(10000))))
-            .user_agent("Kyna/1.0.0")
-            .build();
         let req = builder
             .body(body.unwrap_or_default())
             .map_err(|e| failure(e.to_string()))?;
-        let mut res = ureq::Agent::new_with_config(config)
-            .run(req)
+        let mut res = HTTP
+            .with(|agent| {
+                let request = agent
+                    .configure_request(req)
+                    .timeout_global(Some(Duration::from_millis(ms)))
+                    .timeout_connect(Some(Duration::from_millis(ms.min(10000))))
+                    .build();
+                agent.run(request)
+            })
             .map_err(|e| failure(e.to_string()))?;
         let status = res.status().as_u16();
         let effective = res.get_uri().to_string();
@@ -84,17 +102,26 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
         let content = res
             .body_mut()
             .with_config()
-            .limit(u64::MAX)
+            .limit(response_limit)
             .read_to_string()
             .map_err(|e| failure(e.to_string()))?;
         (status, effective, Data::Object(headers), content)
     };
+    if content.len() as u64 > response_limit {
+        return Err(("KNET2001", "response body exceeds maxResponseBytes".into()));
+    }
     Ok(
         json!({"ok":(200..300).contains(&status),"status":status,"url":final_url,"method":method,"headers":headers,"__kynaResponse":true,"__kynaResponseBody":content}),
     )
 }
 
 pub fn parse_ip(s: &str) -> Option<String> {
+    if s.contains(':') {
+        return s
+            .parse::<std::net::Ipv6Addr>()
+            .ok()
+            .map(|ip| ip.to_string());
+    }
     let parts = s
         .split('.')
         .map(|p| {

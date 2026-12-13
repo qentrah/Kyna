@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import pathlib
+import re
 import signal
 import socket
 import subprocess
@@ -221,7 +222,7 @@ print("after-error", changing);
         port = free_port()
         manifest_path = backend / "kyna.toml"
         manifest_source = manifest_path.read_text(encoding="utf-8")
-        manifest_path.write_text(manifest_source.replace("port = 3000", f"port = {port}"),
+        manifest_path.write_text(re.sub(r"(?m)^port = [0-9]+$", f"port = {port}", manifest_source, count=1),
                                  encoding="utf-8")
         server = subprocess.Popen(
             [str(cli), "run", "--quiet", "--no-color", "--no-interactive"],

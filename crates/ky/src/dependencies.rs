@@ -23,7 +23,8 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     scaffold::flag(&mut args, "--no-color");
     scaffold::flag(&mut args, "--no-interactive");
     let json = scaffold::flag(&mut args, "--json");
-    Some(match resolve(command, args) {
+    let result = scaffold::root().and_then(|root| resolve(&root, command, args));
+    Some(match result {
         Ok(()) => {
             if !quiet {
                 println!("Dependencies resolved");
@@ -111,8 +112,11 @@ fn quote(value: &str) -> String {
     Value::from(value).to_string()
 }
 
-fn resolve(command: &str, mut args: Vec<String>) -> Result<()> {
-    let root = scaffold::root()?;
+pub(super) fn install(root: &Path) -> Result<()> {
+    resolve(root, "install", Vec::new())
+}
+
+fn resolve(root: &Path, command: &str, mut args: Vec<String>) -> Result<()> {
     let state = root.join(".kyna");
     fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     let guard = fs::OpenOptions::new()
@@ -238,7 +242,7 @@ fn resolve(command: &str, mut args: Vec<String>) -> Result<()> {
                         .ok_or("missing locked revision")?
                         .to_owned();
                 }
-                let id = pin(&root, name, url, &rev, locked)?;
+                let id = pin(root, name, url, &rev, locked)?;
                 lock += &format!(
                     "source = {}\nrevision = {}\nchecksum = {}\nrequested = {}\n\n",
                     quote(&format!("git+{url}")),

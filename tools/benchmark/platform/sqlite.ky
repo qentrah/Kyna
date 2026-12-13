@@ -1,0 +1,12 @@
+include db;
+const url = "sqlite:bench.db";
+db.execute(url, "CREATE TABLE items(n INTEGER PRIMARY KEY, label TEXT)");
+db.execute(url, "INSERT INTO items VALUES (1, ?)", ["O'Brien"]);
+const count = argInt(0);
+var checksum = 0;
+loop (var i = 0; i < count; i = i + 1) {
+    const result = db.query(url, "SELECT ?1 AS n, label FROM items WHERE n = ?2", [i, 1]);
+    if (result.rows[0].label != "O'Brien") { error("invalid text result"); }
+    checksum = checksum + result.rows[0].n;
+}
+print(checksum);

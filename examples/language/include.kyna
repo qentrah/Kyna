@@ -1,0 +1,6 @@
+include os;
+include terminal;
+
+print(os.name(), os.architecture());
+print(os.cwd());
+print(terminal.interactive());

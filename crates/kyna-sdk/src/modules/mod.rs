@@ -4,9 +4,11 @@ mod imports;
 mod loader;
 mod package;
 mod scopes;
+mod session;
 mod source_map;
 use crate::{Diagnostic, SourceToken};
 use loader::Loader;
+pub use session::{ModuleSession, ModuleSessionError};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -79,12 +81,58 @@ pub struct ModuleProgram {
 impl ModuleProgram {
     /// Check the supplied entry text, resolving its imports relative to the named file.
     pub fn check(file: &Path, text: &str, options: &ModuleOptions) -> Result<Self, ModuleError> {
-        let has_modules = (text.contains("import") || text.contains("export"))
-            && crate::tokenize(text)
-                .iter()
-                .any(|t| matches!(t.kind, "import" | "export"));
+        Self::check_impl(file, text, options, false)
+    }
+
+    /// Retain a source-position type index for inspection and editor queries.
+    pub fn check_with_types(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+    ) -> Result<Self, ModuleError> {
+        Self::check_impl(file, text, options, true)
+    }
+
+    /// All checked uses and declarations, including dependencies.
+    pub fn identifier_types(&self) -> &[crate::IdentifierType] {
+        self.program.identifier_types()
+    }
+
+    /// Query a zero-based UTF-8 byte offset within the original document.
+    pub fn type_at(&self, file: &Path, byte: usize) -> Option<&crate::IdentifierType> {
+        let identifiers = self.identifier_types();
+        let lookup = |path: &Path| {
+            let name = path.to_string_lossy();
+            let next = identifiers.partition_point(|info| {
+                (info.location.file.as_str(), info.location.start) <= (name.as_ref(), byte)
+            });
+            let info = identifiers.get(next.checked_sub(1)?)?;
+            (info.location.file == name && byte < info.location.end).then_some(info)
+        };
+        lookup(file).or_else(|| lookup(&canonical(file)))
+    }
+
+    fn check_impl(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+        types: bool,
+    ) -> Result<Self, ModuleError> {
+        let compile = if types {
+            kyna_compiler::compile_with_types
+        } else {
+            kyna_compiler::compile
+        };
+        let has_modules =
+            (text.contains("import") || text.contains("export") || text.contains("include")) && {
+                let tokens = crate::tokenize(text);
+                tokens
+                    .iter()
+                    .enumerate()
+                    .any(|(i, t)| t.kind == "export" || imports::starts(&tokens, i))
+            };
         if !has_modules && !file.is_dir() && !package::declaration(file) {
-            let mut program = kyna_compiler::compile(text).map_err(|diagnostic| {
+            let mut program = compile(text).map_err(|diagnostic| {
                 let end = &text.as_bytes()[..diagnostic.end];
                 let end_line = 1 + end.iter().filter(|b| **b == b'\n').count();
                 let end_column = end
@@ -100,21 +148,28 @@ impl ModuleProgram {
                 }
             })?;
             program.map_source_locations(|site| site.file = file.to_string_lossy().into_owned());
+            let absolute = canonical(file);
+            program.map_identifier_locations(|site| {
+                site.file = absolute.to_string_lossy().into_owned()
+            });
             return Ok(Self {
                 program,
-                inputs: vec![canonical(file)],
+                inputs: vec![absolute],
                 entry_declarations: None,
             });
         }
         let mut loader = Loader::new(options);
+        if types {
+            loader.output.track_members();
+        }
         if file.is_dir() {
             loader.directory(&canonical(file))?;
         } else {
             loader.visit(&canonical(file), text)?;
         }
-        let mut program = kyna_compiler::compile(&loader.output.code)
-            .map_err(|d| loader.remap(loader.output.map(d)))?;
-        program.map_source_locations(|site| {
+        let mut program =
+            compile(&loader.output.code).map_err(|d| loader.remap(loader.output.map(d)))?;
+        let remap = |site: &mut crate::SourceLocation| {
             let mapped = loader.remap(loader.output.map(Diagnostic {
                 code: "",
                 message: String::new(),
@@ -128,6 +183,17 @@ impl ModuleProgram {
             site.column = mapped.diagnostic.column;
             site.start = mapped.diagnostic.start;
             site.end = mapped.diagnostic.end;
+        };
+        program.map_source_locations(remap);
+        program.map_identifier_locations(|site| {
+            let member = loader.output.member_at(site.start);
+            remap(site);
+            if let Some(member) = member {
+                site.start += member.offset;
+                site.end = site.start + member.length;
+                site.line += member.lines;
+                site.column = member.column;
+            }
         });
         loader.publish_caches();
         let runtime = loader.runtime_modules(&canonical(file));

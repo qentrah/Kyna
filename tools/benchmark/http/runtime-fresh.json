@@ -1,0 +1,1291 @@
+{
+  "keep_alive": false,
+  "sha256": {
+    "Kyna": "52c0eabd735ec5bb5dd1720a9e4dd16e8a0b2c6d8b0aa46fa6f785eb8bbad17d",
+    "Go": "46bf27750172921b2357f197fb0e58027e117ef4f617120466a8221d67677acd",
+    "Rust": "d55eba06b07f2cf5ba04486198554d7e6645a9d1542ef91977c509c75add86d1",
+    "Baseline": "7c95486b8f524e8ed11227ff8440a377446b55bdc25c4c7a868315c2a0e3643c"
+  },
+  "samples": [
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 174,
+      "requests": 500,
+      "rps": 10219.515186199567,
+      "server_cpu_ms": 20.297000000000004
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 171,
+      "requests": 500,
+      "rps": 10098.400429529403,
+      "server_cpu_ms": 37.14500000000001
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 141,
+      "requests": 500,
+      "rps": 10854.139361722335,
+      "server_cpu_ms": 25.16500000000002
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 105,
+      "requests": 500,
+      "rps": 13437.910015830665,
+      "server_cpu_ms": 15.94000000000001
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 105,
+      "requests": 500,
+      "rps": 13872.976584746184,
+      "server_cpu_ms": 27.871000000000034
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 117,
+      "requests": 500,
+      "rps": 12559.251092862072,
+      "server_cpu_ms": 23.288999999999948
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 105,
+      "requests": 500,
+      "rps": 12823.156692383678,
+      "server_cpu_ms": 14.801000000000009
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 111,
+      "requests": 500,
+      "rps": 12593.863639941439,
+      "server_cpu_ms": 14.049000000000033
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 109,
+      "requests": 500,
+      "rps": 12896.458743338626,
+      "server_cpu_ms": 18.125999999999976
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 161,
+      "requests": 500,
+      "rps": 11422.109777897074,
+      "server_cpu_ms": 22.716999999999988
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 170,
+      "requests": 500,
+      "rps": 11329.765001186679,
+      "server_cpu_ms": 23.81
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 168,
+      "requests": 500,
+      "rps": 11061.059815446217,
+      "server_cpu_ms": 41.33800000000009
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 159,
+      "requests": 500,
+      "rps": 11164.81586025509,
+      "server_cpu_ms": 24.419999999999888
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 177,
+      "requests": 500,
+      "rps": 11253.15088224703,
+      "server_cpu_ms": 23.788000000000032
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 172,
+      "requests": 500,
+      "rps": 11026.523464177295,
+      "server_cpu_ms": 40.80500000000009
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 161,
+      "requests": 500,
+      "rps": 11321.662586150776,
+      "server_cpu_ms": 23.884000000000015
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 173,
+      "requests": 500,
+      "rps": 11645.815803954336,
+      "server_cpu_ms": 24.398999999999948
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 133,
+      "requests": 500,
+      "rps": 11296.424690622558,
+      "server_cpu_ms": 31.78100000000006
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 131,
+      "requests": 500,
+      "rps": 11623.829715730177,
+      "server_cpu_ms": 23.167000000000048
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 171,
+      "requests": 500,
+      "rps": 11182.722032442733,
+      "server_cpu_ms": 22.930000000000117
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 134,
+      "requests": 500,
+      "rps": 11019.870501534582,
+      "server_cpu_ms": 32.999
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 161,
+      "requests": 500,
+      "rps": 11608.974898494025,
+      "server_cpu_ms": 22.41799999999983
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 171,
+      "requests": 500,
+      "rps": 11232.011232011231,
+      "server_cpu_ms": 24.100999999999928
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 145,
+      "requests": 500,
+      "rps": 10373.013567901746,
+      "server_cpu_ms": 16.688999999999954
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 163,
+      "requests": 500,
+      "rps": 11903.970574146595,
+      "server_cpu_ms": 21.585999999999885
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 145,
+      "requests": 500,
+      "rps": 9955.23449614587,
+      "server_cpu_ms": 18.155000000000143
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 141,
+      "requests": 500,
+      "rps": 10947.256948015987,
+      "server_cpu_ms": 15.712999999999866
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 126,
+      "requests": 500,
+      "rps": 11555.294580511378,
+      "server_cpu_ms": 32.410999999999746
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 172,
+      "requests": 500,
+      "rps": 11362.452860875877,
+      "server_cpu_ms": 22.946000000000133
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 177,
+      "requests": 500,
+      "rps": 10687.091037087283,
+      "server_cpu_ms": 21.3920000000003
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 149,
+      "requests": 500,
+      "rps": 10412.680562388876,
+      "server_cpu_ms": 36.424000000000014
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 131,
+      "requests": 500,
+      "rps": 10428.317052123335,
+      "server_cpu_ms": 22.60400000000007
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 464,
+      "requests": 500,
+      "rps": 20644.06084201096,
+      "server_cpu_ms": 19.40900000000001
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 491,
+      "requests": 500,
+      "rps": 20569.39542186143,
+      "server_cpu_ms": 33.67399999999976
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 543,
+      "requests": 500,
+      "rps": 19184.039125003696,
+      "server_cpu_ms": 31.437999999999853
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 504,
+      "requests": 500,
+      "rps": 20710.82963897006,
+      "server_cpu_ms": 35.08599999999973
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 484,
+      "requests": 500,
+      "rps": 20009.971368932565,
+      "server_cpu_ms": 46.87099999999988
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 500,
+      "requests": 500,
+      "rps": 19962.636332828573,
+      "server_cpu_ms": 27.253999999999667
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 566,
+      "requests": 500,
+      "rps": 18744.435480022312,
+      "server_cpu_ms": 31.468000000000274
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 543,
+      "requests": 500,
+      "rps": 20531.351373547408,
+      "server_cpu_ms": 33.75799999999973
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 578,
+      "requests": 500,
+      "rps": 19012.9727033793,
+      "server_cpu_ms": 32.35400000000021
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 537,
+      "requests": 500,
+      "rps": 19897.99016768673,
+      "server_cpu_ms": 34.11799999999987
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 626,
+      "requests": 500,
+      "rps": 18056.489728114404,
+      "server_cpu_ms": 32.79599999999982
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 574,
+      "requests": 500,
+      "rps": 19997.333155650365,
+      "server_cpu_ms": 45.50699999999974
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 514,
+      "requests": 500,
+      "rps": 19203.134443141364,
+      "server_cpu_ms": 33.28200000000025
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 614,
+      "requests": 500,
+      "rps": 19245.666116561377,
+      "server_cpu_ms": 33.60500000000055
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 507,
+      "requests": 500,
+      "rps": 19508.864340234595,
+      "server_cpu_ms": 47.19899999999999
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 598,
+      "requests": 500,
+      "rps": 19434.299416244172,
+      "server_cpu_ms": 33.18800000000044
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 518,
+      "requests": 500,
+      "rps": 19719.814564329346,
+      "server_cpu_ms": 32.82500000000033
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 614,
+      "requests": 500,
+      "rps": 19647.748870961757,
+      "server_cpu_ms": 44.47000000000001
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 611,
+      "requests": 500,
+      "rps": 19196.928737122747,
+      "server_cpu_ms": 31.197999999999837
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 566,
+      "requests": 500,
+      "rps": 19200.368401308588,
+      "server_cpu_ms": 36.003000000000455
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 590,
+      "requests": 500,
+      "rps": 20162.408198035173,
+      "server_cpu_ms": 42.962000000000614
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 447,
+      "requests": 500,
+      "rps": 21945.10432153967,
+      "server_cpu_ms": 17.13100000000045
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 476,
+      "requests": 500,
+      "rps": 20121.399647778926,
+      "server_cpu_ms": 17.879999999999896
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 470,
+      "requests": 500,
+      "rps": 20598.241313917322,
+      "server_cpu_ms": 18.608000000000402
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 486,
+      "requests": 500,
+      "rps": 20165.796727639703,
+      "server_cpu_ms": 19.444000000000017
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 530,
+      "requests": 500,
+      "rps": 20311.61428666951,
+      "server_cpu_ms": 22.345000000000503
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 522,
+      "requests": 500,
+      "rps": 19572.982504063253,
+      "server_cpu_ms": 16.341999999999857
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 457,
+      "requests": 500,
+      "rps": 22252.09838400366,
+      "server_cpu_ms": 26.959000000000177
+    },
+    {
+      "server": "Baseline",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 444,
+      "requests": 500,
+      "rps": 20863.795343860173,
+      "server_cpu_ms": 16.639999999999766
+    },
+    {
+      "server": "Kyna",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 539,
+      "requests": 500,
+      "rps": 19876.203847007455,
+      "server_cpu_ms": 24.396000000000306
+    },
+    {
+      "server": "Go",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 604,
+      "requests": 500,
+      "rps": 18452.08554327811,
+      "server_cpu_ms": 43.46399999999973
+    },
+    {
+      "server": "Rust",
+      "route": "health",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 749,
+      "requests": 500,
+      "rps": 18024.9733843243,
+      "server_cpu_ms": 35.27100000000027
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 201,
+      "requests": 500,
+      "rps": 7521.162596042991,
+      "server_cpu_ms": 36.60500000000022
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 207,
+      "requests": 500,
+      "rps": 7632.917720963426,
+      "server_cpu_ms": 65.93500000000007
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 224,
+      "requests": 500,
+      "rps": 8027.663327827694,
+      "server_cpu_ms": 40.38200000000014
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 195,
+      "requests": 500,
+      "rps": 6927.622541225694,
+      "server_cpu_ms": 38.305000000000256
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 198,
+      "requests": 500,
+      "rps": 7952.512936829945,
+      "server_cpu_ms": 64.13899999999995
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 232,
+      "requests": 500,
+      "rps": 7718.5407561490065,
+      "server_cpu_ms": 40.97500000000043
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 183,
+      "requests": 500,
+      "rps": 7773.28438755264,
+      "server_cpu_ms": 38.18599999999961
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 244,
+      "requests": 500,
+      "rps": 7239.508825967551,
+      "server_cpu_ms": 37.86600000000018
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 229,
+      "requests": 500,
+      "rps": 7885.258885429065,
+      "server_cpu_ms": 39.972999999999814
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 237,
+      "requests": 500,
+      "rps": 7380.641265835479,
+      "server_cpu_ms": 39.41600000000012
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 215,
+      "requests": 500,
+      "rps": 7145.766490642618,
+      "server_cpu_ms": 31.328999999999496
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 254,
+      "requests": 500,
+      "rps": 6785.97542459,
+      "server_cpu_ms": 63.87499999999946
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 2059,
+      "requests": 500,
+      "rps": 1742.1372606812108,
+      "server_cpu_ms": 50.42299999999944
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 547,
+      "requests": 500,
+      "rps": 3076.7227018070575,
+      "server_cpu_ms": 55.907999999999625
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 568,
+      "requests": 500,
+      "rps": 3009.451942206389,
+      "server_cpu_ms": 113.16099999999985
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 500,
+      "requests": 500,
+      "rps": 3665.2961513474083,
+      "server_cpu_ms": 60.04999999999949
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 256,
+      "requests": 500,
+      "rps": 6878.458248061086,
+      "server_cpu_ms": 31.53199999999945
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 242,
+      "requests": 500,
+      "rps": 7650.914362305622,
+      "server_cpu_ms": 55.87800000000076
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 243,
+      "requests": 500,
+      "rps": 7629.612816223609,
+      "server_cpu_ms": 36.775000000000446
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 209,
+      "requests": 500,
+      "rps": 7678.530636377423,
+      "server_cpu_ms": 35.43699999999905
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 221,
+      "requests": 500,
+      "rps": 7140.872184414794,
+      "server_cpu_ms": 58.45899999999915
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 196,
+      "requests": 500,
+      "rps": 7071.756590817033,
+      "server_cpu_ms": 32.94599999999992
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 178,
+      "requests": 500,
+      "rps": 8469.193309337286,
+      "server_cpu_ms": 27.56100000000039
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 196,
+      "requests": 500,
+      "rps": 8038.412809603087,
+      "server_cpu_ms": 27.808000000000277
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 161,
+      "requests": 500,
+      "rps": 9199.011356492285,
+      "server_cpu_ms": 31.051999999999857
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 194,
+      "requests": 500,
+      "rps": 7842.378604723837,
+      "server_cpu_ms": 29.499999999999638
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 162,
+      "requests": 500,
+      "rps": 8818.61433113015,
+      "server_cpu_ms": 26.44100000000016
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 205,
+      "requests": 500,
+      "rps": 8312.033746857012,
+      "server_cpu_ms": 56.834999999999525
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 191,
+      "requests": 500,
+      "rps": 7990.486079806163,
+      "server_cpu_ms": 29.211000000000098
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 179,
+      "requests": 500,
+      "rps": 8342.881343887344,
+      "server_cpu_ms": 26.715000000000266
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 193,
+      "requests": 500,
+      "rps": 8235.536339304097,
+      "server_cpu_ms": 52.73800000000062
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 1,
+      "connections": 500,
+      "p95_us": 168,
+      "requests": 500,
+      "rps": 8854.382925746313,
+      "server_cpu_ms": 31.481000000000314
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 877,
+      "requests": 500,
+      "rps": 14177.643778250196,
+      "server_cpu_ms": 44.23200000000005
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 971,
+      "requests": 500,
+      "rps": 11772.35791499769,
+      "server_cpu_ms": 97.46100000000001
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 907,
+      "requests": 500,
+      "rps": 12448.636304177151,
+      "server_cpu_ms": 44.05599999999943
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 919,
+      "requests": 500,
+      "rps": 12602.83122603493,
+      "server_cpu_ms": 41.88299999999945
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 968,
+      "requests": 500,
+      "rps": 12189.460987154722,
+      "server_cpu_ms": 93.18899999999974
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 881,
+      "requests": 500,
+      "rps": 13516.953760907201,
+      "server_cpu_ms": 40.06700000000052
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 1137,
+      "requests": 500,
+      "rps": 11690.198061180652,
+      "server_cpu_ms": 40.28200000000037
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 928,
+      "requests": 500,
+      "rps": 9452.8233220057,
+      "server_cpu_ms": 45.39200000000054
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 933,
+      "requests": 500,
+      "rps": 12512.329962753545,
+      "server_cpu_ms": 41.89799999999977
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 916,
+      "requests": 500,
+      "rps": 12357.719092287964,
+      "server_cpu_ms": 43.42899999999883
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 968,
+      "requests": 500,
+      "rps": 9507.94031865862,
+      "server_cpu_ms": 45.243000000000144
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 949,
+      "requests": 500,
+      "rps": 12042.87272323771,
+      "server_cpu_ms": 90.30500000000075
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 922,
+      "requests": 500,
+      "rps": 12398.333663955564,
+      "server_cpu_ms": 48.826000000000924
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 927,
+      "requests": 500,
+      "rps": 12487.733299579824,
+      "server_cpu_ms": 41.25900000000016
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 983,
+      "requests": 500,
+      "rps": 11634.287707139476,
+      "server_cpu_ms": 91.49600000000113
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 1043,
+      "requests": 500,
+      "rps": 11514.668248014439,
+      "server_cpu_ms": 46.55799999999921
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 875,
+      "requests": 500,
+      "rps": 12763.554313939683,
+      "server_cpu_ms": 41.237000000000634
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 1021,
+      "requests": 500,
+      "rps": 11236.028784728205,
+      "server_cpu_ms": 93.46500000000013
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 858,
+      "requests": 500,
+      "rps": 12776.423349138535,
+      "server_cpu_ms": 39.4129999999997
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 915,
+      "requests": 500,
+      "rps": 12362.989945600619,
+      "server_cpu_ms": 46.02399999999918
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 1022,
+      "requests": 500,
+      "rps": 11332.397322644072,
+      "server_cpu_ms": 94.68900000000069
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 989,
+      "requests": 500,
+      "rps": 12406.729618578176,
+      "server_cpu_ms": 42.682000000001
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 930,
+      "requests": 500,
+      "rps": 11797.971442632586,
+      "server_cpu_ms": 47.20700000000022
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 923,
+      "requests": 500,
+      "rps": 12129.261540234276,
+      "server_cpu_ms": 43.110000000000426
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 890,
+      "requests": 500,
+      "rps": 12721.756111213594,
+      "server_cpu_ms": 39.20099999999849
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 905,
+      "requests": 500,
+      "rps": 12652.048523541363,
+      "server_cpu_ms": 43.489000000001
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 878,
+      "requests": 500,
+      "rps": 12639.62839492519,
+      "server_cpu_ms": 40.260999999999214
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 987,
+      "requests": 500,
+      "rps": 11507.413651244813,
+      "server_cpu_ms": 92.28700000000067
+    },
+    {
+      "server": "Baseline",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 883,
+      "requests": 500,
+      "rps": 13164.67905025898,
+      "server_cpu_ms": 43.03700000000177
+    },
+    {
+      "server": "Kyna",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 877,
+      "requests": 500,
+      "rps": 13499.011197429787,
+      "server_cpu_ms": 42.88200000000053
+    },
+    {
+      "server": "Go",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 953,
+      "requests": 500,
+      "rps": 11710.538990907071,
+      "server_cpu_ms": 90.74000000000026
+    },
+    {
+      "server": "Rust",
+      "route": "echo",
+      "clients": 8,
+      "connections": 500,
+      "p95_us": 884,
+      "requests": 500,
+      "rps": 12607.876140224798,
+      "server_cpu_ms": 40.20400000000102
+    }
+  ]
+}

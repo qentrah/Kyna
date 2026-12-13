@@ -16,6 +16,13 @@ pub struct Session {
     #[cfg(feature = "interactive-gui")]
     gui: rt::GuiSession,
 }
+/// Distinguish rejected input from a checked submission that started executing.
+#[derive(Debug)]
+pub enum SubmissionError {
+    Check(frontend::Diagnostic),
+    Runtime(String),
+}
+
 impl Session {
     /// Register a checked Rust callback in this session's global namespace.
     pub fn register_host_function(
@@ -43,6 +50,25 @@ impl Session {
         Ok(())
     }
     pub fn submit(&mut self, input: &str) -> Result<(), String> {
+        self.submit_linked(input, true, None, |_, _| true)
+            .map_err(|error| match error {
+                SubmissionError::Check(diagnostic) => diagnostic.to_string(),
+                SubmissionError::Runtime(message) => message,
+            })
+    }
+
+    /// Append already linked source. Select initializers by their absolute byte
+    /// offset and the start of this submission. A type-only dependency can
+    /// become a runtime dependency after its declarations have been checked.
+    /// Supply the earliest deferred offset only when resuming such a dependency.
+    /// Check diagnostics use coordinates relative to the incoming source.
+    pub fn submit_linked(
+        &mut self,
+        input: &str,
+        implicit_terminator: bool,
+        deferred_from: Option<usize>,
+        mut initialize: impl FnMut(usize, usize) -> bool,
+    ) -> Result<(), SubmissionError> {
         #[cfg(feature = "interactive-gui")]
         let _active = self.gui.activate();
         let offset = self.source.len();
@@ -50,31 +76,45 @@ impl Session {
         let mut parsed = frontend::parse_with_hosts(&source, &self.hosts);
         // Insert a semicolon only for an incomplete, otherwise valid entry.
         // No code executes during either parse.
-        if parsed
-            .as_ref()
-            .is_err_and(|error| error.start == source.len() && error.message == "expected ';'")
+        if implicit_terminator
+            && parsed
+                .as_ref()
+                .is_err_and(|error| error.start == source.len() && error.message == "expected ';'")
         {
             source.push_str(";\n");
             parsed = frontend::parse_with_hosts(&source, &self.hosts);
         }
         let code = parsed.map_err(|mut d| {
             d.line = d.line.saturating_sub(self.source.lines().count());
-            d.to_string()
+            d.start = d.start.saturating_sub(offset);
+            d.end = d.end.saturating_sub(offset);
+            SubmissionError::Check(d)
         })?;
         let program = Rc::new(SessionProgram {
             code,
             hosts: self.hosts.clone(),
         });
-        let start = program.body_offsets.partition_point(|at| *at < offset);
+        let first = deferred_from.unwrap_or(offset).min(offset);
+        let start = program.body_offsets.partition_point(|at| *at < first);
         let mut frame = Frame::new(program.clone(), &self.globals, 0);
         self.source = source;
-        match guarded(|| frame.statements(&program.body[start..])) {
+        match guarded(|| {
+            for (&at, statement) in program.body_offsets[start..]
+                .iter()
+                .zip(&program.body[start..])
+            {
+                if initialize(at, offset) {
+                    frame.statement(statement)?;
+                }
+            }
+            Ok(())
+        }) {
             Flow::Next => Ok(()),
-            Flow::Throw(error) => Err(format!(
+            Flow::Throw(error) => Err(SubmissionError::Runtime(format!(
                 "{}: {}",
                 rt::member(error.clone(), "code"),
                 rt::member(error, "message")
-            )),
+            ))),
             _ => unreachable!("the checker forbids top-level transfers"),
         }
     }

@@ -1,0 +1,676 @@
+use kyna_services::Data as ServiceData;
+
+fn service_result<T>(result: kyna_services::Result<T>) -> T {
+    result.unwrap_or_else(|(code, message)| fail(code, &message))
+}
+fn service_value(data: ServiceData) -> Value {
+    match data {
+        ServiceData::Null => Null.into(),
+        ServiceData::Bool(b) => b.into(),
+        ServiceData::Number(n) => n
+            .as_i64()
+            .map(Value::Int)
+            .unwrap_or_else(|| Float(n.as_f64().unwrap()).into()),
+        ServiceData::String(s) => Value::Text(s.into()),
+        ServiceData::Array(v) => array(v.into_iter().map(service_value).collect()).into(),
+        ServiceData::Object(v) => object(
+            v.into_iter()
+                .map(|(k, v)| (k.into(), service_value(v)))
+                .collect(),
+        )
+        .into(),
+    }
+}
+
+pub fn service_toml_parse(s: Text) -> Object {
+    Object::from_value(service_value(service_result(kyna_services::toml_parse(&s))))
+}
+pub fn service_toml_stringify(o: Object) -> Text {
+    let data = service_data(&o.into()).unwrap_or_else(|(_, m)| fail("KFORMAT1002", &m));
+    service_result(kyna_services::toml_stringify(&data)).into()
+}
+pub fn service_xml_parse(s: Text) -> Object {
+    Object::from_value(service_value(service_result(kyna_services::xml_parse(&s))))
+}
+pub fn service_xml_stringify(o: Object) -> Text {
+    let data = service_data(&o.into()).unwrap_or_else(|(_, m)| fail("KFORMAT1102", &m));
+    service_result(kyna_services::xml_stringify(&data)).into()
+}
+
+fn service_request(url: Text, options: Object) -> kyna_services::Result<Object> {
+    let data = kyna_services::fetch(&url, &service_data(&options.into())?)?;
+    let body: Text = data["__kynaResponseBody"].as_str().unwrap().into();
+    let response = Object::from_value(service_value(data));
+    let text = body.clone();
+    // Allocating a closure may collect the heap and inspect this response.
+    let read_text = closure(0, vec![], move |_, _, _, _| Value::Text(text.clone()));
+    let read_json = closure(0, vec![], move |_, _, _, _| {
+        service_json_parse(body.clone())
+    });
+    response.0.borrow_mut().insert("text".into(), read_text);
+    response.0.borrow_mut().insert("json".into(), read_json);
+    Ok(response)
+}
+pub fn service_fetch_url(url: Text) -> Object {
+    service_fetch(url, object(vec![]))
+}
+pub fn service_fetch(url: Text, options: Object) -> Object {
+    service_result(service_request(url, options))
+}
+pub fn service_try_url(url: Text) -> Object {
+    service_try_fetch(url, object(vec![]))
+}
+pub fn service_try_fetch(url: Text, options: Object) -> Object {
+    let (ok, response, error) = match service_request(url, options) {
+        Ok(r) => (member(r.clone().into(), "ok"), r.into(), Null.into()),
+        Err((code, msg)) => (
+            false.into(),
+            Null.into(),
+            instance(
+                "Error",
+                vec![
+                    ("code".into(), Value::Text(code.into())),
+                    ("message".into(), Value::Text(msg.into())),
+                    ("cause".into(), Null.into()),
+                ],
+                vec![],
+            )
+            .into(),
+        ),
+    };
+    object(vec![
+        ("ok".into(), ok),
+        ("response".into(), response),
+        ("error".into(), error),
+    ])
+}
+pub fn service_response_text(o: Object) -> Text {
+    let fields = o.0.borrow();
+    match (
+        fields.get("__kynaResponse"),
+        fields.get("__kynaResponseBody"),
+    ) {
+        (Some(Value::Bool(true)), Some(Value::Text(body))) => body.clone(),
+        _ => fail("KNET2100", "responseText requires a fetch response"),
+    }
+}
+pub fn service_response_json(o: Object) -> Value {
+    service_json_parse(service_response_text(o))
+}
+pub fn service_http_get(url: Text) -> Text {
+    service_response_text(service_fetch_url(url))
+}
+pub fn service_parse_ip(text: Text) -> Value {
+    kyna_services::parse_ip(&text)
+        .map(|v| Value::Text(v.into()))
+        .unwrap_or_else(|| Null.into())
+}
+pub fn service_db_transaction(s: Text, steps: Array) -> Object {
+    let values = service_data(&steps.into()).unwrap_or_else(|(_, m)| fail("KDB1002", &m));
+    Object::from_value(service_value(service_result(kyna_services::transaction(
+        &s, &values,
+    ))))
+}
+pub fn service_db(s: Text, sql: Text) -> Object {
+    service_db_params(s, sql, array(vec![]))
+}
+pub fn service_db_params(s: Text, sql: Text, params: Array) -> Object {
+    let values = service_data(&params.into()).unwrap_or_else(|(_, m)| fail("KDB1002", &m));
+    Object::from_value(service_value(service_result(kyna_services::query(
+        &s, &sql, &values,
+    ))))
+}
+
+pub fn service_hmac_sha256(key: Text, message: Text) -> Text {
+    kyna_services::hmac_sha256(&key, &message).into()
+}
+
+pub fn service_verify_hmac_sha256(key: Text, message: Text, tag: Text) -> bool {
+    kyna_services::verify_hmac_sha256(&key, &message, &tag)
+}
+
+pub fn service_sha256(source: Text) -> Text {
+    kyna_services::sha256(&source).into()
+}
+
+fn structured_log(level: &str, message: Text, fields: Option<Value>) -> Null {
+    let message = service_json_stringify(message.into());
+    if let Some(value) = fields {
+        let fields = service_json_stringify(value);
+        println!("{{\"level\":\"{level}\",\"msg\":{message},\"fields\":{fields}}}");
+    } else {
+        println!("{{\"level\":\"{level}\",\"msg\":{message}}}");
+    }
+    Null
+}
+pub fn service_info(message: Text) -> Null {
+    structured_log("info", message, None)
+}
+pub fn service_warn(message: Text) -> Null {
+    structured_log("warn", message, None)
+}
+pub fn service_error(message: Text) -> Null {
+    structured_log("error", message, None)
+}
+pub fn service_info_fields(message: Text, fields: Value) -> Null {
+    structured_log("info", message, Some(fields))
+}
+pub fn service_warn_fields(message: Text, fields: Value) -> Null {
+    structured_log("warn", message, Some(fields))
+}
+pub fn service_error_fields(message: Text, fields: Value) -> Null {
+    structured_log("error", message, Some(fields))
+}
+
+pub fn service_reply_options(body: Value, options: Object) -> Object {
+    let fields = options.0.borrow();
+    let status = fields.get("status").cloned().unwrap_or(Value::Int(200));
+    let headers = fields.get("headers").cloned();
+    drop(fields);
+    service_reply_fields(body, status, headers)
+}
+pub fn service_reply(body: Value) -> Object {
+    service_reply_fields(body, Value::Int(200), None)
+}
+
+fn service_reply_fields(body: Value, status: Value, headers: Option<Value>) -> Object {
+    thread_local! {
+        static KEYS: [Text; 3] = ["status", "headers", "body"].map(Text::from);
+    }
+    let [status_key, headers_key, body_key] = KEYS.with(Clone::clone);
+    let mut fields = BTreeMap::new();
+    fields.insert(status_key, status);
+    fields.insert(
+        headers_key,
+        headers.unwrap_or_else(|| make_object(BTreeMap::new(), None).into()),
+    );
+    fields.insert(body_key, body);
+    make_object(fields, None)
+}
+
+fn service_response(status: i64, body: Text, key: &str, value: Text) -> Object {
+    let mut headers = BTreeMap::new();
+    headers.insert(key.into(), value.into());
+    service_reply_fields(
+        body.into(),
+        status.into(),
+        Some(make_object(headers, None).into()),
+    )
+}
+pub fn service_reply_json_status(value: Value, status: i64) -> Object {
+    service_response(
+        status,
+        service_json_stringify(value),
+        "content-type",
+        "application/json; charset=utf-8".into(),
+    )
+}
+pub fn service_reply_json(value: Value) -> Object {
+    service_reply_json_status(value, 200)
+}
+pub fn service_redirect_status(url: Text, status: i64) -> Object {
+    service_response(status, "".into(), "location", url)
+}
+pub fn service_redirect(url: Text) -> Object {
+    service_redirect_status(url, 302)
+}
+
+fn service_fields(fields: kyna_services::server::Fields) -> Value {
+    // The host map is already sorted. Insert from the end to avoid scanning
+    // existing keys in the common single-node map.
+    let mut values = BTreeMap::new();
+    for (key, value) in fields.into_iter().rev() {
+        values.insert(key.into(), Value::Text(value.into()));
+    }
+    make_object(values, None).into()
+}
+
+enum ServiceBody {
+    Static(&'static str),
+    Shared(Text),
+    Owned(String),
+}
+
+impl AsRef<str> for ServiceBody {
+    fn as_ref(&self) -> &str {
+        match self {
+            Self::Static(text) => text,
+            Self::Shared(text) => text,
+            Self::Owned(text) => text,
+        }
+    }
+}
+
+type ServiceReply = kyna_services::server::Outgoing<ServiceBody>;
+
+fn service_outgoing(value: Value) -> ServiceReply {
+    let o = match value {
+        Value::Object(o) => o,
+        Value::Text(text) => return ServiceReply::new(200, ServiceBody::Shared(text)),
+        other => return ServiceReply::new(200, ServiceBody::Owned(other.to_string())),
+    };
+    let fields = o.0.borrow();
+    let status = if let Some(Value::Int(n)) = fields.get("status") {
+        *n
+    } else {
+        200
+    };
+    let status = u16::try_from(status)
+        .ok()
+        .filter(|n| (100..=599).contains(n))
+        .unwrap_or(500);
+    let body = match fields.get("body") {
+        Some(Value::Text(text)) => ServiceBody::Shared(text.clone()),
+        Some(other) => ServiceBody::Owned(other.to_string()),
+        None => ServiceBody::Owned(String::new()),
+    };
+    let mut reply = ServiceReply::new(status, body);
+    if let Some(Value::Object(headers)) = fields.get("headers") {
+        for (key, value) in headers.0.borrow().iter() {
+            match value {
+                Value::Text(text) => {
+                    reply.headers.insert(key.to_string(), text.to_string());
+                }
+                Value::Array(values) => {
+                    for item in values.0.borrow().iter() {
+                        if let Value::Text(text) = item {
+                            reply
+                                .repeated_headers
+                                .push((key.to_string(), text.to_string()));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    reply
+}
+
+#[test]
+fn http_reply_shares_text_and_formats_other_values() {
+    let text: Text = "Kyna\0λ".into();
+    let direct = service_outgoing(Value::Text(text.clone()));
+    let wrapped = service_outgoing(service_reply(Value::Text(text.clone())).into());
+    for reply in [direct, wrapped] {
+        assert_eq!(reply.body.as_ref(), &*text);
+        assert_eq!(reply.body.as_ref().as_ptr(), text.as_ptr());
+    }
+    let number = service_outgoing(service_reply(Value::Int(42)).into());
+    assert_eq!(number.body.as_ref(), "42");
+    let empty = service_outgoing(object(vec![]).into());
+    assert_eq!(empty.body.as_ref(), "");
+}
+
+#[derive(Clone)]
+enum ServiceRoute {
+    Mount(Rc<kyna_services::StaticFiles>),
+    Handler(ServiceHandler),
+}
+
+#[derive(Clone)]
+struct ServiceHandler {
+    streaming: bool,
+    method: &'static str,
+    pattern: Text,
+    handler: Value,
+}
+
+impl TraceCapture for RefCell<Rc<Vec<ServiceRoute>>> {
+    fn visit_values(&self, visit: &mut dyn FnMut(&Value)) {
+        let routes = self.borrow();
+        // A dispatch snapshot shares the vector's handler references. Keep those
+        // references external roots until the snapshot drops or a write splits it.
+        if Rc::strong_count(&routes) > 1 {
+            return;
+        }
+        for route in routes.iter() {
+            if let ServiceRoute::Handler(route) = route {
+                visit(&route.handler);
+            }
+        }
+    }
+
+    fn clear(&self) {
+        self.take();
+    }
+}
+
+impl ServiceHandler {
+    fn params(&self, path: &str) -> Option<kyna_services::server::Fields> {
+        if self.pattern.as_ref() == path && !path.contains(':') {
+            return Some(BTreeMap::new());
+        }
+        kyna_services::server::route_params(&self.pattern, path)
+    }
+}
+
+fn service_request_object(
+    incoming: &mut kyna_services::server::Incoming,
+    route: &ServiceHandler,
+) -> Object {
+    // Only immutable keys are shared. Handlers can retain and mutate request objects.
+    thread_local! {
+        static KEYS: [Text; 7] = ["method", "path", "headers", "query", "body", "text", "json"].map(Text::from);
+    }
+    let [method_key, path_key, headers_key, query_key, body_key, text_key, json_key] =
+        KEYS.with(Clone::clone);
+    let body: Text = if incoming.body.is_empty() {
+        Text::default()
+    } else {
+        std::mem::take(&mut incoming.body).into()
+    };
+    let text = body.clone();
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        text_key,
+        closure(0, vec![], move |_, _, _, args| {
+            arity(0, args.len());
+            text.clone().into()
+        }),
+    );
+    fields.insert(
+        query_key,
+        service_fields(std::mem::take(&mut incoming.query)),
+    );
+    let path = if incoming.path == route.pattern.as_ref() {
+        route.pattern.clone()
+    } else {
+        incoming.path.as_str().into()
+    };
+    fields.insert(path_key, Value::Text(path));
+    fields.insert(method_key, Value::Text(incoming.method.as_str().into()));
+    fields.insert(body_key, body.clone().into());
+    fields.insert(
+        json_key,
+        closure(0, vec![], move |_, _, _, args| {
+            arity(0, args.len());
+            service_json_parse(body.clone())
+        }),
+    );
+    fields.insert(
+        headers_key,
+        service_fields(std::mem::take(&mut incoming.headers)),
+    );
+    if let Some(stream) = incoming.stream.take() {
+        let remaining = stream.clone();
+        let summary = closure(0, vec![], move |_, _, _, args| {
+            arity(0, args.len());
+            let (bytes, checksum) = service_result(remaining.read_summary());
+            object(vec![
+                ("bytes".into(), Value::Int(bytes as i64)),
+                ("checksum".into(), Value::Int(checksum as i64)),
+            ])
+            .into()
+        });
+        let read = closure(0, vec![], move |_, _, _, args| {
+            arity(0, args.len());
+            let bytes = service_result(stream.read_chunk());
+            Value::Array(array(
+                bytes.into_iter().map(|b| Value::Int(b.into())).collect(),
+            ))
+        });
+        fields.insert("readChunk".into(), read);
+        fields.insert("readSummary".into(), summary);
+    }
+    make_object(fields, None)
+}
+
+fn service_dispatch(
+    g: &Globals,
+    depth: usize,
+    routes: &[ServiceRoute],
+    mut incoming: kyna_services::server::Incoming,
+) -> ServiceReply {
+    use kyna_services::server::Outgoing;
+    // Materialize the request only for the first matching handler. All middleware
+    // and the final handler still receive the same mutable object.
+    let mut request = None;
+    for entry in routes {
+        let route = match entry {
+            ServiceRoute::Mount(files) => {
+                if matches!(incoming.method.as_str(), "GET" | "HEAD") {
+                    if let Some(reply) = files.lookup(&incoming.path) {
+                        return reply.map_body(ServiceBody::Owned);
+                    }
+                }
+                continue;
+            }
+            ServiceRoute::Handler(route) => route,
+        };
+        let params = if route.method == "*" {
+            None
+        } else {
+            if route.method != incoming.method {
+                continue;
+            }
+            let Some(params) = route.params(&incoming.path) else {
+                continue;
+            };
+            // Middleware may mutate and retain the request. Only an untouched,
+            // buffered request can transfer its fields straight to the reply.
+            if request.is_none() && !route.streaming && incoming.stream.is_none() {
+                if let Value::Function(id, 1, _) = &route.handler {
+                    if let Some(body) = direct_http_body(*id, &mut incoming) {
+                        return match guard(|| {
+                            check_call_depth(depth + 1);
+                            Flow::Next
+                        }) {
+                            Flow::Next => Outgoing::new(200, body),
+                            _ => Outgoing::new(500, ServiceBody::Static("internal server error")),
+                        };
+                    }
+                }
+            }
+            Some(service_fields(params))
+        };
+        let request = request.get_or_insert_with(|| service_request_object(&mut incoming, route));
+        if let Some(params) = params {
+            thread_local! { static PARAMS: Text = "params".into(); }
+            request
+                .0
+                .borrow_mut()
+                .insert(PARAMS.with(Clone::clone), params);
+        }
+        match guard(|| {
+            Flow::Return(invoke(
+                g,
+                route.handler.clone(),
+                depth + 1,
+                vec![request.clone().into()],
+            ))
+        }) {
+            Flow::Return(Value::Null(_)) if route.method == "*" => (),
+            Flow::Return(value) => return service_outgoing(value),
+            _ => return Outgoing::new(500, ServiceBody::Static("internal server error")),
+        }
+    }
+    Outgoing::new(404, ServiceBody::Static("not found"))
+}
+
+#[test]
+fn http_dispatch_preserves_middleware_mutations_and_retained_requests() {
+    let globals = Globals::default();
+    let middleware = closure(1, vec![], |_, globals, _, args| {
+        let Value::Object(request) = &args[0] else {
+            panic!()
+        };
+        request.0.borrow_mut().insert("body".into(), Value::Int(42));
+        globals.set(0, args[0].clone());
+        Null.into()
+    });
+    let handler = closure(1, vec![], |_, globals, _, args| {
+        assert!(globals.get(0) == args[0]);
+        assert!(matches!(member(args[0].clone(), "body"), Value::Int(42)));
+        member(args[0].clone(), "path")
+    });
+    let route = |method, pattern: &str, handler| {
+        ServiceRoute::Handler(ServiceHandler {
+            streaming: false,
+            method,
+            pattern: pattern.into(),
+            handler,
+        })
+    };
+    let routes = [route("*", "*", middleware), route("GET", "/items", handler)];
+    let mut retained = None;
+    for path in ["/items", "/items/"] {
+        let incoming = kyna_services::server::Incoming {
+            method: "GET".into(),
+            path: path.into(),
+            headers: BTreeMap::new(),
+            query: BTreeMap::new(),
+            body: String::new(),
+            stream: None,
+        };
+        let reply = service_dispatch(&globals, 0, &routes, incoming);
+        assert_eq!(reply.body.as_ref(), path);
+        if let Some(previous) = retained.replace(globals.get(0)) {
+            assert!(previous != globals.get(0));
+            assert_eq!(member(previous, "path").to_string(), "/items");
+        }
+    }
+}
+
+pub fn service_server() -> Object {
+    service_server_options(object(vec![]))
+}
+pub fn service_server_options(options: Object) -> Object {
+    let fields = options.0.borrow();
+    let host = std::env::var("KYNA_SERVER_HOST")
+        .ok()
+        .unwrap_or_else(|| match fields.get("host") {
+            Some(Value::Text(addr)) => addr.to_string(),
+            _ => "127.0.0.1".to_owned(),
+        });
+    let port = if let Ok(value) = std::env::var("KYNA_SERVER_PORT") {
+        value
+            .parse::<u16>()
+            .ok()
+            .filter(|&n| n != 0)
+            .unwrap_or_else(|| {
+                fail(
+                    "KHTTP1104",
+                    "KYNA_SERVER_PORT must be an integer from 1 to 65535",
+                )
+            })
+    } else if let Some(Value::Int(n)) = fields.get("port") {
+        u16::try_from(*n).unwrap_or_else(|_| fail("KHTTP1104", "invalid server port"))
+    } else {
+        3000
+    };
+    let workers = match fields.get("workers") {
+        Some(Value::Int(n @ 1..=64)) => *n as usize,
+        None => 1,
+        _ => fail("KHTTP1106", "workers must be between 1 and 64"),
+    };
+    let routes = Rc::new(RefCell::new(Rc::new(Vec::<ServiceRoute>::new())));
+    // Each server method owns the same table. Count each handler edge only once.
+    let routes_id = track_capture(&routes);
+    let has_streams = Rc::new(std::cell::Cell::new(false));
+    let mut server = Vec::new();
+    for (key, method) in [
+        ("get", "GET"),
+        ("post", "POST"),
+        ("postStream", "POST"),
+        ("put", "PUT"),
+        ("patch", "PATCH"),
+        ("delete", "DELETE"),
+        ("use", "*"),
+    ] {
+        let routes = routes.clone();
+        let has_streams = has_streams.clone();
+        let middleware = method == "*";
+        let count = if middleware { 1 } else { 2 };
+        server.push((
+            key.into(),
+            closure(count, vec![routes_id], move |_, _, _, args| {
+                let invalid = || {
+                    if middleware {
+                        fail("KHTTP1102", "app.use expects a middleware function")
+                    } else {
+                        fail("KHTTP1101", "route registration expects a path and handler")
+                    }
+                };
+                if args.len() != count {
+                    invalid();
+                }
+                let pattern = if middleware {
+                    "*".into()
+                } else if let Value::Text(path) = &args[0] {
+                    path.clone()
+                } else {
+                    invalid();
+                    unreachable!()
+                };
+                let handler = args[count - 1].clone();
+                if !matches!(
+                    handler,
+                    Value::Function(..) | Value::Bound(..) | Value::Closure(..)
+                ) {
+                    invalid();
+                }
+                if key == "postStream" {
+                    has_streams.set(true);
+                }
+                Rc::make_mut(&mut *routes.borrow_mut()).push(ServiceRoute::Handler(
+                    ServiceHandler {
+                        streaming: key == "postStream",
+                        method,
+                        pattern,
+                        handler,
+                    },
+                ));
+                Null.into()
+            }),
+        ));
+    }
+    let mounts = routes.clone();
+    server.push((
+        "mount".into(),
+        closure(2, vec![routes_id], move |_, _, _, args| {
+            let [Value::Text(prefix), Value::Text(directory)] = args.as_slice() else {
+                fail("KHTTP1105", "app.mount expects a URL prefix and directory");
+            };
+            let files = service_result(kyna_services::StaticFiles::load(prefix, directory));
+            Rc::make_mut(&mut *mounts.borrow_mut()).push(ServiceRoute::Mount(Rc::new(files)));
+            Null.into()
+        }),
+    ));
+    server.push((
+        "listen".into(),
+        closure(0, vec![routes_id], move |_, g, depth, args| {
+            if !args.is_empty() {
+                fail("KHTTP1103", "app.listen expects no arguments")
+            }
+            service_result(kyna_services::server::listen_with_workers(
+                &host,
+                port,
+                workers,
+                SERVICE_ENTRY,
+                |method, path| {
+                    has_streams.get()
+                        && method == "POST"
+                        && routes
+                            .borrow()
+                            .iter()
+                            .find_map(|entry| {
+                                let ServiceRoute::Handler(route) = entry else {
+                                    return None;
+                                };
+                                (route.method == method && route.params(path).is_some())
+                                    .then_some(route.streaming)
+                            })
+                            .unwrap_or(false)
+                },
+                |incoming| {
+                    // A handler may register another route, which applies to subsequent requests.
+                    let snapshot = routes.borrow().clone();
+                    service_dispatch(g, depth, &snapshot, incoming)
+                },
+            ));
+            Null.into()
+        }),
+    ));
+    object(server)
+}

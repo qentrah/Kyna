@@ -104,7 +104,12 @@ def invoke(binary, mode, file):
 
 def recorded_cases():
     for item in json.loads(Path(__file__).with_name('reference_cases.json').read_text(encoding='utf-8')):
-        yield item['origin'], item['mode'], item['source'], (item['exit'], item['stdout'], item['codes'])
+        # Preserve historical inputs and outcomes when a stricter contract
+        # deliberately rejects a former success. Require the new diagnostic.
+        expected = (item['exit'], item['stdout'], item['codes'])
+        if 'current_error' in item:
+            expected = (1, '', [item['current_error']])
+        yield item['origin'], item['mode'], item['source'], expected
 
 
 def live_cases(root, reference, file):

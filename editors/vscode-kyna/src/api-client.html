@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-NONCE'; script-src 'nonce-NONCE'">
+<style nonce="NONCE">
+*{box-sizing:border-box}body{max-width:72rem;margin:auto;padding:clamp(12px,4vw,48px);color:var(--vscode-foreground);font-family:var(--vscode-font-family)}h1{font-size:1.5rem}small,label{display:block;margin-bottom:.5rem}.bar,nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}.bar input{flex:1;min-width:10ch}input,select,textarea,button{font:inherit;padding:.55rem;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,transparent)}textarea{width:100%;min-height:9rem;font-family:var(--vscode-editor-font-family)}button{cursor:pointer}button[aria-pressed=true]{border-bottom:2px solid var(--vscode-focusBorder)}#send{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}section{padding:1rem 0;border-top:1px solid var(--vscode-panel-border)}pre{overflow:auto;max-height:45vh;white-space:pre-wrap;overflow-wrap:anywhere}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:1px solid var(--vscode-focusBorder)}
+
+body{max-width:80rem}header,.response-heading,.section-title{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+header h1{font-size:1.15rem}header button{color:var(--vscode-textLink-foreground);background:transparent}
+.bar{gap:0;border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:5px;overflow:hidden}
+.bar select{color:var(--vscode-charts-green);font-weight:650}.bar input,pre,textarea,.pair input{font-family:var(--vscode-editor-font-family)}
+.bar #send{padding-inline:1.6rem;font-weight:600}nav{gap:.3rem;margin-bottom:0}nav button{background:transparent;color:var(--vscode-descriptionForeground);border-bottom:2px solid transparent}nav button[aria-pressed=true]{color:var(--vscode-foreground);border-bottom-color:var(--vscode-charts-orange)}
+.pair,.table-head{display:grid;grid-template-columns:2rem minmax(5rem,2fr) minmax(5rem,3fr) 2rem;align-items:center;gap:2px}
+.pair input{width:100%;min-width:0}.pair input[type=checkbox]{accent-color:var(--vscode-focusBorder)}
+.pair button{background:transparent}.table-head{color:var(--vscode-descriptionForeground);padding-block:.5rem}
+.section-title h2,.response-heading h2{font-size:1rem}.response-heading{border-top:1px solid var(--vscode-panel-border);margin-top:1rem}
+#status{font-family:var(--vscode-editor-font-family)}#fields label{display:grid;grid-template-columns:minmax(5rem,1fr) 3fr;align-items:center}
+@media(max-width:480px){body{padding:10px}.bar #send{padding-inline:.7rem}header{flex-wrap:wrap}.bar input{min-width:4ch}.pair,.table-head{grid-template-columns:1.5rem minmax(3rem,2fr) minmax(3rem,3fr) 2rem}}
+</style></head><body>
+<header><div><h1 id="heading">API request</h1><small id="base"></small></div><button id="handler" hidden></button></header>
+<div class="bar"><select id="method" aria-label="HTTP method"></select><input id="path" aria-label="Request path"><button id="send" disabled>Send</button></div>
+<nav aria-label="Request options"></nav>
+<section id="params"><h2>Path parameters</h2><div id="fields"></div></section>
+<section id="query" hidden><div class="section-title"><h2>Query parameters</h2><button id="queryAdd">Add row</button></div><div class="table-head" aria-hidden="true"><span></span><span>Key</span><span>Value</span></div><div id="queryRows"></div></section>
+<section id="headers" hidden><div class="section-title"><h2>Request headers</h2><button id="headersAdd">Add row</button></div><div class="table-head" aria-hidden="true"><span></span><span>Key</span><span>Value</span></div><div id="headersRows"></div></section>
+<section id="body" hidden><label for="bodyInput">JSON body</label><textarea id="bodyInput" placeholder='{"title": "New ticket"}'></textarea><small id="hint" role="status"></small></section>
+<div class="response-heading"><h2>Response</h2><p id="status" role="status">Ready</p></div><pre id="output"></pre><details hidden id="metadata"><summary>Response headers</summary><pre id="responseHeaders"></pre></details>
+<script nonce="NONCE">
+const api = acquireVsCodeApi();
+const el = id => document.getElementById(id);
+const values = Object.create(null);
+function addRow(id, focus) {
+  const row = document.createElement('div');
+  row.className = 'pair';
+  const enabled = document.createElement('input');
+  enabled.type = 'checkbox'; enabled.checked = true; enabled.setAttribute('aria-label', 'Include row');
+  const key = document.createElement('input'), value = document.createElement('input');
+  key.setAttribute('aria-label', id + ' key'); value.setAttribute('aria-label', id + ' value');
+  const remove = document.createElement('button');
+  remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove row');
+  remove.onclick = () => row.remove();
+  row.append(enabled, key, value, remove); el(id + 'Rows').append(row);
+  if (focus) key.focus();
+}
+function pairs(id) {
+  const result = [];
+  for (const row of el(id + 'Rows').children) {
+    const [enabled, key, value] = row.querySelectorAll('input');
+    if (!enabled.checked || (!key.value.trim() && !value.value)) continue;
+    if (!key.value.trim()) {
+      selectTab(id); key.focus(); throw Error('Enter a key for the ' + id + ' value.');
+    }
+    if (id === 'headers' && !/^[!#$%&'*+.^_`|~A-Za-z0-9-]+$/.test(key.value.trim())) {
+      selectTab(id); key.focus(); throw Error('Enter a valid HTTP header name.');
+    }
+    result.push([key.value.trim(), value.value]);
+  }
+  return result;
+}
+for (const id of ['query','headers']) {
+  el(id + 'Add').onclick = () => addRow(id, true);
+  addRow(id, false);
+}
+el('handler').onclick = () => api.postMessage({ type:'handler' });
+function parameters() {
+  const names = [...new Set(Array.from(el('path').value.split(/[?#]/)[0].matchAll(/(?:^|\/):([\w]+)/g), m => m[1]))];
+  el('fields').replaceChildren();
+  for (const name of names) {
+    const label = document.createElement('label'), input = document.createElement('input');
+    label.textContent = name + ' ';
+    input.value = values[name] || '';
+    input.oninput = () => values[name] = input.value;
+    label.append(input); el('fields').append(label);
+  }
+  if (!names.length) el('fields').textContent = 'No path parameters.';
+}
+function validate() {
+  const input = el('bodyInput');
+  input.disabled = ['GET','HEAD'].includes(el('method').value);
+  let hint = input.disabled ? 'This method sends no body.' : '';
+  let invalid = false;
+  if (!input.disabled && input.value.trim()) {
+    try { JSON.parse(input.value); } catch (error) { hint = error.message; invalid = true; }
+  }
+  input.setAttribute('aria-invalid', String(invalid));
+  el('hint').textContent = hint;
+  return !invalid;
+}
+function selectTab(id) {
+  for (const button of document.querySelectorAll('nav button')) {
+    const active = id === button.dataset.id;
+    button.setAttribute('aria-pressed', String(active));
+    el(button.dataset.id).hidden = !active;
+  }
+}
+for (const [id, title] of [['params','Params'],['query','Query'],['headers','Headers'],['body','Body']]) {
+  const button = document.createElement('button');
+  button.textContent = title; button.dataset.id = id; button.onclick = () => selectTab(id);
+  document.querySelector('nav').append(button);
+}
+el('path').oninput = parameters;
+el('bodyInput').oninput = validate;
+el('method').onchange = validate;
+el('send').onclick = () => {
+  if (!validate()) { selectTab('body'); el('bodyInput').focus(); return; }
+  let query, headers;
+  try {
+    query = new URLSearchParams(pairs('query')).toString();
+    headers = pairs('headers').map(pair => pair.join(': ')).join('\n');
+  } catch (error) { el('status').textContent = error.message; return; }
+  el('send').disabled = true; el('status').textContent = 'Sending…';
+  el('output').textContent = ''; el('metadata').hidden = true;
+  api.postMessage({ type:'send', method:el('method').value, path:el('path').value, params:values,
+    query, headers, body:el('bodyInput').value });
+};
+window.addEventListener('message', ({data}) => {
+  if (data.type === 'init') {
+    el('heading').textContent = data.handler ? data.method + ' ' + data.path : 'New request';
+    el('handler').hidden = !data.handler;
+    el('handler').textContent = data.handler ? 'Open ' + data.handler + ' ↗' : '';
+    for (const method of data.methods) el('method').add(new Option(method,method));
+    el('method').value = data.method; el('base').textContent = data.base; el('path').value = data.path;
+    parameters(); validate(); selectTab(data.path.includes('/:') || ['GET','HEAD'].includes(data.method) ? 'params' : 'body');
+  } else {
+    el('status').textContent = data.status; el('output').textContent = data.body || '';
+    el('metadata').hidden = !data.headers; el('responseHeaders').textContent = data.headers || '';
+  }
+  el('send').disabled = false;
+});
+api.postMessage({type:'ready'});
+</script></body></html>

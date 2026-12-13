@@ -61,6 +61,8 @@ def main():
     ]
     for source, code in cases: check(source, code)
     for source in [
+        'intf Base {} intf Named<T> extends Base { name?: str; value: T; (a: int): str; [key: str]: int; }',
+        'intf WithOptional { required: int; optional?: str; } class Slim implements WithOptional { public required: int = 0; }',
         'var x: int? = null; var y: int? = 1;',
         'var minimum:int = -9223372036854775808;',
         'switch(9223372036854775807){case 9223372036854775806:{} case 9223372036854775807:{}}',

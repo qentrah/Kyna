@@ -1,0 +1,9 @@
+const data = "{\"done\":false,\"title\":\"Task 猫\",\"values\":[1,2,3,4,5]}";
+const count = argInt(0);
+var checksum = 0;
+loop (var i = 0; i < count; i = i + 1) {
+    const encoded = jsonStringify(jsonParse(data));
+    if (encoded != data) { error("bad JSON"); }
+    checksum = checksum + 1;
+}
+print(checksum);

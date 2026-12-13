@@ -1,0 +1,4 @@
+# Shape of the JSON returned by GET /health.
+export intf HealthStatus {
+    status: str;
+}

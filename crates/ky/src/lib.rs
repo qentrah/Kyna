@@ -20,7 +20,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json] [--types]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky create [directory] [--template default|backend] [--no-git]\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Check,
@@ -39,6 +39,8 @@ struct Options {
     overlay: Option<PathBuf>,
     module_paths: Vec<PathBuf>,
     json: bool,
+    types: bool,
+    quiet: bool,
     color: Option<bool>,
     metrics: Option<PathBuf>,
     arguments: Vec<OsString>,
@@ -66,6 +68,8 @@ impl Options {
             overlay: None,
             module_paths: Vec::new(),
             json: false,
+            types: false,
+            quiet: false,
             color: None,
             metrics: None,
             arguments: Vec::new(),
@@ -86,6 +90,7 @@ impl Options {
                 Some("--output" | "-o") if action == Action::Build => {
                     options.output = Some(value()?.into())
                 }
+                Some("--types") if action == Action::Check => options.types = true,
                 Some("--source-name") if action == Action::Check => {
                     options.source_name = Some(value()?.into())
                 }
@@ -129,7 +134,8 @@ impl Options {
                         _ => return Err("expected --color always, never, or auto".into()),
                     }
                 }
-                Some("--quiet" | "--no-interactive") => (),
+                Some("--quiet") => options.quiet = true,
+                Some("--no-interactive") => (),
                 Some(flag) if flag.starts_with('-') && flag != "-" => {
                     return Err(format!("unknown option {flag}\n{USAGE}"))
                 }
@@ -233,7 +239,11 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     }
     let mut metrics = Metrics::new(options.metrics.as_deref());
-    let checked = kyna_sdk::modules::ModuleProgram::check(&name, &code, &modules);
+    let checked = if options.types {
+        kyna_sdk::modules::ModuleProgram::check_with_types(&name, &code, &modules)
+    } else {
+        kyna_sdk::modules::ModuleProgram::check(&name, &code, &modules)
+    };
     metrics.record("check");
     metrics.save(false)?;
     let program = checked.map_err(|e| {
@@ -250,6 +260,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     })?;
     match options.action {
+        Action::Check if options.types => check::print_types(&name, &program),
         Action::Check => (),
         Action::Build => {
             if let Some(directory) = options.bundle {
@@ -307,6 +318,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                         command.env("KYNA_COLOR", if color { "always" } else { "never" });
                     }
                     command.args(&options.arguments).envs(environment);
+                    if options.quiet {
+                        command.env("KYNA_QUIET", "1");
+                    }
                     if options.json {
                         command.env("KYNA_DIAGNOSTIC_FORMAT", "json");
                     }
@@ -348,8 +362,8 @@ fn command_arguments() -> Vec<OsString> {
             | "--source-name"
             | "--diagnostic-format" => i += 2,
             "check" | "build" | "run" | "serve" | "dev" | "tokens" | "inspect" | "fmt" | "self"
-            | "doctor" | "generate" | "ast" | "hir" | "mir" | "new" | "init" | "add" | "remove"
-            | "install" | "repl"
+            | "doctor" | "generate" | "ast" | "hir" | "mir" | "create" | "new" | "init" | "add"
+            | "remove" | "install" | "repl"
                 if i > 0 =>
             {
                 args[..=i].rotate_right(1);

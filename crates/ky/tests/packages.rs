@@ -107,3 +107,30 @@ fn native_bundle_stages_declared_assets_and_rejects_escape() {
         assert!(!temp.path().join("bad").exists());
     }
 }
+
+#[test]
+fn include_resolves_module_search_paths_and_reports_missing_names() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("sdk")).unwrap();
+    fs::write(
+        root.join("sdk/tools.kyna"),
+        "export fn twice(n:int):int {return n*2;}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("main.ky"),
+        "include os; include tools; print(os.name()==osName(),tools.twice(21));",
+    )
+    .unwrap();
+    let args = ["run", "main.ky", "--module-path", "sdk"];
+    assert_eq!(successful(ky(root, &args)).trim(), "true 42");
+    let ast = successful(ky(root, &["ast", "main.ky", "--module-path", "sdk"]));
+    assert!(ast.contains("(include tools "));
+    let failed = ky(root, &["check", "main.ky", "--json"]);
+    assert!(!failed.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&failed.stderr).unwrap();
+    let diagnostic = &data["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "K4001");
+    assert_eq!(diagnostic["range"]["start"]["column"], 21);
+}

@@ -1,0 +1,70 @@
+{
+  "schema": "outbound-http/v1",
+  "requests": 64,
+  "warmups": 1,
+  "results": {
+    "current": {
+      "samples_ms": [
+        11.425625,
+        11.026917,
+        8.602666,
+        9.130625,
+        9.558584,
+        9.746458,
+        8.375417,
+        8.578666
+      ],
+      "connections": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "median_ms": 9.344604499999999,
+      "requests_per_second": 6848.871988108219
+    },
+    "baseline": {
+      "samples_ms": [
+        21.228125,
+        12.143458,
+        12.023875,
+        12.583458,
+        13.104917,
+        13.736208,
+        12.751,
+        14.027125
+      ],
+      "connections": [
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64
+      ],
+      "median_ms": 12.927958499999999,
+      "requests_per_second": 4950.510941073952
+    }
+  },
+  "identity": {
+    "current": {
+      "compiler_sha256": "f831b1c70df979693c31f3dea8805acfefa2b8191812ae216456151dda50774e",
+      "executable_sha256": "1e222a093af80fa9523d0e470388d63e0f92ad9a83a63a7d46bc9e5ee05e3980"
+    },
+    "baseline": {
+      "compiler_sha256": "02f00b3d5bb1496f0411ee1054dfa1f80c220b945b47550952c1e08267b7de9c",
+      "executable_sha256": "f352085872f975ff1f5d4e9b3c22d79b132107d9ba9136a717a62611c4eb4975"
+    }
+  },
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "checkout_revision": "17d7668a0662d85eb7b6c4894d88e0d3ca29cecb",
+  "dirty": true,
+  "build": "ky build fetch.ky -o app",
+  "fixture_sha256": "2e7f0bdec1788760b7219235ec54d0ec75ec599c2211044cd53683338c0c7f94"
+}

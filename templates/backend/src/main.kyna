@@ -1,4 +1,8 @@
-import "./app.kyna" as application;
+include "./app.kyna" as application;
 
-const app = application.createApp();
-app.listen();
+fn main(): void {
+    const app = application.createApp();
+    app.listen();
+}
+
+main();

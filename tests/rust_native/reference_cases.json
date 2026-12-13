@@ -567,6 +567,8 @@
   },
   {
     "origin": "tests/parser/test_parser.cpp:39",
+    "current_error": "KSEM1506",
+    "reason": "The parent interface must be declared.",
     "mode": "check",
     "source": "intf Named<T> extends Base { name?: str; value: T; (a: int): str; [key: str]: int; }",
     "exit": 0,
@@ -921,6 +923,8 @@
   },
   {
     "origin": "tests/semantic/test_semantic.cpp:105",
+    "current_error": "KSEM1506",
+    "reason": "A private field cannot implement a public member.",
     "mode": "check",
     "source": "intf WithOptional { required: int; optional?: str; } class Slim implements WithOptional { required: int = 0; }",
     "exit": 0,

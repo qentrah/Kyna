@@ -1,0 +1,14 @@
+include http;
+
+const app = http.server();
+const upstream = process.env("KYNA_BENCH_ORIGIN");
+const payload = readFile("payload.txt");
+fn local(req: any): any { return http.response(payload); }
+fn proxy(req: any): any { return http.response(fetch(upstream + "/data").text()); }
+fn waitForOrigin(req: any): any { return http.response(fetch(upstream + "/wait").text()); }
+fn health(req: any): any { return http.response("ok"); }
+app.get("/local", local);
+app.get("/proxy", proxy);
+app.get("/wait", waitForOrigin);
+app.get("/health", health);
+app.listen();

@@ -41,7 +41,7 @@ def median(values: list[float]) -> float:
 
 
 def measure(binary: str, source: pathlib.Path, reps: int, root: pathlib.Path,
-            warmups: int = 2, metrics: bool = False, check: bool = False) -> dict:
+            warmups: int = 2, metrics: bool = False, check: bool = False, oracle: str | None = None) -> dict:
     """Run `binary source` `reps` times, returning wall-clock seconds per run."""
     timings: list[float] = []
     memory: list[int | None] = []
@@ -66,6 +66,8 @@ def measure(binary: str, source: pathlib.Path, reps: int, root: pathlib.Path,
             elapsed = (time.perf_counter_ns() - start) / 1e9
             if result.returncode != 0:
                 raise RuntimeError(f"{source.name} exited {result.returncode}: {result.stderr.strip()}")
+            if oracle is not None and not check and result.stdout.strip() != oracle:
+                raise RuntimeError(f"{source.name} output mismatch during sample {index + 1}")
             if expected is None:
                 expected = result.stdout
             elif result.stdout != expected:
@@ -231,16 +233,22 @@ def main() -> int:
                 compile_start = time.perf_counter()
                 rust_binary = compile_rust(rust, args.compiler, workdir) if rust else None
                 rust_compile_seconds = time.perf_counter() - compile_start if rust_binary else None
+                if rust:
+                    rust_out = run_once(str(rust_binary), rust, workdir)
+                else:
+                    expected = kyna.with_suffix(".expected")
+                    if not expected.is_file():
+                        raise RuntimeError(f"missing output oracle for {kyna.name}: provide {expected.name} or a Rust pair")
+                    rust_out = expected.read_text(encoding="utf-8").strip()
                 kyma_out = run_once(str(ky), kyna, repo_root, False)
-                rust_out = run_once(str(rust_binary), rust, workdir) if rust else kyma_out
                 if kyma_out != rust_out:
                     print(f"{kyna.stem:<18}OUTPUT MISMATCH (ky={kyma_out!r}, rust={rust_out!r})")
                     report["workloads"].append({"name": kyna.stem, "source_sha256": workload_fingerprint(kyna, rust), "error": "output mismatch"})
                     errored = True
                     continue
 
-                kyma_times = measure(str(ky), kyna, args.reps, repo_root, args.warmups, args.phase_metrics, args.check)
-                rust_times = measure(str(rust_binary), rust, args.reps, workdir, args.warmups) if rust and not args.check else None
+                kyma_times = measure(str(ky), kyna, args.reps, repo_root, args.warmups, args.phase_metrics, args.check, rust_out)
+                rust_times = measure(str(rust_binary), rust, args.reps, workdir, args.warmups, oracle=rust_out) if rust and not args.check else None
                 report["workloads"].append({"name": kyna.stem,
                     "source_sha256": workload_fingerprint(kyna, rust),
                     "output_sha256": hashlib.sha256(kyma_out.encode()).hexdigest(),

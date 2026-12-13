@@ -1,0 +1,9 @@
+const connection = process.env("KYNA_TEST_DATABASE_URL");
+const count = argInt(0);
+var checksum = 0;
+loop (var i = 0; i < count; i = i + 1) {
+    const result = db.query(connection, "SELECT $1::int8 AS n, $2::text AS label", [i, "O'Brien"]);
+    if (result.rows[0].label != "O'Brien") { error("invalid text result"); }
+    checksum = checksum + result.rows[0].n;
+}
+print(checksum);

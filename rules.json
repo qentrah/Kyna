@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "purpose": "Choose the smallest owner for a change. Keep dependency direction explicit and test through the public entry point.",
+  "crates": {
+    "ky": {"owns": "Arguments, project creation, dependencies, terminal presentation and exit codes", "may_depend_on": ["kyna-sdk"]},
+    "kyna-sdk": {"owns": "Public Rust API, module resolution, source overlays and sessions", "may_depend_on": ["kyna-compiler"]},
+    "kyna-compiler": {"owns": "Syntax, typing, checked operations, evaluator, native emission and builds", "may_depend_on": ["kyna-runtime"]},
+    "kyna-runtime": {"owns": "Values, checked operations, diagnostic frames and adapters for generated programs", "may_depend_on": ["kyna-services", "kyna-science", "kyna-gui"]},
+    "kyna-services": {"owns": "HTTP transport, databases, document formats and cryptographic primitives", "may_depend_on": []},
+    "kyna-science": {"owns": "Scientific algorithms and data structures", "may_depend_on": []},
+    "kyna-gui": {"owns": "Platform windows, widgets, rendering and event loops", "may_depend_on": []}
+  },
+  "folders": {
+    "crates/kyna-compiler/src/frontend": "Check syntax, types and spans before lowering. Define each builtin signature here.",
+    "crates/kyna-compiler/src/backend": "Keep expression, statement and program emission separate. Put toolchain-specific code in native/.",
+    "crates/kyna-runtime/src/adapters": "Translate between Kyna values and optional host APIs. Share the implementation with interactive execution.",
+    "templates/backend/src": "Register paths in routes, handle requests in controllers, store data access in models, contracts in types and shared request policies in middleware.",
+    "tools/benchmark": "Keep fixtures and harnesses together by workload. Store measured reports in docs/performance.",
+    "tests/tooling": "Test public command behavior and workspace boundaries."
+  },
+  "file_rules": [
+    "Start in the owning crate. Create a private snake_case module for one responsibility. Use a folder with the same stem for its children.",
+    "Order the file as purpose, imports, types, public entry points, private helpers and focused tests. Use the narrowest visibility possible.",
+    "Split when changes have unrelated reasons, such as parsing and transport. Review files above 400 lines. The threshold prompts review and does not reject generated files or coherent tables.",
+    "Use a crate API for cross-crate calls. Never include a sibling crate's source directly in src. The compiler build script packages optional support crates as distribution assets.",
+    "Keep source ranges through lowering. Use structured diagnostic codes and test the text and JSON representations, including nested frames.",
+    "For a new feature add positive and negative tests, update examples and measure the affected path."
+  ],
+  "kyna_syntax": {
+    "modules": "Use include os; for a standard namespace or include \"./users.kyna\" as users; for a local module. Export public declarations explicitly.",
+    "functions": "Prefer fn for named functions. func is an alias. Type parameters and write return types for public APIs.",
+    "example": "fn double(n: int): int { return n * 2; }",
+    "callback": "const twice = (n: int): int => { return n * 2; };",
+    "bindings": "Use const by default and var for reassignment. Keep any at dynamic boundaries and validate values before using them.",
+    "formatting": "Use braces for branches and semicolons for statements. Run ky fmt on Kyna files and cargo fmt on Rust."
+  },
+  "security": [
+    "Use existing service implementations for cryptography and network protocols. Verify valid and invalid inputs.",
+    "Bind SQL parameters. Keep secrets out of source, diagnostics, benchmark results and container build contexts.",
+    "Use loopback fixtures with deadlines, bounded request bodies and disposable test data. Never benchmark a production database.",
+    "Run isolated snippets as a non-root user with no network or host mounts, a read-only root and bounded resources.",
+    "Report suspected vulnerabilities privately as described in SECURITY.md."
+  ],
+  "checks": [
+    "python3 tests/tooling/verify_architecture.py",
+    "cargo fmt --all --check",
+    "cargo test --workspace --locked",
+    "cargo clippy --workspace --all-targets --locked -- -D warnings"
+  ]
+}

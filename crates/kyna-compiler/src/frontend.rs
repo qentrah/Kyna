@@ -10,7 +10,9 @@ mod branches;
 mod classes;
 mod closures;
 mod contracts;
+mod inspection;
 mod interfaces;
+pub use inspection::IdentifierType;
 mod lexer;
 mod parser;
 mod scope;
@@ -187,7 +189,14 @@ pub(crate) fn parse_with_hosts(
     source: &str,
     hosts: &[crate::host::HostFunction],
 ) -> Result<Program, Diagnostic> {
-    parser::program(lexer::scan(source)?, hosts)
+    parser::program(lexer::scan(source)?, hosts, None)
+}
+
+pub(crate) fn inspect(
+    source: &str,
+    types: &mut Vec<IdentifierType>,
+) -> Result<Program, Diagnostic> {
+    parser::program(lexer::scan(source)?, &[], Some(types))
 }
 
 pub(crate) fn host_name_allowed(name: &str) -> bool {

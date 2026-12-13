@@ -41,8 +41,10 @@ enum Widget {
     Window(String, [f32; 2]),
     Row,
     Column,
+    Panel,
     Label(String),
     Input(String),
+    Checkbox(String, bool, Rc<dyn Fn()>),
     Button(String, Rc<dyn Fn()>),
     Drawing(Vec<egui::Pos2>, egui::Color32),
 }
@@ -105,7 +107,7 @@ fn insert(parent: Option<i64>, widget: Widget) -> GuiResult<i64> {
             let node = s.nodes.get_mut(&parent).ok_or("unknown GUI parent")?;
             if !matches!(
                 node.widget,
-                Widget::Window(..) | Widget::Row | Widget::Column
+                Widget::Window(..) | Widget::Row | Widget::Column | Widget::Panel
             ) {
                 return Err("GUI parent must be a window or layout".into());
             }
@@ -140,6 +142,9 @@ pub fn window(title: &str, width: i64, height: i64) -> GuiResult<i64> {
 pub fn row(parent: i64) -> GuiResult<i64> {
     insert(Some(parent), Widget::Row)
 }
+pub fn panel(parent: i64) -> GuiResult<i64> {
+    insert(Some(parent), Widget::Panel)
+}
 pub fn column(parent: i64) -> GuiResult<i64> {
     insert(Some(parent), Widget::Column)
 }
@@ -149,16 +154,50 @@ pub fn input(parent: i64, value: &str) -> GuiResult<i64> {
 pub fn text(parent: i64, value: &str) -> GuiResult<i64> {
     insert(Some(parent), Widget::Label(value.into()))
 }
+pub fn checkbox(parent: i64, label: &str, callback: impl Fn() + 'static) -> GuiResult<i64> {
+    insert(
+        Some(parent),
+        Widget::Checkbox(label.into(), false, Rc::new(callback)),
+    )
+}
+pub fn set_checked(handle: i64, value: bool) -> GuiResult<()> {
+    with_state_mut(
+        |s| match &mut s.nodes.get_mut(&handle).ok_or("unknown GUI item")?.widget {
+            Widget::Checkbox(_, checked, _) => {
+                *checked = value;
+                Ok(())
+            }
+            _ => Err("GUI item is not a checkbox".into()),
+        },
+    )
+}
 pub fn button(parent: i64, label: &str, callback: impl Fn() + 'static) -> GuiResult<i64> {
     insert(
         Some(parent),
         Widget::Button(label.into(), Rc::new(callback)),
     )
 }
+pub fn set_text(handle: i64, value: &str) -> GuiResult<()> {
+    with_state_mut(
+        |s| match &mut s.nodes.get_mut(&handle).ok_or("unknown GUI item")?.widget {
+            Widget::Input(text)
+            | Widget::Label(text)
+            | Widget::Checkbox(text, _, _)
+            | Widget::Button(text, _) => {
+                value.clone_into(text);
+                Ok(())
+            }
+            _ => Err("GUI item does not contain text".into()),
+        },
+    )
+}
 pub fn read(handle: i64) -> GuiResult<String> {
     with_state(
         |s| match &s.nodes.get(&handle).ok_or("unknown GUI item")?.widget {
-            Widget::Input(s) | Widget::Label(s) | Widget::Button(s, _) => Ok(s.clone()),
+            Widget::Input(s)
+            | Widget::Label(s)
+            | Widget::Checkbox(s, _, _)
+            | Widget::Button(s, _) => Ok(s.clone()),
             _ => Ok(String::new()),
         },
     )

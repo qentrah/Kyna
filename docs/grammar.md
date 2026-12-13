@@ -3,7 +3,8 @@
 Notation: `*` zero or more, `?` optional.
 
 ```ebnf
-program       ::= (import | import-list | import-default | import-namespace)* declaration* EOF ;
+program       ::= (include | import | import-list | import-default | import-namespace)* declaration* EOF ;
+include       ::= "include" (IDENT | STRING) ("as" IDENT)? ";" ;
 import        ::= "import" STRING "as" IDENT ";" ;
 import-list   ::= "import" "{" import-specifier ("," import-specifier)* "}" "from" STRING ";" ;
 import-specifier ::= IDENT ("as" IDENT)? ;
@@ -13,23 +14,30 @@ declaration   ::= "export"? modifiers* ( variable | function | class | interface
 export-list   ::= "export" "{" IDENT ("," IDENT)* "}" ";" ;
 export-default-var ::= "export" "default" (variable | function | class | interface) ;
 variable      ::= ("var" | "const") IDENT (":" type)? ("=" expression)? ";" ;
-function      ::= "fn" IDENT "(" parameters? ")" (":" type)? block ;
+function      ::= ("fn" | "func") IDENT "(" parameters? ")" (":" type)? block ;
+arrow-expr    ::= "(" parameters? ")" (":" type)? "=>" block ;
 parameters    ::= IDENT ":" type ("," IDENT ":" type)* ;
 class         ::= "class" IDENT ("extends" IDENT)? ("implements" type-arg ("," type-arg)*)? "{" class-member* "}" ;
-class-member  ::= modifiers* ("init" | "fn" IDENT) "(" parameters? ")" (":" type)? (block | ";")
+class-member  ::= modifiers* ("init" | ("fn" | "func") IDENT) "(" parameters? ")" (":" type)? (block | ";")
                 | modifiers* IDENT ":" type ("=" expression)? ";" ;
 interface     ::= "intf" IDENT ("<" type-param ("," type-param)* ">")?
                   ("extends" type-arg ("," type-arg)*)? "{" interface-member* "}" ;
-interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"
+interface-member ::= ("fn" | "func") IDENT "(" parameters? ")" ":" type ";"
                    | IDENT ":" type ";" | IDENT "?" ":" type ";"
                    | "[" IDENT ":" type "]" ":" type ";"        (* index signature *)
                    | "(" parameters? ")" ":" type ";"          (* call signature *)
                    | IDENT "(" parameters? ")" ":" type ";" ;  (* method *)
 type-param    ::= IDENT ;
 type          ::= IDENT ("<" type ("," type)* ">")? ("?")? ("|" type)* ;
+loop-statement ::= (IDENT ":")? ( "while" "(" expression ")" block | "loop" block
+                 | ("for" | "loop") "(" loop-init? ";" expression? ";" loop-clause? ")" block ) ;
+loop-init     ::= ("var" | "const" | "let" | "set") IDENT (":" type)? "=" expression | loop-clause ;
+loop-clause   ::= IDENT "=" expression | expression ;
 switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block | "default" ":" block )+ "}" ;
 await-expr    ::= "await" unary ;
 ```
+
+For standard namespaces use the bare name, as in `include os;`. See [module resolution](modules.md) for local aliases and installed packages.
 
 The legacy spellings `let` (§ mutability), `set` (immutability), and `func`
 (function) are accepted as aliases of `var`, `const`, and `fn`. See

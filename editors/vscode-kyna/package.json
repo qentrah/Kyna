@@ -2,7 +2,7 @@
   "name": "kyna-language-support",
   "displayName": "Kyna Language Support",
   "description": "Kyna syntax, completions, live diagnostics, imports, comments, and run/check tools.",
-  "version": "1.0.16",
+  "version": "1.0.22",
   "publisher": "kyna-lang",
   "license": "MIT",
   "icon": "assets/kyna-k.png",
@@ -34,7 +34,8 @@
   "activationEvents": [
     "onLanguage:kyna",
     "onLanguage:kyna-manifest",
-    "workspaceContains:kyna.toml"
+    "workspaceContains:kyna.toml",
+    "workspaceContains:**/kyna.toml"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -111,12 +112,17 @@
     ],
     "commands": [
       {
-        "command": "kyna.runFile",
-        "title": "Kyna: Run File",
+        "command": "kyna.run",
+        "title": "Kyna: Run",
         "icon": {
           "light": "./assets/run-light.svg",
           "dark": "./assets/run-dark.svg"
         }
+      },
+      {
+        "command": "kyna.runFile",
+        "title": "Kyna: Run File",
+        "icon": "$(file-code)"
       },
       {
         "command": "kyna.checkFile",
@@ -199,6 +205,11 @@
         "title": "Kyna: Open Project File"
       },
       {
+        "command": "kyna.openRequest",
+        "title": "Kyna: New API Request",
+        "icon": "$(send)"
+      },
+      {
         "command": "kyna.openRoute",
         "title": "Kyna: Open Route"
       },
@@ -216,13 +227,33 @@
         "command": "kyna.refreshRoutes",
         "title": "Kyna: Refresh Routes",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "kyna.createProjectFolders",
+        "title": "Kyna: Create Backend Source Folders",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "kyna.stopProject",
+        "title": "Kyna: Stop Project",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "kyna.generateIcons",
+        "title": "Kyna: Apply Project Icons",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "kyna.applyTerminalColors",
+        "title": "Kyna: Apply Terminal Colors",
+        "icon": "$(color-mode)"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "kyna.runFile",
-          "when": "editorLangId == kyna",
+          "command": "kyna.run",
+          "when": "editorLangId == kyna || kyna.inProject",
           "group": "navigation@1"
         },
         {
@@ -231,13 +262,13 @@
           "group": "navigation@2"
         },
         {
-          "command": "kyna.runProject",
-          "when": "editorLangId == kyna-manifest",
-          "group": "navigation@1"
+          "command": "kyna.runFile",
+          "when": "editorLangId == kyna && kyna.inProject",
+          "group": "navigation@2"
         },
         {
           "command": "kyna.devProject",
-          "when": "editorLangId == kyna-manifest",
+          "when": "kyna.inProject",
           "group": "navigation@2"
         },
         {
@@ -254,6 +285,21 @@
           "command": "kyna.configureProject",
           "when": "editorLangId == kyna-manifest",
           "group": "kyna@3"
+        },
+        {
+          "command": "kyna.stopProject",
+          "when": "kyna.projectRunning",
+          "group": "navigation@3"
+        },
+        {
+          "command": "kyna.generateIcons",
+          "when": "kyna.inProject",
+          "group": "kyna@5"
+        },
+        {
+          "command": "kyna.applyTerminalColors",
+          "when": "editorLangId == kyna-manifest",
+          "group": "kyna@6"
         }
       ],
       "explorer/context": [
@@ -279,6 +325,16 @@
         },
         {
           "command": "kyna.configureProject",
+          "when": "resourceFilename == kyna.toml",
+          "group": "kyna@5"
+        },
+        {
+          "command": "kyna.stopProject",
+          "when": "resourceFilename == kyna.toml",
+          "group": "kyna@5"
+        },
+        {
+          "command": "kyna.generateIcons",
           "when": "resourceFilename == kyna.toml",
           "group": "kyna@5"
         }
@@ -318,9 +374,24 @@
           "command": "kyna.openRoutesFolder",
           "when": "view == kyna.routes",
           "group": "kyna@1"
+        },
+        {
+          "command": "kyna.stopProject",
+          "when": "view == kyna.project",
+          "group": "navigation@3"
+        },
+        {
+          "command": "kyna.generateIcons",
+          "when": "view == kyna.project",
+          "group": "kyna@5"
         }
       ],
       "view/item/context": [
+        {
+          "command": "kyna.openRequest",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
+          "group": "inline@0"
+        },
         {
           "command": "kyna.openRoute",
           "when": "view == kyna.routes && viewItem =~ /kynaRoute/",
@@ -335,6 +406,11 @@
           "command": "kyna.openRoutesFolder",
           "when": "view == kyna.routes",
           "group": "navigation@1"
+        },
+        {
+          "command": "kyna.createProjectFolders",
+          "when": "view == kyna.project && viewItem == kynaProject",
+          "group": "navigation"
         }
       ]
     },
@@ -375,6 +451,47 @@
           "default": "",
           "description": "Kyna executable path. Empty auto-detects ky in preset/workspace build directories, then tries ky and the kyna 1.x compatibility alias on PATH."
         }
+      }
+    },
+    "iconThemes": [
+      {
+        "id": "kyna-project",
+        "label": "Kyna Project Icons",
+        "path": "./assets/project/icons.json"
+      }
+    ],
+    "colors": [
+      {
+        "id": "kyna.type",
+        "description": "Kyna types",
+        "defaults": {
+          "dark": "#AA78EB",
+          "light": "#7337A8",
+          "highContrast": "#AA78EB"
+        }
+      },
+      {
+        "id": "kyna.route",
+        "description": "Kyna routes and models",
+        "defaults": {
+          "dark": "#F46986",
+          "light": "#A52D52",
+          "highContrast": "#F46986"
+        }
+      },
+      {
+        "id": "kyna.middleware",
+        "description": "Kyna middleware and controllers",
+        "defaults": {
+          "dark": "#579DE5",
+          "light": "#215B9F",
+          "highContrast": "#579DE5"
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "[kyna]": {
+        "editor.formatOnType": true
       }
     }
   },

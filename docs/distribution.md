@@ -10,6 +10,8 @@ The official npm package is the recommended path:
 npm install --global @kyna-language/cli@preview
 ```
 
+After installation, follow the [project guide](projects.md) to create, open, and run your first Kyna project.
+
 The npm package version is locked to the GitHub release tag. Its postinstall script downloads the same native archive and `SHA256SUMS`, restricts redirects to GitHub release hosts, verifies the archive, and exposes both `ky` and `kyna`. It does not compile Kyna on the user's machine or require a repository clone.
 
 Bun users must explicitly trust the package so Bun runs that verified

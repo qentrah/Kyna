@@ -1,13 +1,15 @@
 //! Checks a Kyna source unit and builds standalone executables for the local host.
 mod backend;
+mod build_cache;
 mod evaluator;
 mod frontend;
-pub use evaluator::Session;
+pub use evaluator::{Session, SubmissionError};
 mod gui_project;
 pub mod host;
+pub mod namespaces;
 pub mod source;
 
-pub use frontend::{Declaration, Diagnostic, SourceLocation};
+pub use frontend::{Declaration, Diagnostic, IdentifierType, SourceLocation};
 use std::path::Path;
 
 pub fn check(source: &str) -> Result<(), String> {
@@ -19,10 +21,17 @@ pub fn check_detailed(source: &str) -> Result<(), Diagnostic> {
     compile(source).map(|_| ())
 }
 
-pub struct CheckedProgram(frontend::Program);
+pub struct CheckedProgram(frontend::Program, Vec<IdentifierType>);
 
 pub fn compile(source: &str) -> Result<CheckedProgram, Diagnostic> {
-    frontend::parse(source).map(CheckedProgram)
+    frontend::parse(source).map(|program| CheckedProgram(program, Vec::new()))
+}
+
+/// Check a source unit and retain the types and declarations of resolved identifiers.
+pub fn compile_with_types(source: &str) -> Result<CheckedProgram, Diagnostic> {
+    let mut types = Vec::new();
+    let program = frontend::inspect(source, &mut types)?;
+    Ok(CheckedProgram(program, types))
 }
 
 impl CheckedProgram {
@@ -30,6 +39,22 @@ impl CheckedProgram {
         for site in &mut self.0.sites {
             map(site);
         }
+    }
+
+    pub fn map_identifier_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
+        for identifier in &mut self.1 {
+            map(&mut identifier.location);
+            map(&mut identifier.declaration);
+        }
+        // Linked input order can differ from a file's original source order.
+        self.1.sort_unstable_by(|left, right| {
+            let (a, b) = (&left.location, &right.location);
+            (&a.file, a.start).cmp(&(&b.file, b.start))
+        });
+    }
+
+    pub fn identifier_types(&self) -> &[IdentifierType] {
+        &self.1
     }
 
     /// Keep executable top-level statements from the modules loaded at runtime.

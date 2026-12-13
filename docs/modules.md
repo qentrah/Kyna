@@ -1,6 +1,76 @@
 # Modules
 
-Kyna supports namespace imports and JavaScript-style named/default imports:
+## Include a namespace
+
+Use `include` at the top level when you want to access a library by name.
+
+```kyna
+include os;
+include terminal;
+
+print(os.name(), os.architecture());
+print(terminal.interactive());
+```
+
+Run [the example](../examples/language/include.kyna) with
+`ky run examples/language/include.kyna`. Standard namespaces are available
+implicitly for compatibility. A bare name such as `os` selects the standard
+namespace even when a local file has the same name. The compiler checks the
+namespace and its members against the same catalog. The existing Rust host
+provides operating system and terminal information to both native Kyna programs
+and interactive sessions.
+
+For a local library or installed SDK, use its module name or quote its path.
+These are alternative ways to include a file that exports `twice`.
+
+```kyna
+// numbers.kyna
+export fn twice(n: int): int { return n * 2; }
+
+// main.kyna
+include numbers;
+print(numbers.twice(21));
+```
+
+Writing `include "./numbers.kyna";` gives the same namespace.
+Use `include "./my-library.kyna" as lib;` for a filename that cannot serve
+as an identifier, or `include "./os.kyna" as localOS;` to select a local
+file explicitly. A bare local name can also take an alias. The CLI and
+`ModuleProgram` use the same resolver, visibility checks, and initialization
+order for includes and imports.
+
+## Use a project in the REPL
+
+Start `ky repl` beside the `numbers.kyna` example or in a project whose entry
+directory contains that file. Submit the two lines separately.
+
+```kyna
+include numbers;
+print(numbers.twice(21));
+```
+
+The second line prints `42`. The CLI reads project dependency aliases and
+uses the installed revisions in `kyna.lock`. Run `ky install` first for Git
+dependencies. For other local modules, the resolver searches the current
+directory, any `--module-path DIRECTORY` arguments in order, then the project
+entry directory. Starting the REPL does not run the project entry point.
+
+The evaluator keeps one module instance per resolved path, including when
+different aliases reach the same file. Type-only imports defer initialization
+until a runtime import needs the module. A failed check leaves earlier bindings
+and imports intact. Use `:reset` to clear session state and pick up source file
+edits, or restart the CLI to refresh the project manifest and lockfile.
+
+Rust embedders can use `kyna_sdk::modules::ModuleSession::new` with a virtual
+entry path and `ModuleOptions`. Pass each snippet to `submit`. A
+`ModuleSessionError::Check` carries the original file and diagnostic span.
+The filesystem-independent `kyna_sdk::Session` still supports standard
+namespaces without a project. [Project-aware session requirements](https://github.com/qentrah/Kyna/issues/77)
+
+## Import selected names
+
+Use `import` for individual names, default exports, or type-only dependencies.
+Existing namespace imports continue to work.
 
 ```kyna
 // legacy namespace import (still supported)

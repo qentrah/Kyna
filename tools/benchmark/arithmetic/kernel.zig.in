@@ -1,0 +1,25 @@
+const std = @import("std");
+
+fn run(iterations: i64, seed: i64) i64 {
+    var left = 256 + seed;
+    var checksum: i64 = 0;
+    var i: i64 = 0;
+    while (i < iterations) : (i += 1) {
+        const right = if (checksum >= 524288) seed + 1 else seed;
+        const result = @EXPRESSION@;
+        checksum += result;
+        if (checksum >= 1048576) checksum -= 1048576;
+        left += 1;
+        if (left == 8192) left = 256 + seed;
+    }
+    return checksum;
+}
+
+pub fn main() !void {
+    var args = std.process.args();
+    _ = args.skip();
+    const count = try std.fmt.parseInt(i64, args.next() orelse return error.MissingCount, 10);
+    const seed = try std.fmt.parseInt(i64, args.next() orelse return error.MissingSeed, 10);
+    var buffer: [32]u8 = undefined;
+    try std.fs.File.stdout().writeAll(try std.fmt.bufPrint(&buffer, "{d}\n", .{run(count, seed)}));
+}

@@ -1,0 +1,227 @@
+// The native and interactive runtimes both include this adapter. Only host
+// operations that need a Data tree (e.g. TOML and SQL) build one.
+use kyna_services::{serde, serde_json};
+
+struct JsonValue<'a> {
+    value: &'a Value,
+    parent: Option<&'a JsonValue<'a>>,
+}
+
+impl<'a> JsonValue<'a> {
+    fn child(&'a self, value: &'a Value) -> Self {
+        Self {
+            value,
+            parent: Some(self),
+        }
+    }
+}
+
+impl serde::Serialize for JsonValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{Error, SerializeMap, SerializeSeq};
+        // Ancestors live on the call stack. A sibling may legitimately share
+        // a container, so only a reference back to an ancestor is a cycle.
+        let mut parent = self.parent;
+        let mut depth = 0;
+        while let Some(node) = parent {
+            depth += 1;
+            if depth > 256 {
+                return Err(S::Error::custom("document nesting exceeds 256 levels"));
+            }
+            match (self.value, node.value) {
+                (Value::Array(a), Value::Array(b)) if a == b => {
+                    return Err(S::Error::custom("JSON cannot encode a cyclic array"));
+                }
+                (Value::Object(a), Value::Object(b)) if a == b => {
+                    return Err(S::Error::custom("JSON cannot encode a cyclic object"));
+                }
+                _ => (),
+            }
+            parent = node.parent;
+        }
+        match self.value {
+            Value::Null(_) => serializer.serialize_unit(),
+            Value::Char(c) => serializer.serialize_char(*c),
+            Value::Text(s) => serializer.serialize_str(s),
+            Value::Int(i) => serializer.serialize_i64(*i),
+            Value::Float(f) if f.0.is_finite() => serializer.serialize_f64(f.0),
+            Value::Float(_) => Err(S::Error::custom("JSON cannot encode a non-finite number")),
+            Value::Bool(b) => serializer.serialize_bool(*b),
+            Value::Array(a) => {
+                let values = a.0.borrow();
+                let mut seq = serializer.serialize_seq(Some(values.len()))?;
+                for value in values.iter() {
+                    seq.serialize_element(&self.child(value))?;
+                }
+                seq.end()
+            }
+            Value::Object(o) => {
+                let mut map = serializer.serialize_map(None)?;
+                for (key, value) in o.0.borrow().iter() {
+                    if !matches!(
+                        value,
+                        Value::Function(..) | Value::Closure(..) | Value::Bound(..)
+                    ) {
+                        map.serialize_entry(&**key, &self.child(value))?;
+                    }
+                }
+                map.end()
+            }
+            value => Err(S::Error::custom(format_args!(
+                "value of type '{}' cannot be converted to JSON",
+                value.name()
+            ))),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Value {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Value;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON value")
+            }
+
+            fn visit_unit<E>(self) -> Result<Value, E> {
+                Ok(Null.into())
+            }
+            fn visit_bool<E>(self, b: bool) -> Result<Value, E> {
+                Ok(b.into())
+            }
+            fn visit_i64<E>(self, i: i64) -> Result<Value, E> {
+                Ok(i.into())
+            }
+            fn visit_u64<E>(self, n: u64) -> Result<Value, E> {
+                Ok(i64::try_from(n)
+                    .map(Value::Int)
+                    .unwrap_or_else(|_| Float(n as f64).into()))
+            }
+            fn visit_f64<E>(self, f: f64) -> Result<Value, E> {
+                Ok(Float(f).into())
+            }
+            fn visit_str<E>(self, s: &str) -> Result<Value, E> {
+                Ok(Value::Text(s.into()))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Value, A::Error> {
+                let mut values = Vec::new();
+                while let Some(value) = seq.next_element()? {
+                    values.push(value);
+                }
+                Ok(array(values).into())
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Value, A::Error> {
+                let mut fields = BTreeMap::new();
+                while let Some((key, value)) = map.next_entry::<String, Value>()? {
+                    fields.insert(key.into(), value);
+                }
+                Ok(make_object(fields, None).into())
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+fn service_data(value: &Value) -> kyna_services::Result<ServiceData> {
+    serde_json::to_value(JsonValue {
+        value,
+        parent: None,
+    })
+    .map_err(|e| ("K5101", e.to_string()))
+}
+
+fn parse_json(source: &str) -> Value {
+    serde_json::from_str(source).unwrap_or_else(|e| fail("K5100", &format!("invalid JSON: {e}")))
+}
+
+fn encode_json(value: &Value) -> String {
+    serde_json::to_string(&JsonValue {
+        value,
+        parent: None,
+    })
+    .unwrap_or_else(|e| fail("K5101", &e.to_string()))
+}
+
+pub fn service_json_parse(s: Text) -> Value {
+    parse_json(&s)
+}
+pub fn service_json_stringify(v: Value) -> Text {
+    encode_json(&v).into()
+}
+pub fn service_read_json(path: Text) -> Value {
+    let source = std::fs::read_to_string(&*path)
+        .unwrap_or_else(|e| fail("KFS2007", &format!("read JSON file '{path}': {e}")));
+    parse_json(&source)
+}
+pub fn service_write_json(path: Text, value: Value) -> bool {
+    // Finish validation before opening an existing file for truncation.
+    std::fs::write(&*path, encode_json(&value))
+        .unwrap_or_else(|e| fail("KFS2008", &format!("write JSON file '{path}': {e}")));
+    true
+}
+
+#[cfg(test)]
+mod json_tests {
+    use super::*;
+
+    #[test]
+    fn direct_json_preserves_numbers_escapes_and_duplicate_keys() {
+        let input = r#"{"x":0,"x":[null,true,-9223372036854775808,9223372036854775807,18446744073709551615,-0.0,"\u732b\n\""]}"#;
+        let legacy = service_value(kyna_services::json_parse(input).unwrap());
+        let value = parse_json(input);
+        assert_eq!(
+            encode_json(&value),
+            service_data(&legacy).unwrap().to_string()
+        );
+        let Value::Array(items) = member(value, "x") else {
+            panic!()
+        };
+        assert!(matches!(array_get(items.clone(), 3), Value::Int(i64::MAX)));
+        assert!(matches!(array_get(items, 4), Value::Float(_)));
+    }
+
+    #[test]
+    fn direct_json_checks_ancestors_and_omits_callable_fields() {
+        let shared = object(vec![
+            ("c".into(), Value::Char('猫')),
+            ("fn".into(), closure(0, vec![], |_, _, _, _| Null.into())),
+        ]);
+        let aliases = array(vec![shared.clone().into(), shared.clone().into()]);
+        assert_eq!(
+            encode_json(&aliases.clone().into()),
+            r#"[{"c":"猫"},{"c":"猫"}]"#
+        );
+        shared
+            .0
+            .borrow_mut()
+            .insert("back".into(), aliases.clone().into());
+        for (value, kind) in [(shared.into(), "object"), (aliases.into(), "array")] {
+            assert_eq!(
+                service_data(&value).unwrap_err(),
+                ("K5101", format!("JSON cannot encode a cyclic {kind}"))
+            );
+        }
+        assert_eq!(
+            service_data(&Float(f64::NAN).into()).unwrap_err().0,
+            "K5101"
+        );
+        let mut value = Value::Int(0);
+        for _ in 0..256 {
+            value = array(vec![value]).into();
+        }
+        assert_eq!(encode_json(&value).len(), 513);
+        let too_deep = array(vec![value]).into();
+        assert_eq!(
+            service_data(&too_deep).unwrap_err().1,
+            "document nesting exceeds 256 levels"
+        );
+    }
+}

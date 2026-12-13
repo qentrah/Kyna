@@ -6,6 +6,5 @@ template = "minimal"
 
 [scripts]
 check = "ky check"
-test = "ky check tests"
 
 [dependencies]

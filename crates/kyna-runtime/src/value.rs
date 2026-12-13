@@ -72,10 +72,10 @@ pub fn array(values: Vec<Value>) -> Array {
     Array(data)
 }
 pub fn object(values: Vec<(Text, Value)>) -> Object {
-    make_object(values, None)
+    make_object(values.into_iter().collect(), None)
 }
-fn make_object(values: Vec<(Text, Value)>, class: Option<Rc<Class>>) -> Object {
-    let data = Rc::new(RefCell::new(values.into_iter().collect()));
+fn make_object(fields: BTreeMap<Text, Value>, class: Option<Rc<Class>>) -> Object {
+    let data = Rc::new(RefCell::new(fields));
     let error = class.as_ref().is_some_and(|c| c.name.as_ref() == "Error");
     track_node(WeakNode::Object(Rc::downgrade(&data), error));
     Object(data, class)
@@ -83,7 +83,7 @@ fn make_object(values: Vec<(Text, Value)>, class: Option<Rc<Class>>) -> Object {
 
 pub fn instance(name: &str, fields: Vec<(Text, Value)>, methods: Vec<(&str, Value)>) -> Object {
     make_object(
-        fields,
+        fields.into_iter().collect(),
         Some(Rc::new(Class {
             name: name.into(),
             methods: methods.into_iter().map(|(k, v)| (k.into(), v)).collect(),
@@ -332,6 +332,7 @@ pub fn as_float(x: &Value) -> Float {
 }
 pub fn dynamic_add(a: Value, b: Value) -> Value {
     match (&a, &b) {
+        (Value::Text(prefix), Value::Int(n)) => Value::Text(text_with_prefix(prefix, n)),
         (Value::Text(_), _) | (_, Value::Text(_)) => Value::Text(format!("{a}{b}").into()),
         (Value::Int(x), Value::Int(y)) => add(*x, *y).into(),
         _ => float_add(as_float(&a), as_float(&b)).into(),

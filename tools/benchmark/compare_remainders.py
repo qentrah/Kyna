@@ -72,7 +72,7 @@ def main():
                for key, ext in [("kyna", "ky"), ("rust", "rs"), ("lua", "lua"), ("cpp", "cpp")]}
     rust_flags = ["-C", "opt-level=2"]
     env = os.environ.copy()
-    env.pop("KYNA_PRECOMPILE_RUNTIME", None)
+    env["KYNA_PRECOMPILE_RUNTIME"] = "0"
     env["RUSTC"] = args.rustc
     with tempfile.TemporaryDirectory(prefix="kyna-remainder-") as directory:
         suffix = ".exe" if os.name == "nt" else ""

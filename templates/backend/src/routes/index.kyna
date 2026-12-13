@@ -2,7 +2,7 @@
 import "./home.kyna" as homeRoute;
 import "./health.kyna" as healthRoute;
 
-export fn register(app: any): void {
+export fn register(app: object): void {
     # ky:routes
     app.get("/", homeRoute.show);
     app.get("/health", healthRoute.show);

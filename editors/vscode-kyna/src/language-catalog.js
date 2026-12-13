@@ -7,6 +7,8 @@ const wordCompletions = [
   ['class', vscode.CompletionItemKind.Class, 'Class declaration', 'class ${1:Name} {\n\t$0\n}'],
   ['intf', vscode.CompletionItemKind.Interface, 'Interface declaration (extends/generics/optional props)', 'intf ${1:Name}${2:<T>}${3: extends ${4:Parent}} {\n\t${5:prop}: ${6:type};\n\t$0\n}'],
   ['type', vscode.CompletionItemKind.Keyword, 'Compile-time type alias', 'type ${1:Name} = ${2:int};'],
+  ['include', vscode.CompletionItemKind.Keyword, 'Include a standard namespace or local module', 'include ${1:os};'],
+  ['include-path', vscode.CompletionItemKind.Keyword, 'Include a module by path', 'include "${1:./module.kyna}" as ${2:module};'],
   ['import-type', vscode.CompletionItemKind.Keyword, 'Import a compile-time contract', 'import type { ${2:Name} } from \"${1:./t.ky}\";'],
   ['export-type', vscode.CompletionItemKind.Keyword, 'Re-export compile-time contracts', 'export type { ${1:Name} };'],
   ['import', vscode.CompletionItemKind.Keyword, 'Namespace import', 'import * as ${2:module} from "${1:./module.kyna}";'],
@@ -21,6 +23,7 @@ const wordCompletions = [
   ['else', vscode.CompletionItemKind.Keyword, 'Alternative branch'],
   ['break', vscode.CompletionItemKind.Keyword, 'Exit the current or named loop', 'break${1:};'],
   ['continue', vscode.CompletionItemKind.Keyword, 'Continue the current or named loop', 'continue${1:};'],
+  ['for', vscode.CompletionItemKind.Keyword, 'Counted loop', 'for (var ${1:i} = 0; ${1:i} < ${2:count}; ${1:i} = ${1:i} + 1) {\n\t$0\n}'],
   ['loop', vscode.CompletionItemKind.Keyword, 'C-style loop', 'loop (var ${1:i} = 0; ${1:i} < ${2:count}; ${1:i} = ${1:i} + 1) {\n\t$0\n}'],
   ['switch', vscode.CompletionItemKind.Keyword, 'Switch on a value', 'switch (${1:value}) {\n\tcase ${2:case}: {\n\t\t$0\n\t}\n\tdefault: {\n\t}\n}'],
   ['case', vscode.CompletionItemKind.Keyword, 'Switch case arm'],
@@ -50,7 +53,7 @@ const wordCompletions = [
   ['null', vscode.CompletionItemKind.Value, 'Null value'],
   ...['int', 'float', 'num', 'str', 'char', 'bool', 'void', 'any'].map(word =>
     [word, vscode.CompletionItemKind.TypeParameter, `Kyna ${word} type`]),
-  ...['print', 'typeOf', 'len', 'push', 'pop', 'keys', 'readFile', 'writeFile', 'processRun',
+  ...['print', 'intDiv', 'typeOf', 'len', 'push', 'pop', 'keys', 'readFile', 'writeFile', 'processRun',
     'readJsonFile', 'writeJsonFile', 'createDirectory', 'fileExists', 'removePath',
     'listDirectory', 'processEnv', 'sleep', 'wait', 'httpGet', 'fetch', 'fetchResult', 'build',
     'collectGarbage', 'gcStats',
@@ -84,7 +87,12 @@ const namespaceMembers = {
   os: ['name', 'architecture', 'cwd'],
   terminal: ['interactive', 'supportsColor'],
   db: ['query', 'execute'],
-  collections: ['map', 'reduce', 'find', 'any', 'all', 'unique']
+  collections: ['sort', 'unique'],
+  math: ['sqrt', 'intDiv'],
+  crypto: ['hmacSha256', 'verifyHmacSha256', 'sha256'],
+  slog: ['info', 'warn', 'error'],
+  gui: ['window', 'row', 'column', 'text', 'input', 'checkbox', 'setChecked', 'panel',
+    'setText', 'read', 'button', 'after', 'run', 'quit', 'icon', 'onLifecycle', 'unsubscribe', 'draw']
 };
 
 

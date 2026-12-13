@@ -1,26 +1,5 @@
 use super::Type;
 
-pub fn namespace(space: &str, member: &str) -> Option<&'static str> {
-    Some(match (space, member) {
-        ("json", "parse") | ("process", "json") => "jsonParse",
-        ("json", "stringify") | ("process", "stringify") => "jsonStringify",
-        ("fs", "readJson") => "readJsonFile",
-        ("fs", "writeJson") => "writeJsonFile",
-        ("toml", "parse") => "tomlParse",
-        ("toml", "stringify") => "tomlStringify",
-        ("xml", "parse") => "xmlParse",
-        ("xml", "stringify") => "xmlStringify",
-        ("http", "server") => "httpServer",
-        ("http", "response") => "httpResponse",
-        ("http", "json") => "httpJson",
-        ("http", "redirect") => "httpRedirect",
-        ("http", "fetch") => "fetch",
-        ("http", "tryFetch") => "fetchResult",
-        ("db", "query") | ("db", "execute") => "dbQuery",
-        _ => return None,
-    })
-}
-
 pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Type], Type)> {
     use Type::*;
     Some(match name {
@@ -48,6 +27,7 @@ pub fn signature(name: &str, count: usize) -> Option<(&'static str, &'static [Ty
         "httpRedirect" if count == 1 => ("service_redirect", &[Text], Object),
         "httpRedirect" => ("service_redirect_status", &[Text, Int], Object),
         "parseIP" => ("service_parse_ip", &[Text], Any),
+        "dbTransaction" => ("service_db_transaction", &[Text, Array], Object),
         "dbQuery" if count == 2 => ("service_db", &[Text, Text], Object),
         "dbQuery" => ("service_db_params", &[Text, Text, Array], Object),
         _ => return None,

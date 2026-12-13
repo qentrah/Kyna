@@ -10,9 +10,16 @@ Kyna is maintained by [Ahmed Mansour](https://github.com/Up-to-code).
 
 For language changes, read the [language specification](docs/language-spec.md) and [architecture guide](docs/architecture.md). For security issues, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
+Read [rules.json](rules.json) to choose the crate, directory and tests for a change. The [architecture guide](docs/architecture.md) shows how to extend the language and run isolated snippets.
+
 ## Local workflow
 
+The workspace tests run live PostgreSQL queries. Provide a dedicated test database via `KYNA_TEST_DATABASE_URL` or run as a non-root user with Python 3 and the PostgreSQL tools `initdb` and `pg_ctl` on PATH. Without a URL the helper creates and removes a temporary cluster. Unix uses a private socket and Windows uses a loopback port with a generated password. Build the CLI before running extension tests or set `KYNA_TEST_CLI` to its absolute path.
+
+See the [issue and verification checklist](docs/issue-checklist.md).
+
 ```sh
+python3 tests/tooling/verify_architecture.py
 cargo build --locked -p ky
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings

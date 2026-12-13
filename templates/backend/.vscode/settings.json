@@ -1,5 +1,14 @@
 {
+    "workbench.iconTheme": "kyna-project",
     "[kyna]": {
         "editor.formatOnSave": true
+    },
+    "workbench.colorCustomizations": {
+        "terminal.ansiGreen": "#51b682",
+        "terminal.ansiBlue": "#619ae3",
+        "terminal.ansiMagenta": "#ad85d9",
+        "terminal.ansiCyan": "#58b9bc",
+        "terminal.ansiYellow": "#dba665",
+        "terminal.ansiRed": "#df7688"
     }
 }

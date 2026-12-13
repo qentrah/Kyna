@@ -1,0 +1,919 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "postgres": "postgres (PostgreSQL) 17.11 (Homebrew)",
+  "go": "go version go1.26.7 darwin/arm64",
+  "commit": "17d7668a0662d85eb7b6c4894d88e0d3ca29cecb",
+  "dirty": true,
+  "compiler_sha256": {
+    "base": "dbd7471ac68e04f4f6baff8b524cd93a7c14b9ad30213f121713120e6b9bb73e",
+    "new": "ac88e07bc00958ee97ff8c91fed14a6c14f95d1c2ba3d06ca1e0c3d24d0df721"
+  },
+  "source_sha256": {
+    "tasks": "e3db4095e0e3df526d0d6687dfc9416eb5b1798db07eae842221b178c04edc1d",
+    "json": "b260d9c07466a988ec2d32f37a2cccfb39cc96bfd08ce46e862bd0b816c7de07",
+    "text": "025c07076af8c94f98e87eb783442ef7f04650103c7aeaa10f30af8a5f62c203",
+    "sqlite": "f35fc97e6b9c454167904339f1537710d73d89024ad8642d4eb0faa6bb9d7cb3",
+    "postgres": "7c45f98d8d11a4c705389c854fb9b290157f5d60ca78fb895d1fa1fe50b363d4",
+    "server": "59c37427e62c2874738de63f6baa0a174c3e3020a9c0a92236d4be905ee30fb8"
+  },
+  "binary_sha256": {
+    "base": {
+      "tasks": "ea92de14d1932cfc820d5d1871e89f1723f3a0d8e0876854c181123c5f1f0675",
+      "json": "f793b3abfa0ddef90f7cc45deacf0f45359d3d4428732e12bfed756d4c72b258",
+      "text": "61eaa94aa8d20f6b34f37c225f60b88165b06855d032f0193afaa0c4c921869b",
+      "sqlite": "362e6a0eae811368a8e599b23442d1774e547ee3d4381bfacd9be6cd11563039",
+      "postgres": "1854d786fe02a2183a0acf53d2a463ef3e055c9a794bc4b7caa5ff6f79e9603d",
+      "server": "e01d716bb62e519be15c69418015391709b26c0b7e880f9599ce0b52633455aa"
+    },
+    "new": {
+      "tasks": "20b651c092190d6eae47a6d9683938c0069f8deb908dfcec2ee525c339144169",
+      "json": "5b76304018ac3845c72dc6241fbf8fe1066456d82c12af15495fa72d47fe2d99",
+      "text": "70ed4bbc9c8bfaf9c096f57f67f9277e999175522a8fff3d94a4867d6ffcdf5d",
+      "sqlite": "af2b1ff5daf3e1e196c889adf0d873cc899e378a4b28cb039382a47fb228c93f",
+      "postgres": "9935b57d25c8acd5a09c219168fb430c23b8aefbc060f3015c472462cf68a63d",
+      "server": "714b7b40d08588bec1a3b0203387fa8c43dcbdfe00598a10033d884c1107e19b"
+    }
+  },
+  "client_sha256": "46bf27750172921b2357f197fb0e58027e117ef4f617120466a8221d67677acd",
+  "warmups": 1,
+  "rounds": 12,
+  "metric": "process launch through exit (ms)",
+  "cases": [
+    {
+      "workload": "tasks",
+      "count": 12,
+      "samples_ms": {
+        "base": [
+          7.370875,
+          5.712542,
+          8.395709,
+          4.756584,
+          3.860875,
+          4.213916,
+          4.149125,
+          3.941792,
+          4.442083,
+          4.519917,
+          4.263042,
+          3.982791
+        ],
+        "new": [
+          8.403417,
+          6.16675,
+          5.746375,
+          4.357791,
+          4.091958,
+          3.958584,
+          4.610833,
+          4.441625,
+          3.994208,
+          4.033833,
+          4.102083,
+          3.784166
+        ]
+      },
+      "median_ms": {
+        "base": 4.3525625,
+        "new": 4.229937
+      }
+    },
+    {
+      "workload": "tasks",
+      "count": 120,
+      "samples_ms": {
+        "base": [
+          16.491583,
+          12.812791,
+          20.877709,
+          27.055459,
+          13.276417,
+          14.017208,
+          13.045,
+          28.76725,
+          13.065375,
+          16.850042,
+          12.690708,
+          27.838
+        ],
+        "new": [
+          11.722083,
+          18.099875,
+          9.659875,
+          24.215417,
+          9.928541,
+          13.691375,
+          12.513666,
+          15.975125,
+          9.487375,
+          24.762333,
+          14.239584,
+          22.203583
+        ]
+      },
+      "median_ms": {
+        "base": 15.2543955,
+        "new": 13.9654795
+      }
+    },
+    {
+      "workload": "json",
+      "count": 50000,
+      "samples_ms": {
+        "base": [
+          60.565709,
+          59.781125,
+          59.811042,
+          61.773416,
+          59.822708,
+          66.069375,
+          62.294833,
+          63.456416,
+          60.889459,
+          60.628792,
+          64.247291,
+          62.139417
+        ],
+        "new": [
+          29.918875,
+          28.667,
+          30.100833,
+          29.361625,
+          30.071125,
+          43.0125,
+          31.682875,
+          30.023625,
+          29.396041,
+          29.014584,
+          29.20975,
+          30.358292
+        ]
+      },
+      "median_ms": {
+        "base": 61.3314375,
+        "new": 29.971249999999998
+      }
+    },
+    {
+      "workload": "text",
+      "count": 500000,
+      "samples_ms": {
+        "base": [
+          132.982791,
+          135.926042,
+          129.869,
+          133.486959,
+          133.372334,
+          133.815333,
+          133.053458,
+          133.917833,
+          133.560333,
+          135.531542,
+          134.599125,
+          134.7725
+        ],
+        "new": [
+          40.240375,
+          42.586292,
+          40.335917,
+          39.912334,
+          39.9675,
+          39.520833,
+          49.640666,
+          39.930625,
+          39.017417,
+          43.637,
+          43.571125,
+          40.094916
+        ]
+      },
+      "median_ms": {
+        "base": 133.687833,
+        "new": 40.1676455
+      }
+    },
+    {
+      "workload": "sqlite",
+      "count": 1000,
+      "samples_ms": {
+        "base": [
+          61.442791,
+          60.992292,
+          60.333291,
+          61.54475,
+          61.048958,
+          61.067,
+          60.840583,
+          61.268708,
+          60.788334,
+          63.138,
+          60.73725,
+          60.411666
+        ],
+        "new": [
+          25.270834,
+          21.607292,
+          20.815125,
+          22.613916,
+          21.121833,
+          22.351667,
+          20.887833,
+          21.800125,
+          21.424375,
+          21.594875,
+          21.194458,
+          21.399167
+        ]
+      },
+      "median_ms": {
+        "base": 61.020624999999995,
+        "new": 21.509625
+      }
+    },
+    {
+      "workload": "postgres",
+      "count": 25,
+      "samples_ms": {
+        "base": [
+          42.927708,
+          37.529625,
+          34.006625,
+          33.518208,
+          32.493125,
+          31.276875,
+          32.440708,
+          30.894792,
+          31.652916,
+          32.170834,
+          31.252708,
+          31.105625
+        ],
+        "new": [
+          14.178708,
+          8.505125,
+          7.534666,
+          7.873708,
+          7.641958,
+          7.83725,
+          7.260292,
+          7.863667,
+          7.77175,
+          8.155333,
+          7.392125,
+          7.55725
+        ]
+      },
+      "median_ms": {
+        "base": 32.305771,
+        "new": 7.8045
+      }
+    }
+  ],
+  "http": {
+    "clients": 8,
+    "warmups": 80,
+    "rounds": 8,
+    "samples": [
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 125,
+        "requests": 10000,
+        "rps": 106740.10385812105,
+        "server_cpu_ms": 185.74000000000802
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 120,
+        "requests": 10000,
+        "rps": 112074.85147588514,
+        "server_cpu_ms": 155.9930000000005
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 113,
+        "requests": 10000,
+        "rps": 114861.6634840414,
+        "server_cpu_ms": 146.39500000001425
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 131,
+        "requests": 10000,
+        "rps": 98430.76748930181,
+        "server_cpu_ms": 192.20400000001626
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 104,
+        "requests": 10000,
+        "rps": 118314.08440084287,
+        "server_cpu_ms": 157.3209999999978
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 113,
+        "requests": 10000,
+        "rps": 113639.53908666607,
+        "server_cpu_ms": 148.4550000000038
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 123,
+        "requests": 10000,
+        "rps": 110459.80695138367,
+        "server_cpu_ms": 150.5259999999975
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 120,
+        "requests": 10000,
+        "rps": 109842.83281062973,
+        "server_cpu_ms": 181.045000000001
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 120,
+        "requests": 10000,
+        "rps": 110613.09653753576,
+        "server_cpu_ms": 178.82199999999847
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 120,
+        "requests": 10000,
+        "rps": 111734.60011169883,
+        "server_cpu_ms": 152.181000000013
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 117,
+        "requests": 10000,
+        "rps": 112293.73129453135,
+        "server_cpu_ms": 150.23400000001175
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 117,
+        "requests": 10000,
+        "rps": 110922.3889909529,
+        "server_cpu_ms": 179.43100000000635
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 115,
+        "requests": 10000,
+        "rps": 111736.00464920107,
+        "server_cpu_ms": 175.72200000001283
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 116,
+        "requests": 10000,
+        "rps": 113336.06556364456,
+        "server_cpu_ms": 147.93800000000522
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 115,
+        "requests": 10000,
+        "rps": 114698.5188429709,
+        "server_cpu_ms": 146.65399999999806
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "health",
+        "connections": 0,
+        "p95_us": 110,
+        "requests": 10000,
+        "rps": 110368.27132935823,
+        "server_cpu_ms": 163.3309999999799
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 588,
+        "requests": 10000,
+        "rps": 25208.06637150777,
+        "server_cpu_ms": 343.2090000000194
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 598,
+        "requests": 10000,
+        "rps": 25182.90919862143,
+        "server_cpu_ms": 294.99800000001744
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 606,
+        "requests": 10000,
+        "rps": 24600.18802710915,
+        "server_cpu_ms": 305.5800000000062
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 588,
+        "requests": 10000,
+        "rps": 25066.724487244483,
+        "server_cpu_ms": 344.84599999998267
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 630,
+        "requests": 10000,
+        "rps": 23820.436802352855,
+        "server_cpu_ms": 360.0120000000011
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 594,
+        "requests": 10000,
+        "rps": 25348.582618160042,
+        "server_cpu_ms": 293.4099999999909
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 594,
+        "requests": 10000,
+        "rps": 25302.52598305007,
+        "server_cpu_ms": 290.38900000001536
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 582,
+        "requests": 10000,
+        "rps": 25378.268420240045,
+        "server_cpu_ms": 339.51299999998594
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 591,
+        "requests": 10000,
+        "rps": 25127.224919026765,
+        "server_cpu_ms": 339.6539999999852
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 574,
+        "requests": 10000,
+        "rps": 25794.10372582931,
+        "server_cpu_ms": 286.0149999999848
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 598,
+        "requests": 10000,
+        "rps": 25058.73661362603,
+        "server_cpu_ms": 293.13199999999284
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 585,
+        "requests": 10000,
+        "rps": 25233.207384386104,
+        "server_cpu_ms": 326.50699999999233
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 628,
+        "requests": 10000,
+        "rps": 24313.022895320806,
+        "server_cpu_ms": 339.6860000000146
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 570,
+        "requests": 10000,
+        "rps": 26039.332823651584,
+        "server_cpu_ms": 287.78500000000304
+      },
+      {
+        "version": "new",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 620,
+        "requests": 10000,
+        "rps": 24250.0299336307,
+        "server_cpu_ms": 314.9829999999873
+      },
+      {
+        "version": "base",
+        "keep": true,
+        "workload": "echo",
+        "connections": 0,
+        "p95_us": 578,
+        "requests": 10000,
+        "rps": 25408.069475825174,
+        "server_cpu_ms": 341.00700000000825
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 487,
+        "requests": 500,
+        "rps": 20101.007563004096,
+        "server_cpu_ms": 27.321999999980306
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 558,
+        "requests": 500,
+        "rps": 18949.024206734157,
+        "server_cpu_ms": 26.724999999999
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 500,
+        "requests": 500,
+        "rps": 20043.89613253024,
+        "server_cpu_ms": 25.933999999985247
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 568,
+        "requests": 500,
+        "rps": 19742.78468345288,
+        "server_cpu_ms": 29.51699999999846
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 484,
+        "requests": 500,
+        "rps": 20062.7635469698,
+        "server_cpu_ms": 27.628999999990356
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 544,
+        "requests": 500,
+        "rps": 19556.937579144484,
+        "server_cpu_ms": 26.25699999997977
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 551,
+        "requests": 500,
+        "rps": 19596.98794295317,
+        "server_cpu_ms": 26.196999999989146
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 523,
+        "requests": 500,
+        "rps": 19591.357202241346,
+        "server_cpu_ms": 28.33699999998629
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 506,
+        "requests": 500,
+        "rps": 19362.458524161655,
+        "server_cpu_ms": 28.087000000024176
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 625,
+        "requests": 500,
+        "rps": 18293.156987299975,
+        "server_cpu_ms": 26.693999999999107
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 639,
+        "requests": 500,
+        "rps": 17869.694402850746,
+        "server_cpu_ms": 25.53300000001002
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 533,
+        "requests": 500,
+        "rps": 19992.56916189391,
+        "server_cpu_ms": 25.951000000006275
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 596,
+        "requests": 500,
+        "rps": 18767.683145655876,
+        "server_cpu_ms": 29.435999999993356
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 545,
+        "requests": 500,
+        "rps": 19476.124958506116,
+        "server_cpu_ms": 23.926999999996923
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 544,
+        "requests": 500,
+        "rps": 18921.863263123003,
+        "server_cpu_ms": 25.200000000012324
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "health",
+        "connections": 500,
+        "p95_us": 606,
+        "requests": 500,
+        "rps": 18622.580810361604,
+        "server_cpu_ms": 28.616999999993453
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 952,
+        "requests": 500,
+        "rps": 12463.220413399038,
+        "server_cpu_ms": 46.71599999999998
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 989,
+        "requests": 500,
+        "rps": 12640.054329987122,
+        "server_cpu_ms": 43.220999999999066
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1046,
+        "requests": 500,
+        "rps": 11921.058559482173,
+        "server_cpu_ms": 43.48099999999633
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1001,
+        "requests": 500,
+        "rps": 12656.87948990143,
+        "server_cpu_ms": 47.491999999977
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1068,
+        "requests": 500,
+        "rps": 11622.084582649315,
+        "server_cpu_ms": 48.752999999997826
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 936,
+        "requests": 500,
+        "rps": 13510.774842937242,
+        "server_cpu_ms": 31.699000000010358
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1002,
+        "requests": 500,
+        "rps": 12152.452615278287,
+        "server_cpu_ms": 44.27500000001672
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1005,
+        "requests": 500,
+        "rps": 12364.658304893383,
+        "server_cpu_ms": 47.82600000001125
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1023,
+        "requests": 500,
+        "rps": 12601.415244783877,
+        "server_cpu_ms": 47.35099999999903
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1026,
+        "requests": 500,
+        "rps": 12275.687286883329,
+        "server_cpu_ms": 43.23400000001243
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 877,
+        "requests": 500,
+        "rps": 13487.995683841382,
+        "server_cpu_ms": 28.672999999994175
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 960,
+        "requests": 500,
+        "rps": 12590.903807308003,
+        "server_cpu_ms": 44.8580000000085
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 985,
+        "requests": 500,
+        "rps": 12467.18294601079,
+        "server_cpu_ms": 45.48199999998914
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 949,
+        "requests": 500,
+        "rps": 12862.97713605814,
+        "server_cpu_ms": 40.40800000000999
+      },
+      {
+        "version": "new",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 963,
+        "requests": 500,
+        "rps": 12352.681305121061,
+        "server_cpu_ms": 40.11099999999601
+      },
+      {
+        "version": "base",
+        "keep": false,
+        "workload": "echo",
+        "connections": 500,
+        "p95_us": 1034,
+        "requests": 500,
+        "rps": 12070.12753755421,
+        "server_cpu_ms": 48.247999999986746
+      }
+    ]
+  }
+}

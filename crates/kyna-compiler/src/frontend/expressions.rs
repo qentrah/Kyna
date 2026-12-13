@@ -8,6 +8,7 @@ pub(super) struct Value {
     pub ty: Type,
     pub field_type: Option<Type>,
     pub method: bool,
+    pub argument_start: usize,
 }
 
 impl Value {
@@ -17,7 +18,21 @@ impl Value {
             ty,
             field_type: None,
             method: false,
+            argument_start: 0,
         }
+    }
+
+    pub(super) fn field(expr: Expr, ty: Type) -> Self {
+        let mut value = Self::new(
+            if ty.dynamic() {
+                expr
+            } else {
+                Expr::UnboxValue(ty, Box::new(expr))
+            },
+            ty,
+        );
+        value.field_type = Some(ty);
+        value
     }
 
     fn at(mut self, site: usize) -> Self {
@@ -290,6 +305,22 @@ impl<'s> Parser<'s> {
             return Ok(Value::new(Expr::Not(Box::new(value)), Type::Bool));
         }
         if self.take("(") {
+            if self.next_text() == ":" || (self.peek().text == ")" && self.next_text() == "=>") {
+                self.cursor -= 1;
+                let params = self.parameters()?;
+                let result = if self.take(":") {
+                    self.type_name()?
+                } else {
+                    Type::Void
+                };
+                self.expect("=>")?;
+                let closure =
+                    self.closure_body(scope, token, &params, result, self.operand_depth)?;
+                let signature = self
+                    .contracts
+                    .signature(params.into_iter().map(|(_, ty)| ty).collect(), result);
+                return Ok(Value::new(closure, Type::Func(signature)));
+            }
             let value = self.expression(scope, 0)?;
             self.expect(")")?;
             return Ok(value);
@@ -428,6 +459,7 @@ impl<'s> Parser<'s> {
             self.identifier()?
         };
         if let Some((binding, global)) = self.find_binding(scope, name.text) {
+            self.reference_type(name, binding.declaration);
             let expr = if global {
                 let value = Expr::Global(binding.slot);
                 if binding.ty.dynamic() {
@@ -440,6 +472,7 @@ impl<'s> Parser<'s> {
             };
             return Ok(Value::new(expr, binding.ty));
         }
+        self.reference_function(name);
         if self.current_closure == Some(name.text) {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
@@ -450,7 +483,7 @@ impl<'s> Parser<'s> {
                 let value = self.static_member(id, member, scope)?;
                 return Ok(value.at(self.site_id(self.previous())));
             }
-            name.text = super::builtins::namespace_builtin(name.text, member.text)
+            name.text = crate::namespaces::resolve(name.text, member.text)
                 .ok_or_else(|| member.coded("KSEM2404", "unknown builtin namespace member"))?;
         }
         if self.take("(") {
@@ -504,7 +537,10 @@ impl<'s> Parser<'s> {
         let mut args = Vec::new();
         if !self.take(end) {
             loop {
-                args.push(self.expression(scope, 0)?);
+                let start = self.cursor;
+                let mut value = self.expression(scope, 0)?;
+                value.argument_start = start;
+                args.push(value);
                 if self.take(end) {
                     break;
                 }
@@ -587,16 +623,8 @@ impl<'s> Parser<'s> {
                         .or_else(|| record.fields.get(member.text).map(|(t, _)| *t))
                         .ok_or_else(|| member.error("unknown object member"))?;
                     let expr = Expr::Member(Box::new(value.expr), member.text.to_owned());
-                    let mut result = Value::new(
-                        if ty.dynamic() {
-                            expr
-                        } else {
-                            Expr::UnboxValue(ty, Box::new(expr))
-                        },
-                        ty,
-                    );
+                    let mut result = Value::field(expr, ty);
                     result.method = record.methods.contains_key(member.text);
-                    result.field_type = Some(ty);
                     value = result.at(self.site_id(member));
                     continue;
                 }
@@ -629,8 +657,15 @@ impl<'s> Parser<'s> {
                 self.expect("]")?;
                 let array = matches!(value.ty, Type::Array | Type::List(_));
                 let expr = Expr::Index(Box::new(value.expr), Box::new(index), array);
-                if let Type::List(id) = value.ty {
-                    let ty = self.contracts.elements[id];
+                let element = match value.ty {
+                    Type::List(id) => Some(self.contracts.elements[id]),
+                    Type::Record(id) => self.interfaces.records[id]
+                        .indexes
+                        .first()
+                        .map(|&(_, ty)| ty),
+                    _ => None,
+                };
+                if let Some(ty) = element {
                     let mut item = Value::new(
                         if ty.dynamic() && !matches!(ty, Type::Num | Type::Optional(_)) {
                             expr
@@ -659,14 +694,9 @@ impl<'s> Parser<'s> {
                         }
                         let args = args
                             .into_iter()
-                            .zip(&sig.0)
+                            .zip(sig.0.iter())
                             .map(|(v, ty)| {
-                                Ok(Value::new(
-                                    self.coerce(v, *ty, at)
-                                        .map_err(|e| e.with_code("KSEM1202"))?,
-                                    *ty,
-                                )
-                                .boxed())
+                                Ok(Value::new(self.coerce_argument(v, *ty)?, *ty).boxed())
                             })
                             .collect::<Result<_, Diagnostic>>()?;
                         (sig.1, args)

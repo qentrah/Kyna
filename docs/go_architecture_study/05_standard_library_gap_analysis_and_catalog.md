@@ -1,5 +1,17 @@
 # 05. Standard Library Gap Analysis & Functionality Catalog
 
+## Rust backend review
+
+The original matrix below describes the historical CMake implementation. The Rust workspace now provides an HTTP server, structured logging, monotonic clocks, SHA-256 and parameterized PostgreSQL calls. The following comparison covers the backend service paths in the Rust implementation.
+
+| Area | Current Kyna behavior | Remaining gap for a service author |
+| --- | --- | --- |
+| Request handling | The server bounds headers and bodies and sets connection deadlines. The accept loop runs one connection and its callback to completion. | One slow connection can delay the next handler. Concurrent I/O and graceful shutdown need a design compatible with the runtime's thread-local heap and callbacks. [Go HTTP server](https://github.com/golang/go/blob/go1.24.0/src/net/http/server.go) |
+| Outbound HTTP | Fetch applies a deadline and a configurable response byte limit. Each call builds an agent and returns a buffered response. | Reusing connections across calls and consuming a response incrementally require client and stream lifetimes. [Go HTTP transport](https://github.com/golang/go/blob/go1.24.0/src/net/http/transport.go) |
+| PostgreSQL | Each call connects, binds scalar parameters, collects rows and releases the connection. | A bounded pool and a transaction handle would allow multiple statements to share a connection and commit or roll back together. [Go database/sql](https://github.com/golang/go/blob/go1.24.0/src/database/sql/sql.go) |
+| Cancellation | Fetch has a per-call timeout. The server computes a deadline for reading each request. | A handler cannot propagate a client's cancellation or a shared time budget through HTTP and SQL calls. [Go context](https://github.com/golang/go/blob/go1.24.0/src/context/context.go) |
+| Signed payloads | HMAC-SHA-256 signs and verifies UTF-8 text. HTTP request bodies are converted to text with lossy UTF-8 decoding. | Authenticating arbitrary binary request bodies requires preserving their original bytes end to end. [Go crypto/hmac](https://github.com/golang/go/blob/go1.24.0/src/crypto/hmac/hmac.go) |
+
 ## 1. Inventory of Go's Standard Library (`/Users/ahmedmansour/Documents/go/src`)
 
 The Go standard library is widely celebrated as the gold standard of language standard libraries: focused, orthogonal, robust, and batteries-included without bloat. Below is the complete functional catalog of Go's packages:

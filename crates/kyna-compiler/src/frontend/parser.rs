@@ -6,6 +6,7 @@ use super::{Diagnostic, Function, Program, Stmt};
 use std::collections::HashMap;
 
 struct Signature {
+    declaration: usize,
     id: usize,
     params: Vec<Type>,
     result: Type,
@@ -14,6 +15,7 @@ struct Signature {
 }
 
 pub(super) struct Parser<'s> {
+    pub(super) index: Option<super::inspection::Index<'s>>,
     tokens: Vec<Token<'s>>,
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
@@ -41,11 +43,13 @@ pub(super) struct Parser<'s> {
 pub(super) fn program<'s>(
     tokens: Vec<Token<'s>>,
     hosts: &'s [crate::host::HostFunction],
+    types: Option<&mut Vec<super::IdentifierType>>,
 ) -> Result<Program, Diagnostic> {
     let interfaces = super::interfaces::Interfaces::index(&tokens)?;
     let classes = Classes::collect(&tokens)?;
     let contracts = super::contracts::Contracts::index(&tokens)?;
     let mut p = Parser {
+        index: types.is_some().then(Default::default),
         interfaces,
         classes,
         owner: None,
@@ -74,6 +78,7 @@ pub(super) fn program<'s>(
         p.signatures.insert(
             &host.name,
             Signature {
+                declaration: usize::MAX,
                 id,
                 params: host.params.clone(),
                 result: host.result,
@@ -87,7 +92,8 @@ pub(super) fn program<'s>(
     while !p.peek().text.is_empty() {
         if braces == 0 && p.take("type") {
             p.type_alias()?;
-        } else if braces == 0 && p.next_text() != "(" && (p.take("fn") || p.take("func")) {
+        } else if braces == 0 && p.starts_named_function() {
+            p.cursor += 1;
             let (name, params, result, _) = p.signature()?;
             let id = p.signatures.len();
             let signature_id = p
@@ -97,6 +103,7 @@ pub(super) fn program<'s>(
                 .insert(
                     name.text,
                     Signature {
+                        declaration: name.start,
                         id,
                         params: params.into_iter().map(|(_, ty)| ty).collect(),
                         result,
@@ -138,9 +145,33 @@ pub(super) fn program<'s>(
         body: Vec::new(),
     };
     let mut globals = Scope::default();
+    let mut includes = Vec::new();
     while !p.peek().text.is_empty() {
         let start = p.cursor;
-        if p.take("type") {
+        if p.peek().text == "include"
+            && p.next_text()
+                .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '"')
+        {
+            // Single-source compilation and the REPL have no filesystem resolver.
+            p.cursor += 1;
+            let name = p.peek();
+            if crate::namespaces::members(name.text).is_none() {
+                return Err(name.coded(
+                    "K4001",
+                    "local includes require a file or project entry point",
+                ));
+            }
+            if includes.contains(&name.text)
+                || program.declarations.iter().any(|d| d.name == name.text)
+            {
+                return Err(
+                    name.coded("K4003", format!("duplicate import binding '{}'", name.text))
+                );
+            }
+            includes.push(name.text);
+            p.cursor += 1;
+            p.expect(";")?;
+        } else if p.take("type") {
             let name = p.identifier()?;
             p.expect("=")?;
             let _ = p.type_name()?;
@@ -158,6 +189,7 @@ pub(super) fn program<'s>(
             let mut locals = Scope::default();
             for (param, ty) in &params {
                 locals.bind(*param, *ty, false)?;
+                p.declare_type(*param, *ty, "parameter");
             }
             let main_cells = std::mem::take(&mut p.cells);
             p.result = Some(result);
@@ -174,6 +206,13 @@ pub(super) fn program<'s>(
                     .contracts
                     .signature(params.iter().map(|(_, t)| *t).collect(), checked);
             }
+            if p.index.is_some() {
+                p.declare_type(
+                    name,
+                    Type::Func(p.signatures[name.text].signature_id),
+                    "function",
+                );
+            }
             p.result = None;
             program.functions.push(Function {
                 name: name.text.into(),
@@ -189,9 +228,17 @@ pub(super) fn program<'s>(
         program
             .body_offsets
             .resize(program.body.len(), p.tokens[start].start);
-        program
-            .declarations
-            .push(super::declarations::declaration(&p.tokens[start..p.cursor]));
+        let declaration = super::declarations::declaration(&p.tokens[start..p.cursor]);
+        if declaration.kind != "include" && includes.contains(&declaration.name.as_str()) {
+            return Err(p.tokens[start + 1].coded(
+                "K4003",
+                format!("duplicate module binding '{}'", declaration.name),
+            ));
+        }
+        program.declarations.push(declaration);
+    }
+    if let Some(types) = types {
+        *types = p.finish_index();
     }
     program.private_scalars = p.private_scalars;
     program.sites = p.sites;
@@ -248,6 +295,15 @@ impl<'s> Parser<'s> {
         Ok(token)
     }
 
+    // Function types such as fn(int): int and the untyped func annotation
+    // may appear in the same expression as a named function declaration.
+    pub(super) fn starts_named_function(&self) -> bool {
+        matches!(self.peek().text, "fn" | "func")
+            && self
+                .next_text()
+                .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+    }
+
     pub(super) fn signature(&mut self) -> Result<ParsedSignature<'s>, Diagnostic> {
         let name = self.identifier()?;
         let params = self.parameters()?;
@@ -273,7 +329,12 @@ impl<'s> Parser<'s> {
                 "{" => depth += 1,
                 "}" => depth -= 1,
                 "return" if self.next_text() != ";" => result = Type::Any,
-                "fn" | "func" if self.next_text() != "(" => {
+                "=>" if self.next_text() == "{" => {
+                    self.cursor += 1;
+                    self.skip_body()?;
+                    continue;
+                }
+                "fn" | "func" if self.starts_named_function() => {
                     while !matches!(self.peek().text, "" | "{") {
                         self.cursor += 1;
                     }
@@ -383,7 +444,10 @@ impl<'s> Parser<'s> {
         if self.peek().text == "{" {
             return Ok(Stmt::Block(self.block(scope, in_function, depth + 1)?));
         }
-        if self.next_text() == ":" || matches!(self.peek().text, "while" | "loop") {
+        if self.next_text() == ":"
+            || self.peek().for_header
+            || matches!(self.peek().text, "while" | "loop")
+        {
             return self.loop_statement(scope, in_function, depth);
         }
         if matches!(self.peek().text, "break" | "continue") {
@@ -401,6 +465,7 @@ impl<'s> Parser<'s> {
                 self.expect(")")?;
                 scope.enter();
                 let slot = scope.bind(name, Type::Any, false)?;
+                self.declare_type(name, Type::Any, "catch");
                 let handler = self.block(scope, in_function, depth + 1)?;
                 scope.leave();
                 Some((slot, handler))
@@ -567,6 +632,7 @@ impl<'s> Parser<'s> {
             return Err(name.error("a non-any binding requires an initializer"));
         };
         let ty = annotation.unwrap_or(value.ty);
+        self.declare_type(name, ty, if mutable { "var" } else { "const" });
         let expr = self.coerce(value, ty, name)?;
         if !in_function && depth == 0 {
             let id = self.globals.bind(name, ty, mutable)?;
@@ -600,6 +666,7 @@ impl<'s> Parser<'s> {
         let (binding, global) = self
             .find_binding(scope, name.text)
             .ok_or_else(|| name.error("unknown binding"))?;
+        self.reference_type(name, binding.declaration);
         if !binding.mutable {
             return Err(name.error(format!(
                 "cannot assign to immutable binding '{}'",
@@ -652,15 +719,21 @@ impl<'s> Parser<'s> {
         expected: Type,
         at: Token<'s>,
     ) -> Result<super::Expr, Diagnostic> {
+        // A field without an initializer can still be null. Keep nullable
+        // reads boxed, but check its declaration in a non-null context.
+        let value = match (value.ty, value.field_type) {
+            (Type::Any, Some(declared))
+                if !declared.dynamic() && !self.contracts.fits(Type::Null, expected) =>
+            {
+                Value::field(value.expr, declared)
+            }
+            _ => value,
+        };
         if let Type::Record(expected_id) = expected {
             if let Type::Record(actual) = value.ty {
-                if self.record_fits(actual, expected_id) {
-                    return Ok(value.expr);
-                }
-                return Err(at.coded(
-                    "KSEM1506",
-                    "object does not satisfy interface field requirements",
-                ));
+                self.check_record(actual, expected_id)
+                    .map_err(|reason| at.coded("KSEM1506", reason))?;
+                return Ok(value.expr);
             }
             if let Type::Class(id) = value.ty {
                 if self
@@ -680,6 +753,14 @@ impl<'s> Parser<'s> {
             }
         }
         self.contracts.coerce(value, expected, at)
+    }
+
+    pub(super) fn reference_function(&mut self, name: Token<'s>) {
+        if self.index.is_some() {
+            if let Some(sig) = self.signatures.get(name.text) {
+                self.reference_type(name, sig.declaration);
+            }
+        }
     }
 
     pub(super) fn function_id(&self, name: &str) -> Option<(usize, usize)> {
@@ -709,6 +790,16 @@ impl<'s> Parser<'s> {
         super::builtins::call(name, args)
     }
 
+    pub(super) fn coerce_argument(
+        &self,
+        value: Value,
+        expected: Type,
+    ) -> Result<super::Expr, Diagnostic> {
+        let at = self.tokens[value.argument_start];
+        self.coerce(value, expected, at)
+            .map_err(|e| e.with_code("KSEM1202"))
+    }
+
     pub(super) fn call(&self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
@@ -735,10 +826,7 @@ impl<'s> Parser<'s> {
             let args = args
                 .into_iter()
                 .zip(&sig.params)
-                .map(|(v, ty)| {
-                    self.coerce(v, *ty, name)
-                        .map_err(|e| e.with_code("KSEM1202"))
-                })
+                .map(|(v, ty)| self.coerce_argument(v, *ty))
                 .collect::<Result<_, _>>()?;
             let expr = super::Expr::Call(sig.id, args);
             let expr = if sig.result != sig.checked_result && !sig.checked_result.dynamic() {

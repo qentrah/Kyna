@@ -4,12 +4,16 @@ use super::lexer::Token;
 use super::parser::Parser;
 use super::{Diagnostic, Expr, Type};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+type Signature = (Rc<[Type]>, Type);
 
 #[derive(Default)]
 pub(super) struct Contracts<'s> {
-    pub signatures: Vec<(Vec<Type>, Type)>,
+    pub signatures: Vec<Signature>,
+    signature_ids: HashMap<Signature, usize>,
     pub elements: Vec<Type>,
-    unions: Vec<Vec<Type>>,
+    pub(super) unions: Vec<Vec<Type>>,
     pub aliases: HashMap<&'s str, Type>,
     alias_offsets: HashMap<&'s str, usize>,
     resolving: HashSet<&'s str>,
@@ -41,7 +45,27 @@ impl<'s> Contracts<'s> {
         Ok(result)
     }
     pub fn signature(&mut self, params: Vec<Type>, result: Type) -> usize {
-        intern(&mut self.signatures, (params, result))
+        // Most small programs reuse a handful of signatures. Compare the borrowed
+        // parameters directly before allocating a shared slice or hashing a key.
+        if self.signatures.len() <= 8 {
+            if let Some(id) = self
+                .signatures
+                .iter()
+                .position(|(args, ret)| *ret == result && args.as_ref() == params.as_slice())
+            {
+                return id;
+            }
+        }
+        // Keep source-order IDs and share the immutable parameters with the lookup key.
+        let signature: Signature = (params.into(), result);
+        *self
+            .signature_ids
+            .entry(signature.clone())
+            .or_insert_with(|| {
+                let id = self.signatures.len();
+                self.signatures.push(signature);
+                id
+            })
     }
     pub fn merge(&mut self, mut types: Vec<Type>) -> Type {
         let Some(first) = types.first().copied() else {
@@ -98,6 +122,12 @@ impl<'s> Parser<'s> {
     }
     pub(super) fn type_alias(&mut self) -> Result<(), Diagnostic> {
         let name = self.identifier()?;
+        if self.classes.id(name.text).is_some() || self.interfaces.contains(name.text) {
+            return Err(name.coded(
+                "KSEM1102",
+                format!("duplicate type declaration '{}'", name.text),
+            ));
+        }
         self.expect("=")?;
         let ty = self.nested_type(0)?;
         self.expect(";")?;
@@ -191,5 +221,58 @@ impl<'s> Parser<'s> {
             }
         }
         Ok(ty)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structural_signatures_keep_first_ids_across_nested_uses() {
+        let mut contracts = Contracts::default();
+        let first = contracts.signature(vec![Type::Int, Type::Text], Type::Int);
+        assert_eq!(first, 0);
+        assert_eq!(
+            contracts.signature(vec![Type::Text, Type::Int], Type::Int),
+            1
+        );
+        assert_eq!(
+            contracts.signature(vec![Type::Int, Type::Text], Type::Bool),
+            2
+        );
+        let nested = contracts.signature(vec![Type::Func(first)], Type::Text);
+        assert_eq!(nested, 3);
+        let repeated = contracts.signature(vec![Type::Int, Type::Text], Type::Int);
+        assert_eq!(repeated, first);
+        assert_eq!(
+            contracts.signature(vec![Type::Func(repeated)], Type::Text),
+            nested
+        );
+        assert_eq!(contracts.signatures.len(), 4);
+        // Cross the small-table threshold and resolve both earlier and later IDs.
+        for arity in 0..16 {
+            assert_eq!(
+                contracts.signature(vec![Type::Int; arity], Type::Void),
+                4 + arity
+            );
+        }
+        assert_eq!(
+            contracts.signature(vec![Type::Int, Type::Text], Type::Int),
+            first
+        );
+        assert_eq!(contracts.signature(vec![Type::Int; 15], Type::Void), 19);
+        assert_eq!(contracts.signatures.len(), 20);
+    }
+
+    #[test]
+    fn mismatched_callback_reports_the_argument_span() {
+        let source = "fn apply(cb: fn(int): int): int { return cb(1); }
+fn wrong(n: str): int { return 1; }
+print(apply(wrong));";
+        let error = crate::check_detailed(source).unwrap_err();
+        assert_eq!(error.code, "KSEM1202");
+        assert_eq!(error.start..error.end, 98..103);
+        assert_eq!(&source[error.start..error.end], "wrong");
     }
 }

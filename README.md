@@ -1,6 +1,11 @@
 # ![Kyna](docs/assets/kyna-masthead.svg)
 
-Kyna is a statically typed programming language for writing scripts, HTTP services, and native applications. Its compiler checks your code, translates it to Rust, and builds an executable for your platform. The same checker powers the CLI and the VS Code extension.
+Kyna is a statically typed language for numerical computing and back-end services. You can write a calculation in Kyna, call it from an HTTP handler, and compile the whole service into a native executable.
+
+The compiler checks your types and generates Rust. The Rust toolchain builds the executable with the Kyna runtime and the libraries your program uses. Kyna checks integer arithmetic for overflow and reports the source location of a failing operation. For some loops that append a range of integers, the compiler can reserve array storage up front. [How the compiler works](docs/architecture.md)
+
+- **Mathematics.** Compute a [convex hull](examples/native/apps/hull.ky), measure the volume of a [3D mesh](examples/native/apps/mesh.ky), or [fit a line and predict new values](examples/native/apps/regression.ky). Kyna’s scientific library implements these operations in Rust.
+- **Back-end services.** Define routes and middleware in Kyna with the [HTTP service template](templates/backend/). Use [SQLite transactions](examples/backend/sqlite.kyna) or [PostgreSQL queries](examples/backend/postgres_crud.kyna) to store and retrieve data. The Rust service library handles sockets and HTTP parsing.
 
 [Get started](#get-started) · [Benchmarks](#benchmarks) · [Language specification](docs/language-spec.md) · [VS Code](editors/vscode-kyna/README.md) · [Releases](https://github.com/qentrah/Kyna/releases)
 
@@ -36,6 +41,20 @@ The program prints `one`. The parameter type is `int`, each branch returns a `st
 
 On Windows, use `.\target\release\ky.exe`, pass `-o label.exe`, and run `.\label.exe`.
 
+### Create a Kyna project
+
+From the checkout, install the CLI you just built.
+
+```sh
+cargo install --path crates/ky --locked
+ky create hello --template default
+cd hello
+ky check
+ky run
+```
+
+The starter prints `Hello, Kyna`. In VS Code, choose **File → Open Folder** and select `hello`. Edit `src/main.kyna` and run `ky run` again from the integrated terminal. For an HTTP service, run `ky create hello-api --template backend`. Omit `--template` for an interactive choice. [Project guide](docs/projects.md)
+
 <details>
 <summary>Install the published preview with npm</summary>
 
@@ -55,13 +74,32 @@ Bun, shell, and PowerShell installation instructions are in the [distribution gu
 ## Writing Kyna
 
 - **Types and bindings.** Use `const` for an immutable binding and `var` for a mutable one. Kyna infers local types. Write `str?` when a string may be `null`. [Type system](docs/type-system.md)
-- **Functions and modules.** Pass a typed function as an argument, capture local state in a closure, or share an interface with `import type`. [Runnable examples](examples/language/) · [Modules](docs/modules.md)
+- **Functions and modules.** Use `include os;` for a standard namespace or `include "./helpers.kyna" as helpers;` for a local library. Pass a typed arrow function as a callback or share an interface with `import type`. [Runnable examples](examples/language/) · [Modules](docs/modules.md)
 - **Projects.** Start with the `minimal` or `backend` template. Use `ky check` to check a project, `ky run` to execute it, and `ky dev` to watch an HTTP service as you edit. [Project guide](docs/projects.md)
 - **Compiler inspection.** Use `ky tokens`, `ky ast`, `ky hir`, or `ky mir` on a source file to see how the compiler processes it. Use `ky repl` to try expressions interactively. [Compiler architecture](docs/architecture.md)
 
 ## Benchmarks
 
-### Integer arithmetic
+### Native performance on Apple M4
+
+Kyna, Rust, and Zig each ran about 265 million integer remainder operations per second in the same checksum loop. Rust and Zig were faster at addition. In a separate geometry test, direct Rust took 0.60 ms to evaluate 500,000 point orientations. Kyna took 3.22 ms for the same loop.
+
+| Workload | Kyna | Rust | Zig |
+| --- | ---: | ---: | ---: |
+| Integer addition, million operations/s | 681 | 807 | 994 |
+| Integer multiplication, million operations/s | 495 | 515 | 516 |
+| Integer remainder, million operations/s | 265.42 | 265.40 | 265.73 |
+| Count primes through one million, ms | 41.01 | — | 41.83 |
+| Simulate 32,768 actors for 240 frames, ms | 21.99 | — | 24.73 |
+| Simulate 1,024 actors for 240 frames, ms | 2.05 | — | 1.99 |
+
+Higher rates and lower times are better. The table shows medians of 12 runs including process startup. A dash means the suite had no matching measurement. The arithmetic loops include checksum and loop overhead. Kyna kept integer checks enabled. [Platform results and raw samples](docs/performance/platform-m4/README.md) · [Geometry measurements](docs/performance/review-m4/README.md#geometry)
+
+**Build time.** With warm caches, the prime counter built in 107 ms with Kyna and 142 ms with Zig. Programs that use the science or service libraries build through Cargo and were outside this comparison. [First and repeat builds](docs/performance/zig-apple-m4.md)
+
+**HTTP performance.** With eight workers and eight local clients reusing HTTP/1.1 connections on Apple M4, Kyna served 89,926 health checks/s, Go 86,023 and Rust 92,219. For 64 KiB echoes, Kyna served 23,535 requests/s, Go 18,634 and Rust 23,238. In these 2,000-request batches Kyna used less CPU than Go and more than Rust. [Throughput, p95 latency and CPU time](tools/benchmark/http/README.md) · [Workers and streaming](docs/networking.md#http-server-workers-and-streaming) · [Compiler, runtime and GC findings](docs/issue-checklist.md)
+
+### Earlier integer arithmetic benchmark
 
 The Apple M4 benchmark evaluates one designated integer expression per iteration. Each program performs 8,000,000 additions, subtractions, multiplications, or remainders per run. A running checksum determines the next operand and must match an independent reference. Rates include process startup, loop control, and checksum work.
 

@@ -7,11 +7,19 @@ macro_rules! runtime_modules {
         mod primitives {
             $(include!($path);)+
             #[cfg(feature="interactive")]
-            include!("../../kyna-compiler/src/services_adapter.rs.in");
+            const SERVICE_ENTRY: Option<fn()> = None;
             #[cfg(feature="interactive")]
-            include!("../../kyna-compiler/src/science_adapter.rs.in");
+            include!("adapters/json.rs.in");
+            #[cfg(feature="interactive")]
+            include!("adapters/services.rs.in");
+            #[cfg(feature="interactive")]
+            fn direct_http_body(_: usize, _: &mut kyna_services::server::Incoming) -> Option<ServiceBody> {
+                None
+            }
+            #[cfg(feature="interactive")]
+            include!("adapters/science.rs.in");
             #[cfg(feature="interactive-gui")]
-            include!("../../kyna-compiler/src/gui_adapter.rs.in");
+            include!("adapters/gui.rs.in");
         }
         pub use primitives::*;
         pub const RUNTIME_SOURCE: &str = concat!($(include_str!($path),"\n"),+);
@@ -37,3 +45,13 @@ pub const INTEGER_RUNTIME_SOURCE: &str = concat!(
     "\n",
     include_str!("integer.rs")
 );
+
+pub const SERVICES_ADAPTER_SOURCE: &str = concat!(
+    include_str!("adapters/json.rs.in"),
+    "\n",
+    include_str!("adapters/services.rs.in")
+);
+
+pub const SCIENCE_ADAPTER_SOURCE: &str = include_str!("adapters/science.rs.in");
+
+pub const GUI_ADAPTER_SOURCE: &str = include_str!("adapters/gui.rs.in");

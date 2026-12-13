@@ -29,10 +29,23 @@ struct Method<'s> {
 #[derive(Clone)]
 struct Field {
     initial: Expr,
+    initialized: bool,
     global: Option<usize>,
     owner: usize,
     ty: Type,
     access: Access,
+}
+
+impl Field {
+    fn read(&self, expr: Expr) -> Value {
+        if self.initialized {
+            return Value::field(expr, self.ty);
+        }
+        // Uninitialized fields preserve their runtime null until assigned.
+        let mut value = Value::new(expr, Type::Any);
+        value.field_type = Some(self.ty);
+        value
+    }
 }
 
 #[derive(Clone, Default)]
@@ -66,6 +79,13 @@ impl<'s> Classes<'s> {
         }
         Ok(declarations)
     }
+    pub(super) fn name(&self, id: usize) -> &str {
+        self.names
+            .iter()
+            .find_map(|(&name, &index)| (index == id).then_some(name))
+            .unwrap_or("class")
+    }
+
     pub fn id(&self, name: &str) -> Option<usize> {
         self.names.get(name).copied()
     }
@@ -95,17 +115,22 @@ impl Class<'_> {
         record: &super::interfaces::Record,
         contracts: &super::contracts::Contracts<'_>,
     ) -> bool {
+        // Instances expose named members only. Treating one as an indexed
+        // record would bypass access checks on its private fields.
+        if !record.calls.is_empty() || !record.indexes.is_empty() {
+            return false;
+        }
         record.fields.iter().all(|(name, (ty, optional))| {
-            self.fields
-                .get(name.as_str())
-                .map_or(*optional, |f| contracts.fits(f.ty, *ty))
+            self.fields.get(name.as_str()).map_or(*optional, |f| {
+                f.access == Access::Public && f.global.is_none() && contracts.fits(f.ty, *ty)
+            })
         }) && record.methods.iter().all(|(name, id)| {
             self.methods.get(name.as_str()).is_some_and(|m| {
                 let (params, result) = &contracts.signatures[*id];
                 m.access == Access::Public
                     && !m.static_method
                     && contracts.fits(m.result, *result)
-                    && m.params.iter().map(|(_, t)| t).eq(params)
+                    && m.params.iter().map(|(_, t)| t).eq(params.iter())
             })
         })
     }
@@ -273,7 +298,8 @@ impl<'s> Parser<'s> {
                 let field = self.identifier()?;
                 self.expect(":")?;
                 let ty = self.type_name()?;
-                let initial = if self.take("=") {
+                let initialized = self.take("=");
+                let initial = if initialized {
                     let value = self.statement_expression(&mut Scope::default())?;
                     Value::new(self.coerce(value, ty, field)?, ty).boxed()
                 } else {
@@ -298,6 +324,7 @@ impl<'s> Parser<'s> {
                                 ty,
                                 access,
                                 initial,
+                                initialized,
                                 global,
                             },
                         )
@@ -340,6 +367,7 @@ impl<'s> Parser<'s> {
             }
             for (param, ty) in &method.params {
                 locals.bind(*param, *ty, false)?;
+                self.declare_type(*param, *ty, "parameter");
             }
             let body = self.block(&mut locals, true, 0)?;
             if method.result != Type::Void && !always_returns(&body) {
@@ -455,7 +483,7 @@ impl<'s> Parser<'s> {
         }
         args.into_iter()
             .zip(&method.params)
-            .map(|(v, (_, ty))| self.coerce(v, *ty, name))
+            .map(|(v, (_, ty))| self.coerce_argument(v, *ty))
             .collect()
     }
 
@@ -475,10 +503,7 @@ impl<'s> Parser<'s> {
             if !self.can_access(field.owner, field.access) {
                 return Err(name.error("inaccessible field"));
             }
-            // Preserve the null value of an uninitialized field at runtime.
-            let mut value = Value::new(member, Type::Any);
-            value.field_type = Some(field.ty);
-            return Ok(value);
+            return Ok(field.read(member));
         }
         let method = class
             .methods
@@ -492,7 +517,11 @@ impl<'s> Parser<'s> {
             return Err(name.error("inaccessible method"));
         }
         if !self.take("(") {
-            let mut value = Value::new(member, Type::Any);
+            let signature = self.contracts.signature(
+                method.params.iter().map(|(_, ty)| *ty).collect(),
+                method.result,
+            );
+            let mut value = Value::new(member, Type::Func(signature));
             value.method = true;
             return Ok(value);
         }
@@ -528,9 +557,7 @@ impl<'s> Parser<'s> {
             if !self.can_access(f.owner, f.access) {
                 return Err(name.error("inaccessible static field"));
             }
-            let mut v = Value::new(Expr::Global(id), Type::Any);
-            v.field_type = Some(f.ty);
-            return Ok(v);
+            return Ok(f.read(Expr::Global(id)));
         }
         let m = class
             .methods

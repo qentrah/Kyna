@@ -165,7 +165,7 @@ def main():
 
     env = os.environ.copy()
     env.pop("KYNA_DIAGNOSTIC_FORMAT", None)
-    env.pop("KYNA_PRECOMPILE_RUNTIME", None)
+    env["KYNA_PRECOMPILE_RUNTIME"] = "0"
     rustc = env.get("RUSTC", "rustc")
     if platform.system() == "Darwin" and "MACOSX_DEPLOYMENT_TARGET" not in env:
         deployment = subprocess.check_output([rustc, "--print", "deployment-target"], text=True).strip()

@@ -20,28 +20,17 @@ impl<'s> Parser<'s> {
                 "}" if nesting == 0 => break,
                 "}" => nesting -= 1,
                 "{" => nesting += 1,
-                "fn" | "func"
-                    if nesting == 0 && self.next_text() != "(" && self.next_text() != ";" =>
-                {
-                    let cursor = self.cursor;
+                "fn" | "func" if nesting == 0 && self.starts_named_function() => {
                     self.cursor += 1;
-                    // A generic callable type annotation can also spell 'func'.
-                    if self
-                        .peek()
-                        .text
-                        .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                        && self.next_text() == "("
-                    {
-                        let (name, params, result, _) = self.signature()?;
-                        let sig = self
-                            .contracts
-                            .signature(params.into_iter().map(|(_, ty)| ty).collect(), result);
-                        let slot = scope.bind(name, Type::Func(sig), false)?;
-                        declarations.push(Stmt::Let(slot, Expr::BoxValue(Box::new(Expr::Null))));
-                        self.skip_body()?;
-                        continue;
-                    }
-                    self.cursor = cursor;
+                    let (name, params, result, _) = self.signature()?;
+                    let sig = self
+                        .contracts
+                        .signature(params.into_iter().map(|(_, ty)| ty).collect(), result);
+                    let slot = scope.bind(name, Type::Func(sig), false)?;
+                    self.declare_type(name, Type::Func(sig), "function");
+                    declarations.push(Stmt::Let(slot, Expr::BoxValue(Box::new(Expr::Null))));
+                    self.skip_body()?;
+                    continue;
                 }
                 _ => {}
             }
@@ -57,6 +46,27 @@ impl<'s> Parser<'s> {
         depth: usize,
     ) -> Result<Stmt, Diagnostic> {
         let (name, params, result, _) = self.signature()?;
+        let closure = self.closure_body(parent, name, &params, result, depth)?;
+        if let Some(binding) = parent.lookup(name.text) {
+            return Ok(Stmt::Assign(binding.slot, closure));
+        }
+        // Expression blocks resolve statements without predeclaring their tails.
+        let sig = self
+            .contracts
+            .signature(params.iter().map(|(_, t)| *t).collect(), result);
+        let slot = parent.bind(name, Type::Func(sig), false)?;
+        self.declare_type(name, Type::Func(sig), "function");
+        Ok(Stmt::Let(slot, closure))
+    }
+
+    pub(super) fn closure_body(
+        &mut self,
+        parent: &Scope<'s>,
+        name: Token<'s>,
+        params: &[(Token<'s>, Type)],
+        result: Type,
+        depth: usize,
+    ) -> Result<Expr, Diagnostic> {
         let start = self.cursor;
         self.skip_body()?;
         // Include references in descendant functions, so a grandparent binding can
@@ -75,12 +85,21 @@ impl<'s> Parser<'s> {
         visible.sort_by_key(|(_, binding)| binding.slot);
 
         let mut locals = Scope::default();
-        for (p, ty) in &params {
+        for (p, ty) in params {
             locals.bind(*p, *ty, false)?;
+            self.declare_type(*p, *ty, "parameter");
         }
         let mut captures = Vec::new();
         for (key, binding) in visible {
-            let inner = locals.bind(Token { text: key, ..name }, binding.ty, binding.mutable)?;
+            let inner = locals.bind(
+                Token {
+                    text: key,
+                    start: binding.declaration,
+                    ..name
+                },
+                binding.ty,
+                binding.mutable,
+            )?;
             self.cells.insert(binding.slot);
             captures.push((binding.slot, inner));
         }
@@ -105,15 +124,6 @@ impl<'s> Parser<'s> {
             body,
             cells: std::mem::replace(&mut self.cells, parent_cells),
         };
-        let closure = Expr::Closure(Box::new(function), captures);
-        if let Some(binding) = parent.lookup(name.text) {
-            return Ok(Stmt::Assign(binding.slot, closure));
-        }
-        // Expression blocks resolve statements without predeclaring their tails.
-        let sig = self
-            .contracts
-            .signature(params.iter().map(|(_, t)| *t).collect(), result);
-        let slot = parent.bind(name, Type::Func(sig), false)?;
-        Ok(Stmt::Let(slot, closure))
+        Ok(Expr::Closure(Box::new(function), captures))
     }
 }

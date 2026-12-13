@@ -1,0 +1,4 @@
+const count = argInt(0);
+loop (var i = 0; i < count; i = i + 1) {
+    print(i);
+}

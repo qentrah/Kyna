@@ -2,7 +2,11 @@ use std::{env, fmt::Write, fs, path::Path};
 
 fn collect(root: &Path, directory: &Path, files: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
+        let entry = entry.unwrap();
+        if entry.file_name() == ".DS_Store" {
+            continue;
+        }
+        let path = entry.path();
         if path.is_dir() {
             collect(root, &path, files);
         } else if path.extension().is_none_or(|ext| ext != "kyc") {

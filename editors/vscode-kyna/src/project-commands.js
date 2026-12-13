@@ -2,24 +2,39 @@
 const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
+const childProcess = require('node:child_process');
 const { executable } = require('./cli');
 const { findProjectRoot, resolveProjectRoot, projectDocument } = require('./project-context');
+function projectRuns(root) {
+  return vscode.tasks.taskExecutions.filter(({task}) => task.definition.type === 'kyna'
+    && task.definition.project === root && ['run', 'dev'].includes(task.definition.command));
+}
+
+async function stopProject(resource) {
+  const root = await resolveProjectRoot(resource);
+  if (root) for (const execution of projectRuns(root)) execution.terminate();
+}
+
+async function generateIcons(resource) {
+  const root = await resolveProjectRoot(resource);
+  if (!root) return;
+  const scope = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
+  if (!scope) return vscode.window.showWarningMessage('Open the project as a workspace to apply Kyna icons.');
+  await vscode.workspace.getConfiguration('workbench').update('iconTheme', 'kyna-project',
+    vscode.ConfigurationTarget.Workspace);
+}
+
 async function runProjectTask(command, resource) {
   const root = await resolveProjectRoot(resource);
   if (!root) return;
-  await vscode.workspace.saveAll(false);
+  if (!await vscode.workspace.saveAll(false)) return;
   const labels = {
     run: 'Kyna Project · Run',
     dev: 'Kyna Project · Watch & Restart',
     install: 'Kyna Project · Install Dependencies'
   };
   const name = labels[command] || `Kyna ${command}`;
-  const staleNames = command === 'install'
-    ? ['Kyna Install', 'Install Dependencies']
-    : ['Kyna Run', 'Kyna Project', 'Kyna Dev', 'Kyna Watch'];
-  for (const terminal of vscode.window.terminals.filter(item =>
-    staleNames.some(stale => item.name.includes(stale))))
-    terminal.dispose();
+  if (command !== 'install') for (const execution of projectRuns(root)) execution.terminate();
   const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
   const task = new vscode.Task(
     { type: 'kyna', command, project: root },
@@ -27,10 +42,11 @@ async function runProjectTask(command, resource) {
     name,
     'Kyna',
     new vscode.ProcessExecution(executable(projectDocument(root)),
-      [command, '--color', 'always'], { cwd: root }),
+      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root }),
     ['$kyna']
   );
   task.presentationOptions = {
+    echo: false,
     reveal: vscode.TaskRevealKind.Always,
     panel: vscode.TaskPanelKind.Dedicated,
     clear: command !== 'dev',
@@ -53,6 +69,16 @@ async function openProjectFile(fileName, line = 0) {
   await vscode.window.showTextDocument(document, { selection: new vscode.Range(position, position) });
 }
 
+async function openRouteHandler(item) {
+  const route = item?.route || item;
+  if (!route?.file) return;
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(route.file));
+  const pattern = new RegExp('\\b(?:fn|func)\\s+' + route.handler + '\\s*\\(');
+  const offset = document.getText().search(pattern);
+  const position = document.positionAt(Math.max(0, offset));
+  await vscode.window.showTextDocument(document, {selection:new vscode.Range(position, position)});
+}
+
 function readServerAddress(root) {
   let source = '';
   try { source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'); } catch (_) { /* defaults */ }
@@ -60,6 +86,15 @@ function readServerAddress(root) {
   const host = configuredHost === '0.0.0.0' || configuredHost === '::' ? '127.0.0.1' : configuredHost;
   const port = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
   return { host, port };
+}
+
+async function openRequest(resource) {
+  const route = resource?.route || (resource?.registryFile ? resource : { path: '/' });
+  const root = route.registryFile ? path.resolve(path.dirname(route.registryFile), '../..')
+    : await resolveProjectRoot(resource?.root ? vscode.Uri.file(resource.root) : resource);
+  if (!root) return;
+  const { host, port } = readServerAddress(root);
+  require('./api-client').openApiClient(`http://${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`, route);
 }
 
 async function openRouteEndpoint(routeOrResource) {
@@ -139,7 +174,7 @@ async function generateRoute(resource) {
     validateInput: validateRoutePath
   });
   if (!routePath) return;
-  await vscode.workspace.saveAll(false);
+  if (!await vscode.workspace.saveAll(false)) return;
   await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
     title: `Generating ${method} ${routePath}`,
@@ -174,8 +209,10 @@ async function configureProject(resource) {
   const uri = vscode.Uri.file(path.join(root, 'kyna.toml'));
   const document = await vscode.workspace.openTextDocument(uri);
   const source = document.getText();
-  const currentHost = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-  const currentPort = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
+  const section = /^\s*\[server\][^\n]*\n([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(source);
+  const body = section?.[1] || '';
+  const currentHost = body.match(/^\s*host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
+  const currentPort = body.match(/^\s*port\s*=\s*(\d+)/m)?.[1] || '3000';
   const host = await vscode.window.showInputBox({ title: 'Kyna Backend Host', value: currentHost });
   if (!host) return;
   const port = await vscode.window.showInputBox({
@@ -184,20 +221,22 @@ async function configureProject(resource) {
       ? undefined : 'Enter a port from 1 to 65535.'
   });
   if (!port) return;
-  let updated = source;
-  if (/^\[server\]/m.test(updated)) {
-    updated = updated.replace(/^host\s*=\s*"[^"]*"/m, `host = "${host.replace(/"/g, '')}"`);
-    updated = updated.replace(/^port\s*=\s*\d+/m, `port = ${port}`);
-  } else {
-    updated += `\n[server]\nhost = "${host.replace(/"/g, '')}"\nport = ${port}\n`;
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  let settings = body;
+  for (const [key, value] of [['host', JSON.stringify(host)], ['port', port]]) {
+    const field = new RegExp('^([ \\t]*' + key + '[ \\t]*=[ \\t]*)(?:"[^"]*"|[^#\\s]+)', 'm');
+    if (field.test(settings)) settings = settings.replace(field, (_, prefix) => prefix + value);
+    else settings = key + ' = ' + value + newline + settings;
   }
+  const updated = section
+    ? source.slice(0, section.index + section[0].length - body.length) + settings + source.slice(section.index + section[0].length)
+    : source.trimEnd() + newline + newline + '[server]' + newline + settings;
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(source.length)), updated);
-  await vscode.workspace.applyEdit(edit);
-  await document.save();
+  if (!await vscode.workspace.applyEdit(edit) || !await document.save()) return;
   vscode.window.showInformationMessage(
     `Kyna backend configured for http://${host}:${port}. kyna.toml now controls Run, Serve, and Dev.`);
 }
 
 
-module.exports = { runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };
+module.exports = { projectRuns, stopProject, generateIcons, openRouteHandler, openRequest, runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };

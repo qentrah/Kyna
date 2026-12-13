@@ -21,6 +21,7 @@ impl Builtin {
         matches!(
             self.runtime,
             "gui_button"
+                | "gui_checkbox"
                 | "gui_after"
                 | "gui_on_lifecycle"
                 | "apply"
@@ -60,45 +61,6 @@ pub(super) fn array_method(member: &str) -> Option<&'static str> {
         "isEmpty" => "queueIsEmpty",
         "concat" => "@array.concat",
         _ => return None,
-    })
-}
-
-pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'static str> {
-    Some(match (namespace, member) {
-        ("math", "sqrt") => "mathSqrt",
-        ("os", "name") => "osName",
-        ("os", "cwd") => "osWorkingDirectory",
-        ("os", "architecture") => "osArchitecture",
-        ("terminal", "interactive") => "terminalIsInteractive",
-        ("terminal", "supportsColor") => "terminalSupportsColor",
-        ("fs", "read") => "readFile",
-        ("fs", "write") => "writeFile",
-        ("fs", "exists") => "fileExists",
-        ("fs", "remove") => "removePath",
-        ("fs", "list") => "listDirectory",
-        ("fs", "createDirectory") => "createDirectory",
-        ("process", "env") => "processEnv",
-        ("console", "log") => "log",
-        ("gui", "window") => "guiWindow",
-        ("gui", "row") => "guiRow",
-        ("gui", "column") => "guiColumn",
-        ("gui", "text") => "guiText",
-        ("gui", "input") => "guiInput",
-        ("gui", "read") => "guiRead",
-        ("gui", "button") => "guiButton",
-        ("gui", "after") => "guiAfter",
-        ("gui", "run") => "guiRun",
-        ("gui", "quit") => "guiQuit",
-        ("gui", "icon") => "guiIcon",
-        ("gui", "onLifecycle") => "guiOnLifecycle",
-        ("gui", "unsubscribe") => "guiUnsubscribe",
-        ("gui", "draw") => "guiDraw",
-        ("collections", "sort") => "sort",
-        ("collections", "unique") => "unique",
-        _ => {
-            return service_builtins::namespace(namespace, member)
-                .or_else(|| extra_builtins::namespace(namespace, member))
-        }
     })
 }
 
@@ -169,6 +131,7 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "@array.slice" => ("array_slice", &[Array, Int, Int], Array),
         "len" => ("value_len", &[Any], Int),
         "typeOf" => ("type_of", &[Any], Text),
+        "intDiv" => ("int_div", &[Int, Int], Int),
         "mathSqrt" => ("float_sqrt", &[Float], Float),
         "toString" => ("to_string", &[Any], Text),
         "error" => ("user_error", &[Any], Void),
@@ -224,6 +187,10 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'sta
         "guiColumn" => ("gui_column", &[Int], Int),
         "guiText" => ("gui_text", &[Int, Text], Int),
         "guiInput" => ("gui_input", &[Int, Text], Int),
+        "guiCheckbox" => ("gui_checkbox", &[Int, Text, Any], Int),
+        "guiSetChecked" => ("gui_set_checked", &[Int, Bool], Void),
+        "guiPanel" => ("gui_panel", &[Int], Int),
+        "guiSetText" => ("gui_set_text", &[Int, Text], Void),
         "guiRead" => ("gui_read", &[Int], Text),
         "guiButton" => ("gui_button", &[Int, Text, Any], Int),
         "guiAfter" => ("gui_after", &[Int, Any], Int),

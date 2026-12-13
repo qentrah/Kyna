@@ -2,6 +2,7 @@ use super::Diagnostic;
 
 #[derive(Clone, Copy)]
 pub(super) struct Token<'s> {
+    pub for_header: bool,
     pub text: &'s str,
     pub start: usize,
     pub line: usize,
@@ -30,6 +31,7 @@ pub(super) fn scan(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
         .into_iter()
         .map(|item| {
             let token = Token {
+                for_header: item.kind == "loop" && item.text == "for",
                 text: item.text,
                 start: item.offset,
                 line: item.line,

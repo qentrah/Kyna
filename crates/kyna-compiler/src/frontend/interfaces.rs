@@ -11,6 +11,40 @@ pub(super) struct Record {
     pub calls: Vec<usize>,
     pub indexes: Vec<(Type, Type)>,
 }
+impl Record {
+    fn inherit(&mut self, base: &Self, parent: Token<'_>) -> Result<(), Diagnostic> {
+        for (name, field) in &base.fields {
+            if self.methods.contains_key(name)
+                || self
+                    .fields
+                    .get(name)
+                    .is_some_and(|existing| existing != field)
+            {
+                return Err(
+                    parent.coded("KSEM1506", format!("conflicting inherited field '{name}'"))
+                );
+            }
+            self.fields.insert(name.clone(), *field);
+        }
+        for (name, signature) in &base.methods {
+            if self.fields.contains_key(name)
+                || self
+                    .methods
+                    .get(name)
+                    .is_some_and(|existing| existing != signature)
+            {
+                return Err(
+                    parent.coded("KSEM1506", format!("conflicting inherited method '{name}'"))
+                );
+            }
+            self.methods.insert(name.clone(), *signature);
+        }
+        self.calls.extend_from_slice(&base.calls);
+        self.indexes.extend_from_slice(&base.indexes);
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Interfaces<'s> {
     offsets: HashMap<&'s str, usize>,
@@ -20,6 +54,12 @@ pub(super) struct Interfaces<'s> {
     visiting: HashSet<&'s str>,
 }
 impl<'s> Interfaces<'s> {
+    pub(super) fn name(&self, id: usize) -> Option<(&str, &[Type])> {
+        self.instances
+            .iter()
+            .find_map(|((name, args), &index)| (index == id).then_some((*name, args.as_slice())))
+    }
+
     pub fn index(tokens: &[Token<'s>]) -> Result<Self, Diagnostic> {
         let mut out = Self::default();
         for (index, pair) in tokens.windows(2).enumerate() {
@@ -115,22 +155,14 @@ impl<'s> Parser<'s> {
         if self.take("extends") {
             loop {
                 let parent = self.identifier()?;
-                if self.interfaces.contains(parent.text) {
-                    let id = self.interface_ref(parent, 0)?;
-                    let base = &self.interfaces.records[id];
-                    record.fields.extend(base.fields.clone());
-                    record.methods.extend(base.methods.clone());
-                    record.calls.extend_from_slice(&base.calls);
-                    record.indexes.extend_from_slice(&base.indexes);
-                } else if self.take("<") {
-                    loop {
-                        self.type_name()?;
-                        if self.take(">") {
-                            break;
-                        }
-                        self.expect(",")?;
-                    }
+                if !self.interfaces.contains(parent.text) {
+                    return Err(parent.coded(
+                        "KSEM1506",
+                        format!("unknown parent interface '{}'", parent.text),
+                    ));
                 }
+                let id = self.interface_ref(parent, 0)?;
+                record.inherit(&self.interfaces.records[id], parent)?;
                 if !self.take(",") {
                     break;
                 }
@@ -159,6 +191,12 @@ impl<'s> Parser<'s> {
             }
             let method = self.take("fn") || self.take("func");
             let member = self.identifier()?;
+            if record.fields.contains_key(member.text) || record.methods.contains_key(member.text) {
+                return Err(member.coded(
+                    "KSEM1102",
+                    format!("duplicate interface member '{}'", member.text),
+                ));
+            }
             let optional = self.take("?");
             if method || self.peek().text == "(" {
                 let params = self.parameters()?.into_iter().map(|(_, ty)| ty).collect();
@@ -175,6 +213,15 @@ impl<'s> Parser<'s> {
             }
             self.expect(";")?;
         }
+        if let Some(&(key, element)) = record.indexes.first() {
+            if key != Type::Text && key != Type::Any {
+                return Err(name.coded("KSEM2403", "object index signatures require str keys"));
+            }
+            if record.indexes.iter().any(|pair| *pair != (key, element)) {
+                return Err(name.coded("KSEM1506", "conflicting index signatures"));
+            }
+            record.indexes.truncate(1);
+        }
         self.interfaces.substitutions = old;
         self.interfaces.visiting.remove(name.text);
         self.cursor = cursor;
@@ -183,22 +230,49 @@ impl<'s> Parser<'s> {
         self.interfaces.instances.insert((name.text, args), id);
         Ok(id)
     }
-    pub(super) fn record_fits(&self, actual: usize, expected: usize) -> bool {
+    pub(super) fn check_record(&self, actual: usize, expected: usize) -> Result<(), String> {
         let left = &self.interfaces.records[actual];
         let right = &self.interfaces.records[expected];
-        right.calls.iter().all(|sig| left.calls.contains(sig))
-            && right
-                .methods
-                .iter()
-                .all(|(k, v)| left.methods.get(k) == Some(v))
-            && right.fields.iter().all(|(k, (expected, optional))| {
-                left.fields.get(k).map_or(*optional, |(ty, maybe)| {
-                    (!*maybe || *optional)
-                        && match (*ty, *expected) {
-                            (Type::Record(a), Type::Record(b)) => self.record_fits(a, b),
-                            _ => self.contracts.fits(*ty, *expected),
-                        }
-                })
-            })
+        if !right.calls.iter().all(|sig| left.calls.contains(sig)) {
+            return Err("missing required call signature".into());
+        }
+        if let Some(&(_, element)) = right.indexes.first() {
+            if left.indexes.first().is_some_and(|&(_, ty)| ty != element) {
+                return Err("incompatible index signature".into());
+            }
+            for (name, &(ty, _)) in &left.fields {
+                if !self.contracts.fits(ty, element) {
+                    return Err(format!("field '{name}' expected {element}, found {ty}"));
+                }
+            }
+            for (name, &sig) in &left.methods {
+                if !self.contracts.fits(Type::Func(sig), element) {
+                    return Err(format!("method '{name}' does not match index signature"));
+                }
+            }
+        }
+        for (name, sig) in &right.methods {
+            if left.methods.get(name) != Some(sig) {
+                return Err(format!("missing or incompatible method '{name}'"));
+            }
+        }
+        for (name, (expected, optional)) in &right.fields {
+            let Some((ty, maybe)) = left.fields.get(name) else {
+                if *optional {
+                    continue;
+                }
+                return Err(format!("missing required field '{name}'"));
+            };
+            if *maybe && !*optional {
+                return Err(format!("required field '{name}' is optional"));
+            }
+            if let (Type::Record(a), Type::Record(b)) = (*ty, *expected) {
+                self.check_record(a, b)
+                    .map_err(|reason| format!("in field '{name}', {reason}"))?;
+            } else if !self.contracts.fits(*ty, *expected) {
+                return Err(format!("field '{name}' expected {expected}, found {ty}"));
+            }
+        }
+        Ok(())
     }
 }

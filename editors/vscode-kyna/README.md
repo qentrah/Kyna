@@ -49,6 +49,8 @@ Kyna Language Support is the official editor companion for `.kyna` files. It com
 
 ## 🚀 Quick start
 
+For a new project, run `ky new hello --template minimal` after installing the CLI. Choose **File → Open Folder** and select `hello`. Open `src/main.kyna`, then run `ky check` and `ky run` in the integrated terminal. The starter prints `Hello, Kyna`.
+
 ### Requirements
 
 - Visual Studio Code 1.85 or newer
@@ -167,17 +169,26 @@ ky generate route user-detail --path /teams/:team/users/:user
 
 The Kyna sidebar separates project information from a native **Routes** view. Routes are grouped by HTTP method, use method-specific colors, show their handler file and named parameters, and open the handler on click. The route wizard offers static, single-parameter, nested-parameter, and custom path shapes. Generated handlers expose `request.params` and `request.query`.
 
+### Imports and statement editing
+
+Hover over an import path or namespace such as `todos` to see the module and its public exports. Type `todos.` for member suggestions. Hover over a handler to see its signature, documentation, and source location. Ctrl-click on Windows or Linux, or Cmd-click on macOS, to open the module or jump to the handler declaration.
+
+Press Enter after a complete call, array, or object assignment to finish it with a semicolon. Disable **Editor: Format On Type** for Kyna to keep semicolons manual.
+
 ### ⚡ Live diagnostics
 
 The extension checks an unsaved buffer 250 ms after editing and publishes compiler errors and warnings directly in VS Code. An older checker process is cancelled when the document changes again, preventing stale diagnostics from replacing newer results.
 
-Live checking sends the current buffer to the local CLI over standard input and supplies the real source path so relative imports still resolve. No temporary source file is written.
+Live checking sends the current buffer to the local CLI over standard input and supplies the real source path so relative imports still resolve. The extension shares unsaved dependencies with the checker through a temporary overlay that it removes after each request.
+
+Hover over a parameter, variable or imported value to see its checked type and declaration. The first hover requests `ky check --types` and caches the result for that document version. Changes to dependencies invalidate the cache. When the file has errors or an older CLI lacks this command, syntax-based hints remain available. See [compiler-resolved hover](https://github.com/qentrah/Kyna/issues/64).
 
 ### ▶ Run and Check
 
 Use the editor-title buttons, CodeLens actions, status bar, or Command Palette to run the active file:
 
-- **Kyna: Run File** saves and executes the active program.
+- **Kyna: Run** launches the nearest project entry point, or the active file outside a project.
+- **Kyna: Run File** (the file icon) runs the active source file even inside a project. HTTP servers show their bound URL in the terminal. Press Ctrl+C to stop.
 - **Kyna: Check File** saves and type-checks the active program without running it.
 
 Both commands launch Kyna directly through a managed VS Code task. Output remains visible in a dedicated terminal, compiler colors are preserved, and stale Run/Check terminals are replaced before a new launch.
@@ -264,3 +275,21 @@ Running a Kyna program may use its filesystem, process, network, or database cap
 ## License
 
 Kyna Language Support is available under the [MIT License](LICENSE).
+
+### Send a project API request
+
+Open **API client** under a project or select the send icon beside a registered route. Each request opens in its own editor tab and keeps its inputs while you switch tabs. Start the project server, choose a method and enter a path. Use **Params** for named path segments, **Query** for a query string, **Headers** for one header per line, and **Body** for JSON. Send the request to inspect its status, elapsed time, response headers and formatted body.
+
+In Kyna source, type a dot after a locally typed instance to complete its fields and methods. Hover a member to see its signature and declaring type, or use Go to Definition to open its declaration. These lookups follow local class inheritance, including overrides and `super`.
+
+Type `http.` and highlight an operation in the suggestion list to see its signature, behavior and a Kyna example. Use **Toggle Suggest Details** (or the disclosure arrow on the selected suggestion) if the details pane is collapsed. Hover the operation after insertion to see the same information. Kyna uses `http.fetch` for both HTTP and HTTPS URLs.
+
+### Project icons and source folders
+
+Select **Preferences: File Icon Theme → Kyna Project Icons** for green project folders, purple type contracts, rose routes and models, and blue middleware and controllers. The Kyna project view uses these icons directly. Explorer badges also identify Kyna source roles with other icon themes.
+
+Use `name.t.ky` or `name.t.kyna` for a type declaration file. Existing `.kyna.d`, `.ky.d` and `.d.ky` forms are supported. For example, `import type { HealthStatus } from "./types/health.t.ky";` imports the interface from a backend project's type folder. Inside the project view, expand a source folder to inspect its files. **Kyna: Create Backend Source Folders** adds missing folders to an existing project.
+
+In a route request, use **Open handler** (the button shows its qualified name) to jump to the function. Add query parameters and headers as key/value rows. Clear a row's checkbox to omit it from a request while keeping its value for the next send.
+
+In Kyna source, semantic highlighting distinguishes imported types, parameters, locals, and object keys. Hover over a return to inspect its declared contract and returned expression. For a returned interface literal, Go to Definition on the key opens its contract field. The same action on a parameter value opens its binding. These editor hints recognize simple expressions and leave complex expression types unresolved. Compiler diagnostics remain the authority for type checking.
