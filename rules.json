@@ -1,9 +1,19 @@
 {
   "workspaceDependencies": {
-    "ky": ["kyna-sdk"],
-    "kyna-sdk": ["kyna-compiler"],
-    "kyna-compiler": ["kyna-runtime"],
-    "kyna-runtime": ["kyna-gui", "kyna-science", "kyna-services"],
+    "ky": [
+      "kyna-sdk"
+    ],
+    "kyna-sdk": [
+      "kyna-compiler"
+    ],
+    "kyna-compiler": [
+      "kyna-runtime"
+    ],
+    "kyna-runtime": [
+      "kyna-gui",
+      "kyna-science",
+      "kyna-services"
+    ],
     "kyna-gui": [],
     "kyna-science": [],
     "kyna-services": []
@@ -16,6 +26,26 @@
     "Keep Kyna value conversion and callback bindings in kyna-runtime. Place host operations in their respective host crates.",
     "Give each adapter one responsibility. Extract a module before exceeding the adapter limit.",
     "Use the same adapter list for the REPL and emitted Rust. Test both paths after a change.",
-    "Preserve diagnostic codes, original source spans and evaluation order. Verify performance changes with checked outputs."
-  ]
+    "Preserve diagnostic codes, original source spans and evaluation order. Verify performance changes with checked outputs.",
+    "Declare every local dependency by its workspace path. Keep host crates independent and optional in the runtime.",
+    "Use public APIs across crates. Never import private source files from another crate. Packaging inputs are tracked separately from Cargo dependencies.",
+    "Test the owner first and then every direct and transitive consumer, including packaging consumers. Preserve the original regression case.",
+    "Change dependency rules only for a documented architecture decision. Never loosen a check to make a refactor pass."
+  ],
+  "optionalHosts": {
+    "interactive": [
+      "kyna-services",
+      "kyna-science"
+    ],
+    "interactive-gui": [
+      "kyna-gui"
+    ]
+  },
+  "packagingInputs": {
+    "kyna-compiler": [
+      "kyna-gui",
+      "kyna-science",
+      "kyna-services"
+    ]
+  }
 }

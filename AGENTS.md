@@ -14,6 +14,15 @@ Run `cargo fmt --all --check`, `cargo test --workspace --locked` and `cargo clip
 
 The release workflows stage Cargo-built artifacts. Keep the npm installer, shell installer and PowerShell installer on the same native archives and SHA-256 checksums.
 
+## Isolation rules for every change
+
+1. Read [rules.json](rules.json) and the [change map](docs/isolation.html). Name the owning crate and its public contract before editing. Run `python3 -B tests/tooling/verify_isolation.py --owner kyna-services --plan` with the actual crate name. Inspect direct callers, transitive consumers, generated code and persisted data. Include non-Cargo clients such as the editor and Wasm hosts in the plan.
+2. Reproduce the defect in the owner first. Add a focused regression test for the old behavior and a test through the nearest public consumer. For a behavior-preserving extraction, capture the existing output before moving code. Keep fixtures deterministic and local to the owner. Use temporary storage and loopback or fake I/O by default.
+3. Keep changes inside the owner. Use only declared public APIs across crates. Never read a sibling's private sources, import an implementation through a relative path, enable a host by default, add a reverse dependency or share mutable state to bypass an interface. Only the compiler packaging step may embed the listed host inputs. Keep each runtime adapter focused and at most 300 lines.
+4. Separate moving code from changing its behavior. When a public contract must change, add a compatible entry point first, migrate every known caller and test both paths before separately removing the old one. Preserve diagnostic codes, spans, ABI, observable ordering and serialized formats unless the task explicitly changes them. No unrelated cleanup or edits to another agent's changes.
+5. Run `python3 -B tests/tooling/verify_isolation.py --owner CRATE` for each owner. Stop at the first failing boundary, reduce the failure to a test and fix it there. Run the workspace, formatting, Clippy, isolation and PR benchmarks after the focused checks. Verify new host operations in the REPL and compiled applications. Report what was tested, what failed and any unsupported environment.
+6. Never silence a failing test, widen a threshold or edit the dependency allowlist to make a change pass. If the architecture itself must change, document the reason, alternatives, compatibility impact and rollout in [architecture.md](docs/architecture.md). Change the rules, tests and map together. Regenerate the map with `python3 -B tests/tooling/isolation_map.py` and run `python3 -B tests/tooling/test_isolation.py`.
+
 ## Record language gaps when building with Kyna
 
 For each feature, identify which pieces run in Kyna and which rely on another language or runtime. Check the current SDK, CLI, standard library, and runnable examples for a native solution. Verify the limitation with a minimal example or the responsible implementation. Document the working alternative and why it was used.

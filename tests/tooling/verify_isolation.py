@@ -1,4 +1,5 @@
-"""Check Cargo boundaries and compile the runtime without compiler sources."""
+"""Check Cargo boundaries and test isolated packages and their consumers."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -7,22 +8,19 @@ import subprocess
 import tempfile
 import tomllib
 
+from isolation_graph import impacted, validate_graph
+from isolation_map import check_map
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def check_graph(allowed):
+def check_graph(rules):
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
-    packages = {p["name"]: p for p in metadata["packages"]}
-    if set(packages) != set(allowed):
-        raise ValueError(f"Review workspace rules for {set(packages) ^ set(allowed)}")
-    for name, package in packages.items():
-        for dep in package["dependencies"]:
-            if dep.get("path") and dep["name"] not in allowed[name]:
-                raise ValueError(f"Forbidden dependency {name} -> {dep['name']}")
+    validate_graph(rules, metadata, ROOT)
 
 
-def check_runtime(hosts):
+def isolated_tests(owner, packages, configurations):
     # Use fresh sources and the workspace lockfile. The subset has fewer
     # packages, so Cargo may prune the temporary lockfile while offline.
     with tempfile.TemporaryDirectory() as directory:
@@ -33,27 +31,54 @@ def check_runtime(hosts):
             '[workspace]\nmembers = ["crates/*"]\nresolver = "2"\n[workspace.package]\n'
             + settings + "\n")
         shutil.copyfile(ROOT / "Cargo.lock", dest / "Cargo.lock")
-        for name in ["kyna-runtime", *hosts]:
+        for name in packages:
             src = ROOT / "crates" / name
-            shutil.copytree(src / "src", dest / "crates" / name / "src")
+            for directory in ("src", "tests"):
+                if (src / directory).is_dir():
+                    shutil.copytree(src / directory, dest / "crates" / name / directory)
             shutil.copyfile(src / "Cargo.toml", dest / "crates" / name / "Cargo.toml")
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
-        for features in ([], ["--features", "interactive"], ["--features", "interactive-gui"],
-                         ["--all-features"]):
-            subprocess.run(["cargo", "check", "--offline", "--target-dir", target,
-                            "-p", "kyna-runtime", "--no-default-features", *features],
+        for features in configurations:
+            subprocess.run(["cargo", "test", "--offline", "--target-dir", target,
+                            "-p", owner, "--no-default-features", *features],
                            cwd=dest, check=True)
 
 
 def main():
     rules = json.loads((ROOT / "rules.json").read_text())
-    check_graph(rules["workspaceDependencies"])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--owner", choices=rules["workspaceDependencies"],
+                        help="test this package first, then all consumers")
+    parser.add_argument("--plan", action="store_true", help="check rules and print the test order")
+    args = parser.parse_args()
+    check_graph(rules)
+    check_map(rules)
     adapters = ROOT / rules["adapterDirectory"]
+    if not adapters.is_dir():
+        raise ValueError(f"Missing runtime adapters at {adapters}")
     for source in adapters.rglob("*.rs"):
         if len(source.read_text().splitlines()) > rules["maxAdapterLines"]:
             raise ValueError(f"Split {source.name} by responsibility")
-    check_runtime(rules["workspaceDependencies"]["kyna-runtime"])
-    print("Workspace dependencies and isolated runtime feature combinations passed")
+    hosts = rules["workspaceDependencies"]["kyna-runtime"]
+    if args.owner:
+        order = impacted(rules, args.owner)
+        print("Test order:", " -> ".join(order), flush=True)
+    else:
+        order = [*hosts, "kyna-runtime"]
+        print("Standalone packages:", ", ".join(order), flush=True)
+    if args.plan:
+        return
+    for name in order:
+        if name in hosts:
+            isolated_tests(name, [name], [[]])
+        elif name == "kyna-runtime":
+            features = [[], *[["--features", key] for key in rules["optionalHosts"]],
+                        ["--all-features"]]
+            isolated_tests(name, [name, *hosts], features)
+        else:
+            subprocess.run(["cargo", "test", "--locked", "-p", name, "--all-features"],
+                           cwd=ROOT, check=True)
+    print("Architecture and selected package tests passed")
 
 
 if __name__ == "__main__":
