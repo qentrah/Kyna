@@ -40,6 +40,18 @@ pub(super) fn serve<B: AsRef<str>>(
             } else {
                 Some(sweep.saturating_duration_since(Instant::now()))
             };
+            // Windows emulates edge-triggered accepts. Recheck the serial
+            // listener even if a peer disconnect races its next notification.
+            #[cfg(windows)]
+            let timeout = if matches!(source, Source::Listener(_)) && idle.len() < IDLE_LIMIT {
+                Some(
+                    timeout
+                        .unwrap_or(Duration::MAX)
+                        .min(Duration::from_millis(50)),
+                )
+            } else {
+                timeout
+            };
             if let Err(e) = poll.poll(&mut events, timeout) {
                 if e.kind() != io::ErrorKind::Interrupted {
                     return Err(e);

@@ -331,13 +331,9 @@ fn bind(host: &str, port: u16) -> crate::Result<TcpListener> {
     Ok(listener)
 }
 
-fn announce(listener: &TcpListener) -> crate::Result<()> {
-    eprintln!(
-        "Listening on http://{}",
-        listener
-            .local_addr()
-            .map_err(|e| ("KHTTP2001", e.to_string()))?
-    );
+fn announce(address: io::Result<std::net::SocketAddr>) -> crate::Result<()> {
+    let address = address.map_err(|e| ("KHTTP2001", e.to_string()))?;
+    eprintln!("Listening on http://{address}");
     Ok(())
 }
 

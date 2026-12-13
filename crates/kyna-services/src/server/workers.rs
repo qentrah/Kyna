@@ -30,7 +30,7 @@ where
     }
     let listener = super::bind(host, port)?;
     run(count, streaming, factory, |mut send| {
-        super::announce(&listener)?;
+        super::announce(listener.local_addr())?;
         for client in listener.incoming() {
             let socket = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
             // One queued socket per worker. Backpressure then reaches accept.
@@ -221,11 +221,11 @@ pub(super) fn listen_serial<B: AsRef<str>>(
     let listener = super::bind(host, port)?;
     listener.set_nonblocking(true).map_err(socket_error)?;
     let poll = Poll::new().map_err(socket_error)?;
-    let mut source = mio::net::TcpListener::from_std(listener.try_clone().map_err(socket_error)?);
+    let mut source = mio::net::TcpListener::from_std(listener);
     poll.registry()
         .register(&mut source, Token(0), Interest::READABLE)
         .map_err(socket_error)?;
-    super::announce(&listener)?;
+    super::announce(source.local_addr())?;
     serve(poll, Source::Listener(source), streaming, &handler).map_err(socket_error)
 }
 
