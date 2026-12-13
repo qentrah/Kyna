@@ -11,12 +11,13 @@ def row(message, pid=42, tag="Kyna"):
 
 START = row("KYNA_ANDROID_STARTED")
 ACTIVE = row("KYNA_ANDROID_ACTIVE")
+INACTIVE = row("KYNA_ANDROID_INACTIVE")
 DONE = row("KYNA_ANDROID_SMOKE_OK")
 
 
 class AndroidSmokeTests(unittest.TestCase):
     def test_returns_after_home_relaunch_and_completion_from_original_process(self):
-        snapshots = iter([START + ACTIVE, DONE])
+        snapshots = iter([START + ACTIVE, START + ACTIVE + INACTIVE + ACTIVE + DONE])
         actions = []
 
         def adb(*args):
@@ -36,13 +37,32 @@ class AndroidSmokeTests(unittest.TestCase):
                     "launchable-activity: name='android.app.NativeActivity' label='Demo'")
         component = smoke.component_from_badging(metadata)
         self.assertEqual(component, "org.kyna.application/android.app.NativeActivity")
-        statuses = ["Status: ok", START + ACTIVE, "", "Status: ok", DONE]
+        statuses = ["Status: ok", START + ACTIVE, "",
+                    "Warning: Activity not started, its current task has been brought to the front",
+                    START + ACTIVE + INACTIVE + ACTIVE + DONE]
         with patch.object(smoke, "adb", side_effect=statuses) as adb, patch.object(smoke.time, "sleep"):
             smoke.main(component)
         launches = [c.args for c in adb.call_args_list if "start" in c.args]
         self.assertEqual(len(launches), 2)
+        self.assertIn("-W", launches[0])
+        self.assertNotIn("-W", launches[1])
         for args in launches:
             self.assertEqual(args[-2:], ("-n", component))
+
+    def test_resume_requires_new_ordered_markers_before_shutdown(self):
+        initial = START + ACTIVE + INACTIVE + ACTIVE
+        for suffix in [DONE, ACTIVE + INACTIVE + DONE, INACTIVE + DONE + ACTIVE,
+                       INACTIVE + row("KYNA_ANDROID_ACTIVE", pid=99) + DONE]:
+            with self.subTest(suffix=suffix), patch.object(smoke.time, "sleep"), patch.object(
+                    smoke, "adb", side_effect=[initial, "", "", initial + suffix]):
+                with self.assertRaisesRegex(SystemExit, "missing"):
+                    smoke.main()
+
+    def test_cold_start_timeout_and_resume_errors_still_fail(self):
+        for resume, result in [(False, "Status: timeout"), (True, "Error: Activity not started")]:
+            with patch.object(smoke, "adb", return_value=result):
+                with self.assertRaisesRegex(SystemExit, "Could not launch"):
+                    smoke.launch("org.kyna.application/android.app.NativeActivity", resume=resume)
 
     def test_missing_activity_and_resolution_errors_fail_immediately(self):
         with self.assertRaisesRegex(SystemExit, "launchable"):

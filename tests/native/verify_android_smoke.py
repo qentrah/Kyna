@@ -18,11 +18,14 @@ def component_from_badging(text):
     return f"{package[1]}/{activity[1]}"
 
 
-def launch(component):
+def launch(component, *, resume=False):
     # am can print an error but return exit code zero.
-    result = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+    # Bringing an existing task forward may never satisfy am's launch wait.
+    # On resume the original process must prove the transition in logcat.
+    wait = [] if resume else ["-W"]
+    result = adb("shell", "am", "start", *wait, "-a", "android.intent.action.MAIN",
                  "-c", "android.intent.category.LAUNCHER", "-n", component)
-    if "Error:" in result or "Status: ok" not in result.splitlines():
+    if "Error:" in result or (not resume and "Status: ok" not in result.splitlines()):
         raise SystemExit(f"Could not launch {component}: {result}")
 
 
@@ -50,25 +53,33 @@ def main(component=None):
     if component:
         launch(component)
     pid = None
-    transitioned = False
+    before_home = None
     deadline = time.monotonic() + 65
     while time.monotonic() < deadline:
         pid, application, markers = application_log(adb("logcat", "-d", "-v", "threadtime"), pid)
         if any(marker in application for marker in ("KANDROID100", "Fatal signal", "FATAL EXCEPTION")):
             raise SystemExit("Android application failed:\n" + application[-8000:])
         if "KYNA_ANDROID_SMOKE_OK" in markers:
-            if not transitioned:
+            if before_home is None:
                 raise SystemExit("Android application exited before the lifecycle transition")
+            # Each logcat dump includes the earlier markers. Ignore any
+            # initial focus changes that occurred before we sent Home.
+            events = markers[before_home:markers.index("KYNA_ANDROID_SMOKE_OK")]
+            try:
+                inactive = events.index("KYNA_ANDROID_INACTIVE")
+                events.index("KYNA_ANDROID_ACTIVE", inactive + 1)
+            except ValueError:
+                raise SystemExit(f"Android lifecycle missing inactive then active: {events}") from None
             print("Android application callback/shutdown smoke passed")
             return
-        if not transitioned and "KYNA_ANDROID_ACTIVE" in markers:
+        if before_home is None and "KYNA_ANDROID_ACTIVE" in markers:
+            before_home = len(markers)
             adb("shell", "input", "keyevent", "KEYCODE_HOME")
             time.sleep(1)
             if component:
-                launch(component)
+                launch(component, resume=True)
             else:
                 adb("shell", "monkey", "-p", "org.kyna.application", "1")
-            transitioned = True
         time.sleep(1)
     # A started process may never receive window focus. Preserve the actual
     # foreground activity on timeout without changing the success criteria.
