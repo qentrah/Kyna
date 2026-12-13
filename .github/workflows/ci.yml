@@ -77,6 +77,8 @@ jobs:
         run: xvfb-run -a cargo run --release --locked -p kyna-gui --example window_smoke
       - name: Build CLI binaries
         run: cargo build --locked --release -p ky
+      - name: Verify README example and benchmark inputs
+        run: python -B tests/tooling/verify_readme.py "$CLI"
       - name: Verify exported host sources and default features
         run: python -B tests/tooling/verify_host_exports.py "$CLI"
       - name: Check headless scene depth and camera orbit

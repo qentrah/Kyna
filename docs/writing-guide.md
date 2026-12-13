@@ -31,11 +31,11 @@ Compare equivalent inputs and verify outputs. Include slower results and relevan
 
 ## When you shorten the README
 
-The [text](../tools/benchmark/compare_text.py) and [collection](../tools/benchmark/compare_collections.py) benchmarks use the root README as input. The text workload currently reads through Unicode scalar position 4,808. If an edit makes that range invalid, update the workload and expected result together. Avoid padding the README to satisfy a test. Use the same input for both compilers when comparing performance.
+The [text](../tools/benchmark/compare_text.py) and [collection](../tools/benchmark/compare_collections.py) benchmarks use the root README as input. For nonempty documents shorter than 4,808 Unicode scalars, the text benchmark repeats the input before timing fixed-offset slices. Search, whole-document operations and collection tests still use the original text. Keep the README as short as the reader needs. Use the same input for both compilers when comparing performance.
 
 ## Before opening a pull request
 
-1. Follow the instructions in a clean directory with the documented CLI. Verify the output, file names and exit status. State which platforms you tested.
+1. Run `python3 -B tests/tooling/verify_readme.py target/release/ky` after building the release CLI. Follow the instructions in a clean directory with the documented CLI. Verify the output, file names and exit status. State which platforms you tested.
 2. Check relative links, section anchors, paths and image previews. Preserve existing heading links when possible.
 3. Compare numbers against their source reports, including units and rounding. Remove unsupported claims.
 4. Read the rendered Markdown at a narrow width. Shorten wide tables and move optional details to guides.
