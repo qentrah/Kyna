@@ -30,8 +30,10 @@ type user struct {
 	failed, closed bool
 }
 
-func (u *user) request(wire, expected []byte) bool {
-	u.SetDeadline(time.Now().Add(3 * time.Second))
+func (u *user) request(wire, expected []byte, deadline time.Time) bool {
+	if u.SetDeadline(deadline) != nil {
+		return false
+	}
 	if _, err := u.Write(wire); err != nil {
 		return false
 	}
@@ -69,28 +71,51 @@ func run(binary, route string, n, seconds, interval int) sample {
 	}
 	users := make([]*user, 0, n)
 	deadline := time.Now().Add(5 * time.Second)
+	first, err := net.DialTimeout("tcp4", address, time.Second)
+	for err != nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		first, err = net.DialTimeout("tcp4", address, time.Second)
+	}
+	if err != nil {
+		s.Errors = n
+		return s
+	}
+	// A blocked warmup must not let earlier connections expire before
+	// measurement starts. Stagger dials and share one setup deadline.
+	warm := make(chan *user, n)
+	begin := time.Now()
+	warmDeadline := begin.Add(3500 * time.Millisecond)
 	for i := 0; i < n; i++ {
-		conn, err := net.DialTimeout("tcp4", address, time.Second)
-		for i == 0 && err != nil && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-			conn, err = net.DialTimeout("tcp4", address, time.Second)
-		}
-		if err != nil {
+		go func(index int) {
+			conn := first
+			if index != 0 {
+				time.Sleep(time.Until(begin.Add(time.Duration(index) * 200 * time.Microsecond)))
+				dialer := net.Dialer{Timeout: time.Second, Deadline: warmDeadline}
+				next, err := dialer.Dial("tcp4", address)
+				if err != nil {
+					warm <- nil
+					return
+				}
+				conn = next
+			}
+			u := &user{Conn: conn, reader: bufio.NewReader(conn)}
+			u.failed = !u.request(wire, expected, warmDeadline)
+			warm <- u
+		}(i)
+	}
+	for i := 0; i < n; i++ {
+		u := <-warm
+		if u == nil || u.failed {
 			s.Errors++
-			continue
-		}
-		u := &user{Conn: conn, reader: bufio.NewReader(conn)}
-		if !u.request(wire, expected) {
-			s.Errors++
-			conn.Close()
-			continue
-		}
-		if u.closed {
+			if u != nil {
+				u.Close()
+			}
+		} else if u.closed {
 			s.Closed++
-			conn.Close()
-			continue
+			u.Close()
+		} else {
+			users = append(users, u)
 		}
-		users = append(users, u)
 	}
 	s.Ready = len(users)
 	done := make(chan *user, n)
@@ -99,14 +124,14 @@ func run(binary, route string, n, seconds, interval int) sample {
 	step := time.Duration(interval) * time.Millisecond
 	for i, u := range users {
 		go func(u *user, i int) {
-			next := start.Add(step * time.Duration(i) / time.Duration(n))
+			next := start.Add(step * time.Duration(i) / time.Duration(len(users)))
 			for next.Before(end) {
 				time.Sleep(time.Until(next))
 				before := time.Now()
 				if !before.Before(end) {
 					break
 				}
-				if !u.request(wire, expected) {
+				if !u.request(wire, expected, before.Add(3*time.Second)) {
 					u.failed = true
 					break
 				}
