@@ -1,11 +1,29 @@
 #!/usr/bin/env python3
 """Exercise a lifecycle transition and wait for the Kyna program to return."""
+import argparse
+import re
 import subprocess
 import time
 
 
 def adb(*arguments):
     return subprocess.check_output(["adb", *arguments], text=True)
+
+
+def component_from_badging(text):
+    package = re.search(r"^package: name='([a-zA-Z0-9_.]+)'", text, re.MULTILINE)
+    activity = re.search(r"^launchable-activity: name='([a-zA-Z0-9_.]+)'", text, re.MULTILINE)
+    if not package or package[1] != "org.kyna.application" or not activity:
+        raise SystemExit("Expected Kyna package and launchable activity in APK badging")
+    return f"{package[1]}/{activity[1]}"
+
+
+def launch(component):
+    # am can print an error but return exit code zero.
+    result = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+                 "-c", "android.intent.category.LAUNCHER", "-n", component)
+    if "Error:" in result or "Status: ok" not in result.splitlines():
+        raise SystemExit(f"Could not launch {component}: {result}")
 
 
 def application_log(log, pid):
@@ -28,7 +46,9 @@ def application_log(log, pid):
     return pid, "\n".join(lines), markers
 
 
-def main():
+def main(component=None):
+    if component:
+        launch(component)
     pid = None
     transitioned = False
     deadline = time.monotonic() + 65
@@ -44,7 +64,10 @@ def main():
         if not transitioned and "KYNA_ANDROID_ACTIVE" in markers:
             adb("shell", "input", "keyevent", "KEYCODE_HOME")
             time.sleep(1)
-            adb("shell", "monkey", "-p", "org.kyna.application", "1")
+            if component:
+                launch(component)
+            else:
+                adb("shell", "monkey", "-p", "org.kyna.application", "1")
             transitioned = True
         time.sleep(1)
     # A started process may never receive window focus. Preserve the actual
@@ -57,4 +80,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--badging", type=argparse.FileType("r", encoding="utf-8"),
+                        help="start and resume the APK described by aapt dump badging")
+    args = parser.parse_args()
+    main(component_from_badging(args.badging.read()) if args.badging else None)

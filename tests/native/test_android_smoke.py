@@ -31,6 +31,27 @@ class AndroidSmokeTests(unittest.TestCase):
             ("shell", "monkey", "-p", "org.kyna.application", "1"),
         ])
 
+    def test_apk_activity_is_used_for_both_launches(self):
+        metadata = ("package: name='org.kyna.application' versionCode='1'\n"
+                    "launchable-activity: name='android.app.NativeActivity' label='Demo'")
+        component = smoke.component_from_badging(metadata)
+        self.assertEqual(component, "org.kyna.application/android.app.NativeActivity")
+        statuses = ["Status: ok", START + ACTIVE, "", "Status: ok", DONE]
+        with patch.object(smoke, "adb", side_effect=statuses) as adb, patch.object(smoke.time, "sleep"):
+            smoke.main(component)
+        launches = [c.args for c in adb.call_args_list if "start" in c.args]
+        self.assertEqual(len(launches), 2)
+        for args in launches:
+            self.assertEqual(args[-2:], ("-n", component))
+
+    def test_missing_activity_and_resolution_errors_fail_immediately(self):
+        with self.assertRaisesRegex(SystemExit, "launchable"):
+            smoke.component_from_badging("package: name='org.kyna.application'")
+        with patch.object(smoke, "adb", return_value="Error: Activity not started") as adb:
+            with self.assertRaisesRegex(SystemExit, "Could not launch"):
+                smoke.main("org.kyna.application/android.app.NativeActivity")
+            adb.assert_called_once()
+
     def test_start_without_focus_is_a_failure(self):
         with patch.object(smoke.time, "monotonic", side_effect=[0, 1, 66]), \
                 patch.object(smoke.time, "sleep"), \

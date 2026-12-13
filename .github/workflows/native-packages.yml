@@ -186,5 +186,5 @@ jobs:
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
             adb logcat -c
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p org.kyna.application
-            python3 tests/native/verify_android_smoke.py
+            "$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)" dump badging android-artifacts/kyna-emulator.apk > android-badging.txt
+            python3 tests/native/verify_android_smoke.py --badging android-badging.txt
