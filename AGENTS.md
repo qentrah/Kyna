@@ -19,3 +19,10 @@ The release workflows stage Cargo-built artifacts. Keep the npm installer, shell
 For each feature, identify which pieces run in Kyna and which rely on another language or runtime. Check the current SDK, CLI, standard library, and runnable examples for a native solution. Verify the limitation with a minimal example or the responsible implementation. Document the working alternative and why it was used.
 
 Search open and closed issues in qentrah/Kyna before filing. Link an existing issue when it covers the gap. For a new verified gap, file a focused GitHub issue with the observed behavior, proposed API or improvement, and an acceptance test. Keep credentials, private data, and local machine paths out of public reports. Record issue links alongside the feature documentation.
+
+## Every pull request
+
+- Fetch the target branch and run the complete [PR comparison](tools/benchmark/pr/README.md) against its current tip. Use the previous merged version, identical inputs and isolated release builds. Include the trusted adjacent Kyna Labs fixtures when available. Run any additional feature-specific benchmark and explain missing baseline support for new APIs.
+- Check the architecture rules with `python3 -B tests/tooling/verify_isolation.py`. Keep benchmark orchestration, measurements and presentation out of production crates.
+- Review individual regressions, rerun noisy changes, investigate and fix confirmed regressions before merging. Preserve evidence for slower workloads. Refresh results after implementation or base changes.
+- Commit the report and both PNGs under `docs/performance/pr/<comparison-name>/`. Embed both images in the PR body, link the raw samples and table, identify the measured commits and describe limitations. Use the opened PR number or a stable branch slug. Do not publish private paths or secrets.
