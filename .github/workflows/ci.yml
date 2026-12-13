@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m unittest discover -s tools/benchmark/local
           python tests/tooling/test_release_packaging.py
-          python tests/native/test_android_smoke.py
+          python -B -m unittest discover -s tests/native -p "test_android*.py"
 
   rust-toolchain:
     name: Compiler and SDK (${{ matrix.os }})

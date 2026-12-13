@@ -7,7 +7,27 @@ import time
 
 
 def adb(*arguments):
-    return subprocess.check_output(["adb", *arguments], text=True)
+    try:
+        return subprocess.check_output(["adb", *arguments], text=True, timeout=30)
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"adb {' '.join(arguments)} timed out after {error.timeout}s") from None
+
+
+def report_focus():
+    # Some emulator versions omit focus information from the windows subset.
+    for args in (("windows",), ()):
+        try:
+            dump = adb("shell", "dumpsys", "window", *args)
+        except (subprocess.CalledProcessError, SystemExit, OSError) as error:
+            print(f"Android focus unavailable: {error}", flush=True)
+            return
+        lines = [line for line in dump.splitlines()
+                 if "mCurrentFocus" in line or "mFocusedApp" in line]
+        if lines:
+            for line in lines:
+                print(line, flush=True)
+            return
+    print("Android focus unavailable in window dump", flush=True)
 
 
 def component_from_badging(text):
@@ -54,6 +74,8 @@ def main(component=None):
         launch(component)
     pid = None
     before_home = None
+    application = ""
+    markers = []
     deadline = time.monotonic() + 65
     while time.monotonic() < deadline:
         pid, application, markers = application_log(adb("logcat", "-d", "-v", "threadtime"), pid)
@@ -81,13 +103,16 @@ def main(component=None):
             else:
                 adb("shell", "monkey", "-p", "org.kyna.application", "1")
         time.sleep(1)
-    # A started process may never receive window focus. Preserve the actual
-    # foreground activity on timeout without changing the success criteria.
-    focus = adb("shell", "dumpsys", "window", "windows")
-    for line in focus.splitlines():
-        if "mCurrentFocus" in line or "mFocusedApp" in line:
-            print(line, flush=True)
-    raise SystemExit("Android application did not complete:\n" + application[-12000:])
+    report_focus()
+    waiting = "initial focus" if pid else "startup"
+    if before_home is not None:
+        events = markers[before_home:]
+        waiting = "inactive"
+        if "KYNA_ANDROID_INACTIVE" in events:
+            resumed = "KYNA_ANDROID_ACTIVE" in events[events.index("KYNA_ANDROID_INACTIVE") + 1:]
+            waiting = "shutdown" if resumed else "active after resume"
+    raise SystemExit(f"Android application did not complete (waiting for {waiting}):\n"
+                     + application[-12000:])
 
 
 if __name__ == "__main__":
