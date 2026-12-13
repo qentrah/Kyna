@@ -10,9 +10,19 @@ The workspace manifest lists the crates. Keep implementation in the crate that o
 
 Keep diagnostics stable and include relevant source spans. When adding a builtin, update its frontend signature and the matching runtime implementation, and exercise it through the public SDK or CLI. Check interactive behavior when a change affects the evaluator.
 
-Run `cargo fmt --all --check`, `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`. The CLI and external SDK consumer tests exercise the public entry points. Record representative measurements for compiler infrastructure changes.
+Run `cargo fmt --all --check`, `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::todo -D clippy::unimplemented -D clippy::dbg_macro`. The CLI and external SDK consumer tests exercise the public entry points. Record representative measurements for compiler infrastructure changes.
 
 The release workflows stage Cargo-built artifacts. Keep the npm installer, shell installer and PowerShell installer on the same native archives and SHA-256 checksums.
+
+## Type safety and code quality
+
+Apply `codeQuality` in [rules.json](rules.json) at every level. Before submitting a change, check these points.
+
+- Give public functions and shared data clear types. Prefer named records, enums, generics and typed collections. Local inference is fine when it preserves a concrete type. Handle nullable values explicitly.
+- Keep `any` at documented integration points. Validate external values before use and pass typed data to the core. Never introduce a cast, fallback, warning suppression or `any` just to satisfy the compiler. Preserve tests and examples that intentionally exercise dynamic behavior.
+- Check bounds and narrowing conversions. Propagate errors with source context. Avoid unchecked unwraps on external input, silent error handling, placeholder implementations, debug macros and dead branches. Keep necessary unsafe Rust in a small audited adapter with a documented safety invariant. Standalone decisions must compile with unsafe code forbidden.
+- Name the behavior, keep dependencies explicit and remove duplication when the same decision is repeated. Annotate new Python interfaces. Document non-obvious JavaScript shapes and validate external input. Add tests for correct, malformed and missing values at the owning interface.
+- After building the CLI run `python3 -B tests/tooling/verify_code_quality.py target/debug/ky` and `python3 -B tests/tooling/verify_type_contracts.py target/debug/ky`. The template check uses the Kyna lexer. Each permitted dynamic signature needs an exact file, signature and reason in `codeQuality.templateAnyExceptions`. Remove resolved exceptions. An exception never covers the function body.
 
 ## Locate the decision before editing
 

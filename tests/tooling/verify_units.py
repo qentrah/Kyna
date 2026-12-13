@@ -61,7 +61,7 @@ def verify(name, rules, bench=False, replacement=None):
         shutil.copyfile(src, dest / "unit.rs")
         shutil.copyfile(TESTS / f"{name}.rs", dest / "contract.rs")
         exe = dest / ("run.exe" if platform.system() == "Windows" else "run")
-        cmd = ["rustc", "--edition=2021", "-Dwarnings", "contract.rs", "-o", exe.name]
+        cmd = ["rustc", "--edition=2021", "-Dwarnings", "-Funsafe-code", "contract.rs", "-o", exe.name]
         deps = dest / "deps.d"
         inputs = {"contract.rs", "unit.rs"}
         subprocess.run([*cmd, "--test", "--emit=link,dep-info=deps.d"], cwd=dest, check=True)

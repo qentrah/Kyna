@@ -121,12 +121,18 @@
     "workspace": [
       "cargo fmt --all --check",
       "cargo test --workspace --locked",
-      "cargo clippy --workspace --all-targets --locked -- -D warnings"
+      "cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::todo -D clippy::unimplemented -D clippy::dbg_macro"
     ],
     "performance": [
       "Use identical checked inputs and isolated release builds against the latest target. Run the complete PR suite and applicable Labs and feature fixtures.",
       "Repeat noisy changes and investigate slower cases before merging. Preserve original evidence. Refresh charts after implementation or base changes.",
       "Commit both PNGs, table and raw samples. Embed the charts in each PR, identify commits, and disclose unsupported measurements."
+    ],
+    "quality": [
+      "python3 -B tests/tooling/test_code_quality.py target/debug/ky",
+      "python3 -B tests/tooling/verify_code_quality.py target/debug/ky",
+      "python3 -B tests/tooling/verify_type_contracts.py target/debug/ky",
+      "python3 -B tests/tooling/verify_units.py"
     ]
   },
   "sourceReviewLines": 400,
@@ -264,6 +270,59 @@
         "interactive-gui": [
           "kyna-runtime/interactive-gui"
         ]
+      }
+    }
+  },
+  "codeQuality": {
+    "typing": [
+      "Use concrete types at public interfaces, across module calls and for persisted data. Document errors, optional values and units. Use type inference when the compiler proves a specific type.",
+      "Prefer named records, enums and generics over dynamic maps, magic tags or unrelated values in one collection. Distinguish absent, invalid and empty values.",
+      "Keep dynamic HTTP, JSON and interop data at the adapter. Check fields, ranges and nullability before passing typed values inward. Never cast away a mismatch or add any to silence a diagnostic.",
+      "Preserve deliberate dynamic-language examples and negative tests. New template any exceptions require the exact exported signature, a reason, validation and consumer coverage.",
+      "Annotate new Python tooling interfaces. For JavaScript, document non-obvious shapes and validate data crossing process or network boundaries."
+    ],
+    "implementation": [
+      "Keep one decision per module. Prefer descriptive names and explicit data flow. Remove obsolete branches, unused dependencies, unreachable fallbacks, temporary debugging and unfinished placeholders.",
+      "Return actionable errors with context. Avoid silent catches, unchecked unwraps on external input, unchecked narrowing and invalid indexing. Explain invariants that justify infallible paths.",
+      "Forbid unsafe Rust in standalone decisions. Outside them confine necessary unsafe code to a narrow platform adapter and document its safety invariant. Test the safe caller.",
+      "Never suppress a diagnostic, skip tests or expand a rule exception to conceal a failure. Add a regression test and verify callers."
+    ],
+    "templateAnyExceptions": {
+      "templates/backend/src/app.kyna": {
+        "signature": "export default fn createApp(): any",
+        "reason": "Factory returns the HTTP server handle."
+      },
+      "templates/backend/src/controllers/users.ky": {
+        "signature": "export fn show(id: str): any",
+        "reason": "Controller returns a native HTTP JSON response."
+      },
+      "templates/backend/src/middleware/bearer.ky": {
+        "signature": "export fn authorized(request: any): bool",
+        "reason": "Middleware reads the host request and returns a boolean."
+      },
+      "templates/backend/src/middleware/request_logger.kyna": {
+        "signature": "export fn handle(request: any): any",
+        "reason": "HTTP middleware reads the request and returns null to continue."
+      },
+      "templates/backend/src/routes/health.kyna": {
+        "signature": "export fn show(request: any): any",
+        "reason": "Health handler uses the server request and response contract."
+      },
+      "templates/backend/src/routes/home.kyna": {
+        "signature": "export fn show(request: any): any",
+        "reason": "Home handler uses the server request and response contract."
+      },
+      "templates/backend/src/routes/index.kyna": {
+        "signature": "export fn register(app: any): void",
+        "reason": "Route registration accepts the native server handle."
+      },
+      "templates/backend/src/routes/users/show.kyna": {
+        "signature": "export fn show(request: any): any",
+        "reason": "Route extracts the user ID and returns the controller response."
+      },
+      "templates/backend/src/schemas/user.ky": {
+        "signature": "export fn decodeUser(body: str): any",
+        "reason": "JSON decoder returns a success or error envelope checked by user_schema.ky."
       }
     }
   }

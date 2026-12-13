@@ -70,7 +70,7 @@ jobs:
           python -B tests/tooling/test_isolation.py
           python -B tests/tooling/verify_isolation.py
       - name: Lint all Rust targets
-        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings -D clippy::todo -D clippy::unimplemented -D clippy::dbg_macro
       - name: Exercise a real window and timer
         if: runner.os == 'Linux'
         timeout-minutes: 5
@@ -110,6 +110,8 @@ jobs:
         run: python tests/rust_native/verify_legacy_cases.py "$CLI"
       - name: Verify types, source mapping and runtime failures
         run: |
+          python -B tests/tooling/test_code_quality.py "$CLI"
+          python -B tests/tooling/verify_code_quality.py "$CLI"
           python tests/tooling/verify_type_contracts.py "$CLI"
           python tests/tooling/verify_source_inspector.py "$CLI" examples/hello.kyna
           python tests/tooling/verify_source_overlays.py "$CLI"
