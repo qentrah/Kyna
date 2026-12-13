@@ -36,7 +36,7 @@ app.listen();
 '''.replace("PORT", str(server.server_port))
             binary = Path(tmp) / "proxy"
             subprocess.run([cli, "build", "-", "-o", binary], input=source, text=True, check=True)
-            trial(binary, server, 4096)
+            trial(binary, server, 4096, clients=1, path="/plain")
         finally:
             server.shutdown()
 

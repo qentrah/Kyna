@@ -1,3 +1,5 @@
+use super::{array, as_float, fail, Array, Float, FromValue, Null, RefCell, Text, Value};
+
 fn science_result<T>(r: Result<T, String>) -> T {
     r.unwrap_or_else(|s| fail("KNATIVE1003", &s))
 }
@@ -22,7 +24,10 @@ fn point(a: Array) -> [f64; 2] {
     if values.len() != 2 {
         fail("KNATIVE1003", "expected 2 coordinates");
     }
-    [scientific_coordinate(&values[0]), scientific_coordinate(&values[1])]
+    [
+        scientific_coordinate(&values[0]),
+        scientific_coordinate(&values[1]),
+    ]
 }
 fn real_array(values: impl IntoIterator<Item = f64>) -> Array {
     array(values.into_iter().map(|n| Value::Float(Float(n))).collect())

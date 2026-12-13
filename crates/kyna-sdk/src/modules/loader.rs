@@ -21,21 +21,29 @@ pub(super) struct Export {
     is_type: bool,
 }
 type Exports = HashMap<String, Export>;
+#[derive(Clone)]
 enum Name {
     Value(Export),
     Namespace(Exports, bool),
 }
+#[derive(Clone, Default)]
+pub(super) struct Links {
+    names: HashMap<String, Name>,
+    aliases: HashSet<String>,
+    stamps: HashMap<PathBuf, [u8; 32]>,
+    runtime_edges: HashMap<PathBuf, Vec<PathBuf>>,
+    loaded: HashMap<PathBuf, Exports>,
+}
 pub(super) struct Loader<'a> {
+    pub(super) links: Links,
+    interactive: bool,
     options: &'a ModuleOptions,
     package_roots: &'a HashMap<String, Option<PathBuf>>,
     stack: Vec<PathBuf>,
     directories: HashMap<PathBuf, Package>,
     siblings: HashMap<PathBuf, HashMap<PathBuf, Exports>>,
     dependencies: HashMap<PathBuf, Vec<PathBuf>>,
-    stamps: HashMap<PathBuf, [u8; 32]>,
     pending: Vec<Pending>,
-    runtime_edges: HashMap<PathBuf, Vec<PathBuf>>,
-    loaded: HashMap<PathBuf, Exports>,
     pub(super) output: Sources,
 }
 
@@ -45,16 +53,15 @@ impl<'a> Loader<'a> {
         package_roots: &'a HashMap<String, Option<PathBuf>>,
     ) -> Self {
         Self {
+            links: Links::default(),
+            interactive: false,
             options,
             package_roots,
             stack: Vec::new(),
             directories: HashMap::new(),
             siblings: HashMap::new(),
             dependencies: HashMap::new(),
-            stamps: HashMap::new(),
             pending: Vec::new(),
-            runtime_edges: HashMap::new(),
-            loaded: HashMap::new(),
             output: Sources::default(),
         }
     }
@@ -120,7 +127,7 @@ impl<'a> Loader<'a> {
         let mut pending = vec![entry];
         while let Some(path) = pending.pop() {
             if result.insert(path.to_owned()) {
-                if let Some(children) = self.runtime_edges.get(path) {
+                if let Some(children) = self.links.runtime_edges.get(path) {
                     pending.extend(children.iter().map(PathBuf::as_path));
                 }
             }
@@ -154,7 +161,8 @@ impl<'a> Loader<'a> {
             .or_default()
             .push(path.clone());
         if !import.types_only {
-            self.runtime_edges
+            self.links
+                .runtime_edges
                 .entry(file.to_owned())
                 .or_default()
                 .push(path.clone());
@@ -186,7 +194,7 @@ impl<'a> Loader<'a> {
                 .join(" -> ");
             return Err(error("K4002", format!("module import cycle: {chain}")));
         }
-        if let Some(exports) = self.loaded.get(&path) {
+        if let Some(exports) = self.links.loaded.get(&path) {
             return Ok(exports.clone());
         }
         if self.stack.len() >= 128 {
@@ -203,6 +211,19 @@ impl<'a> Loader<'a> {
         self.visit(&path, &code, &tokenize(&code))
     }
 
+    pub(super) fn submission(
+        &mut self,
+        path: &Path,
+        code: &str,
+        prior: &Links,
+    ) -> Result<(), ModuleReport> {
+        self.links = prior.clone();
+        self.interactive = true;
+        let tokens = tokenize(code);
+        self.visit(path, code, &tokens)?;
+        Ok(())
+    }
+
     pub(super) fn visit(
         &mut self,
         path: &Path,
@@ -217,8 +238,15 @@ impl<'a> Loader<'a> {
         } else {
             format!("m{:032x}", cache::module_key(path))
         };
-        let mut names = HashMap::new();
-        let mut aliases = HashSet::new();
+        let session = self.interactive && id == 0;
+        let (mut names, mut aliases) = if session {
+            (
+                std::mem::take(&mut self.links.names),
+                std::mem::take(&mut self.links.aliases),
+            )
+        } else {
+            (HashMap::new(), HashSet::new())
+        };
         let mut exports = Exports::new();
         let mut explicit_exports = Vec::new();
         let mut first_assignments = Vec::new();
@@ -261,8 +289,35 @@ impl<'a> Loader<'a> {
                         continue;
                     }
                 }
-                "import" if depth == 0 => {
+                _ if depth == 0 && parens == 0 && imports::starts(tokens, i) => {
                     let import = imports::parse(tokens, i).map_err(|msg| err("K2000", msg))?;
+                    if t.text == "include"
+                        && import.path.kind == "identifier"
+                        && kyna_compiler::source::bundled_namespace(import.request())
+                    {
+                        let Imported::Namespace(alias) = import.names else {
+                            unreachable!()
+                        };
+                        if names
+                            .insert(
+                                alias.into(),
+                                Name::Value(Export {
+                                    symbol: import.request().into(),
+                                    is_type: false,
+                                }),
+                            )
+                            .is_some()
+                        {
+                            return Err(err(
+                                "K4003",
+                                format!("duplicate import binding '{alias}'"),
+                            ));
+                        }
+                        aliases.insert(alias.to_owned());
+                        skip.insert(import.start, import.end);
+                        i = import.end;
+                        continue;
+                    }
                     let dep = self.dependency(path, t, &import)?;
                     let mut bind = |local: &str, target: Name| -> Result<(), ModuleReport> {
                         if names.insert(local.to_owned(), target).is_some() {
@@ -330,7 +385,11 @@ impl<'a> Loader<'a> {
                     let name = tokens[i + 1];
                     if name.kind == "identifier" {
                         let target = Export {
-                            symbol: format!("__ky_module_{prefix}_{}", name.text),
+                            symbol: if session {
+                                name.text.to_owned()
+                            } else {
+                                format!("__ky_module_{prefix}_{}", name.text)
+                            },
                             is_type: matches!(t.kind, "intf" | "type" | "class"),
                         };
                         if names
@@ -415,7 +474,11 @@ impl<'a> Loader<'a> {
             }
             names.entry(name.text.into()).or_insert_with(|| {
                 Name::Value(Export {
-                    symbol: format!("__ky_module_{prefix}_{}", name.text),
+                    symbol: if session {
+                        name.text.to_owned()
+                    } else {
+                        format!("__ky_module_{prefix}_{}", name.text)
+                    },
                     is_type: false,
                 })
             });
@@ -446,9 +509,9 @@ impl<'a> Loader<'a> {
                 .get(path)
                 .into_iter()
                 .flatten()
-                .map(|dep| self.stamps[dep]),
+                .map(|dep| self.links.stamps[dep]),
         );
-        self.stamps.insert(path.to_owned(), stamp);
+        self.links.stamps.insert(path.to_owned(), stamp);
         let cache_path = if id != 0 && self.options.overlays.is_empty() {
             cache::cache_path(path)
         } else {
@@ -467,7 +530,7 @@ impl<'a> Loader<'a> {
                     self.output.token(id, *token, token.text);
                 }
                 if let Some(spelling) = edit.spelling {
-                    self.output.token(id, tokens[edit.at], &spelling);
+                    self.output.token(id, tokens[edit.next - 1], &spelling);
                 }
                 at = edit.next;
             }
@@ -476,7 +539,7 @@ impl<'a> Loader<'a> {
             }
             self.output.mark_files(first_origin, file_offsets());
             self.stack.pop();
-            self.loaded.insert(path.to_owned(), exports.clone());
+            self.links.loaded.insert(path.to_owned(), exports.clone());
             return Ok(exports);
         }
         let locals = super::scopes::LocalNames::collect(tokens, |name| names.contains_key(name));
@@ -573,15 +636,19 @@ impl<'a> Loader<'a> {
                     spelling: Some(spelling.to_owned()),
                 });
             }
-            self.output.token(id, t, spelling);
+            self.output.token(id, tokens[i], spelling);
             i += 1;
         }
         self.output.mark_files(first_origin, file_offsets());
         if let Some(path) = cache_path {
             self.pending.push(Pending::new(path, stamp, edits));
         }
+        if session {
+            self.links.names = names;
+            self.links.aliases = aliases;
+        }
         self.stack.pop();
-        self.loaded.insert(path.to_owned(), exports.clone());
+        self.links.loaded.insert(path.to_owned(), exports.clone());
         Ok(exports)
     }
 }

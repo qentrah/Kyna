@@ -37,6 +37,7 @@ impl<'s> Parser<'s> {
                         let sig = self
                             .contracts
                             .signature(params.into_iter().map(|(_, ty)| ty).collect(), result);
+                        self.declare_type(name, Type::Func(sig), "function");
                         let slot = scope.bind(name, Type::Func(sig), false)?;
                         declarations.push(Stmt::Let(slot, Expr::BoxValue(Box::new(Expr::Null))));
                         self.skip_body()?;
@@ -66,6 +67,7 @@ impl<'s> Parser<'s> {
         let sig = self
             .contracts
             .signature(params.iter().map(|(_, t)| *t).collect(), result);
+        self.declare_type(name, Type::Func(sig), "function");
         let slot = parent.bind(name, Type::Func(sig), false)?;
         Ok(Stmt::Let(slot, closure))
     }
@@ -97,6 +99,7 @@ impl<'s> Parser<'s> {
 
         let mut locals = Scope::default();
         for (p, ty) in params {
+            self.declare_type(*p, *ty, "parameter");
             locals.bind(*p, *ty, false)?;
         }
         let mut captures = Vec::new();

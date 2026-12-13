@@ -1,0 +1,12 @@
+import { begin, appendBox, appendPart, orbit } from "../../../examples/scene/boxes.ky";
+import type { Camera, Part } from "../../../examples/scene/boxes.ky";
+
+const camera: Camera = orbit(0.0, 6.0);
+var frame = begin(camera);
+const part: Part = {x:0.0, y:0.0, z:0.0, width:1.0, height:1.0, depth:1.0, color:255};
+if (!appendPart(frame, part) || len(frame) != 11) { throw "missing part"; }
+if (appendBox(frame, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0)) { throw "zero height"; }
+if (appendBox(frame, 0.0, 0.0, 0.0, 1.0, 1.0, -1.0, 0)) { throw "negative depth"; }
+if (appendBox(frame, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 16777216)) { throw "invalid color"; }
+if (len(frame) != 11 || frame[10] != 255.0) { throw "partial write"; }
+if (len(begin({x:0.0, z:0.0, rightX:0.0, rightZ:0.0})) != 0) { throw "invalid camera"; }

@@ -24,6 +24,14 @@ def main():
         assert {"check", "native_build", "native_execute"} <= phases
         assert "tree_execute" not in phases
         assert all(item["nanoseconds"] >= 0 for item in report["phases"])
+        exe = pathlib.Path(directory) / "sample.exe"
+        subprocess.run([binary, "build", "-", "-o", exe, "--metrics-file", metrics],
+                       input="print(42);", capture_output=True, text=True, check=True)
+        assert subprocess.check_output([exe]).strip() == b"42"
+        build = json.loads(metrics.read_text())
+        assert [r["phase"] for r in build["native_stages"]] == [
+            "staging", "emission", "toolchain", "runtime", "write_source", "rustc_including_link"]
+        assert sum(r["nanoseconds"] for r in build["native_stages"]) <= build["phases"][-1]["nanoseconds"]
         failure = subprocess.run(
             [str(binary), "check", "-", "--no-color", "--metrics-file", str(metrics)],
             input="var broken = ;", capture_output=True, text=True)

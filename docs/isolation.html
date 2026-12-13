@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kyna · Change impact</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#202433);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+main{max-width:850px;margin:auto}
+header,.legend,.line,.role,.tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line{justify-content:space-between}
+header{margin:8px 0 15px}
+h1,h2,p{margin:0}
+h1{font-size:22px;letter-spacing:-.7px}
+h2{font-size:17px;letter-spacing:-.35px}
+p{color:var(--foreground,#434956);opacity:.86}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button{border:0;background:none;padding:6px 10px;border-radius:6px}
+.tabs{border:1px solid var(--border,#ccc);border-radius:8px;padding:3px;gap:2px;font-weight:550;font-size:13px}
+button[aria-pressed=true]{background:var(--foreground,#202433);color:var(--background,#fff)}
+.board{background-color:#171a20;background-image:radial-gradient(#31353d .8px,transparent .8px);background-size:16px 16px;color:#e1e4ef;border-radius:12px;padding:16px}
+.legend{font-size:12px;gap:16px}
+.legend span:before{display:inline-block;content:"";width:10px;height:10px;background:var(--key);border-radius:3px;margin-right:6px}
+svg{display:block;width:100%;overflow:visible}
+.piece{cursor:pointer;outline:none}
+.piece path{stroke:#69717f;fill:#292e37;stroke-width:1.25}
+.piece text{fill:#c4cbd5;pointer-events:none;text-anchor:middle;font-size:17px;font-weight:620}
+.piece .caption{font:12px ui-monospace,monospace}
+.piece.caller path{fill:#373753;stroke:#aea6f4}
+.piece.caller text{fill:#e5e1ff}
+.piece.owner path{fill:#9de8d0;stroke:#9de8d0}
+.piece.owner text{fill:#123d33}
+.piece:focus-visible path,.piece:hover path{stroke:white;stroke-width:3}
+.wire{fill:none;stroke:#99a2b1;stroke-dasharray:4 4;stroke-width:1.6}
+.wire.active{stroke:#a3efd6;stroke-width:2.4}
+.hint{color:#c5cbd4;font-size:12px}
+section{padding:15px 0 0}
+.role{margin:6px 0 14px}
+.kicker{font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--foreground,#434956);opacity:.86}
+.flow{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:6px 0 10px}
+.flow b,code,select{font:13px/1.5 var(--font-mono,monospace);border-radius:6px;background:var(--muted,#eef0f4);padding:4px 7px}
+.flow b{font-weight:500}
+code{display:block;padding:10px 12px;overflow-wrap:anywhere;user-select:all}
+select{border:1px solid var(--border,#ccc)}
+#verdict{margin:12px 0 6px;font-weight:650}
+#verdict[data-allowed=false]{color:var(--destructive,#b43421)}
+[hidden]{display:none!important}
+@media(max-width:520px){.board{padding:10px}.legend{gap:8px;font-size:11px}.piece text{font-size:21px}.piece .caption{font-size:15px}.tabs{margin-top:2px}h1{font-size:20px}.hint{font-size:11px}}
+@media(prefers-color-scheme:dark){body{color:var(--foreground,#eaeaea)}p,.kicker{color:var(--foreground,#d4d7df)}.flow b,code,select{background:var(--muted,#282d36)}button[aria-pressed=true]{background:var(--foreground,#eee);color:var(--background,#191919)}#verdict[data-allowed=false]{color:#f49183}}
+#samples{margin:12px 0 4px}
+.sample{display:grid;grid-template-columns: minmax(100px,1fr) 2fr 98px;align-items:center;gap:8px;font-size:13px}
+.sample i{display:block;height:7px;border-radius:2px;background:#58b59c;min-width:1px}
+.sample span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.foot{font-size:12px;margin:5px 0 10px}
+.flow b{overflow-wrap:anywhere}
+</style>
+<main>
+<header><h1>Inside Kyna</h1>
+<div class="tabs"><button id="inside" aria-pressed="true">Inside crate</button><button id="impact" aria-pressed="false">Test plan</button><button id="guard" aria-pressed="false">Try a dependency</button></div></header>
+<div class="board">
+<div class="legend"><span style="--key:#9de8d0">Editing</span><span style="--key:#aea6f4">Retest</span><span style="--key:#69717f">Outside scope</span></div>
+<svg viewBox="0 0 690 272" role="group" aria-label="Choose any Kyna crate to explore its consumers">
+<g id="wires"></g><g id="pieces"></g>
+</svg>
+<div class="hint">Select a piece. Tabs point to dependencies. Dashed lines mark optional runtime hosts.</div>
+</div>
+<section aria-live="polite">
+<div class="line"><h2 id="name"></h2><span id="count" class="kicker"></span></div>
+<p class="role" id="domain"></p>
+<div id="detail">
+<div id="leaf">
+<div class="kicker">01 &nbsp; Independently tested unit</div><select id="choose" aria-label="Unit"></select>
+<div class="flow" id="chain"></div>
+<p id="promise"></p>
+<div id="samples"></div>
+<p class="foot">Recorded on <span id="machine"></span> · Median of nine processes · Different inputs per row</p>
+<code id="solo"></code>
+</div>
+<p id="gap" hidden>Coverage gap · No independent function contract registered here yet. Start with the standalone crate test.</p>
+<div class="kicker" style="margin-top:14px">02 &nbsp; Retest the assembled code</div>
+<div class="flow" id="composed"></div>
+<code id="all"></code>
+</div>
+<div id="plan" hidden>
+<div class="kicker">Test in this order</div><div class="flow" id="sequence"></div>
+<code id="cmd"></code>
+<p id="note" style="margin-top:9px"></p>
+</div>
+<div id="sandbox" hidden>
+<label for="target">Can this crate depend directly on </label><select id="target"></select> ?
+<div id="verdict"></div>
+<p id="reason"></p>
+</div>
+</section>
+</main>
+<script type="application/json" id="contract">{
+  "machine": "Darwin arm64",
+  "times": {
+    "index": {
+      "mixed prefix": 344.71,
+      "mixed suffix": 684.24,
+      "small range": 7.25
+    },
+    "origin": {
+      "single byte span": 9.91,
+      "wide span": 9.58
+    },
+    "punctuation": {
+      "longest match": 1.5
+    },
+    "arguments": {
+      "move command": 21.31
+    },
+    "dimensions": {
+      "window size": 0.93
+    },
+    "observations": {
+      "4096 feature values": 1329.78
+    },
+    "media_type": {
+      "Wasm extension": 31.14
+    }
+  },
+  "workspaceDependencies": {
+    "ky": [
+      "kyna-sdk"
+    ],
+    "kyna-sdk": [
+      "kyna-compiler"
+    ],
+    "kyna-compiler": [
+      "kyna-runtime"
+    ],
+    "kyna-runtime": [
+      "kyna-gui",
+      "kyna-science",
+      "kyna-services"
+    ],
+    "kyna-gui": [],
+    "kyna-science": [],
+    "kyna-services": []
+  },
+  "optionalHosts": {
+    "interactive": [
+      "kyna-services",
+      "kyna-science"
+    ],
+    "interactive-gui": [
+      "kyna-gui"
+    ]
+  },
+  "packagingInputs": {
+    "kyna-compiler": [
+      "kyna-gui",
+      "kyna-science",
+      "kyna-services"
+    ]
+  },
+  "isolatedUnits": {
+    "index": {
+      "owner": "kyna-runtime",
+      "source": "src/text/index.rs",
+      "parent": "src/text.rs",
+      "contract": "Convert signed Unicode scalar positions into valid UTF-8 byte ranges.",
+      "consumer": "Text slices \u2192 evaluator and emitted programs"
+    },
+    "origin": {
+      "owner": "kyna-sdk",
+      "source": "src/modules/source_map/origin.rs",
+      "parent": "src/modules/source_map.rs",
+      "contract": "Map linked offsets to original tokens without crossing module boundaries.",
+      "consumer": "Source map \u2192 diagnostic spans"
+    },
+    "punctuation": {
+      "owner": "kyna-compiler",
+      "source": "src/source/punctuation.rs",
+      "parent": "src/source.rs",
+      "contract": "Recognize the longest operator and return its byte width.",
+      "consumer": "Lexer \u2192 parser"
+    },
+    "arguments": {
+      "owner": "ky",
+      "source": "src/arguments.rs",
+      "parent": "src/lib.rs",
+      "contract": "Move the command before global flags while preserving option values.",
+      "consumer": "Argument collection \u2192 command parser"
+    },
+    "dimensions": {
+      "owner": "kyna-gui",
+      "source": "src/dimensions.rs",
+      "parent": "src/lib.rs",
+      "contract": "Validate positive 32-bit window sizes before converting to display coordinates.",
+      "consumer": "Window creation \u2192 GUI session"
+    },
+    "observations": {
+      "owner": "kyna-science",
+      "source": "src/regression/observations.rs",
+      "parent": "src/regression.rs",
+      "contract": "Check feature dimensions, observation limit and finite inputs before allocation.",
+      "consumer": "Matrix construction \u2192 training and prediction"
+    },
+    "media_type": {
+      "owner": "kyna-services",
+      "source": "src/static_files/media_type.rs",
+      "parent": "src/static_files.rs",
+      "contract": "Choose a content type from the final extension with a binary fallback.",
+      "consumer": "Static snapshot \u2192 HTTP response headers"
+    }
+  },
+  "plans": {
+    "ky": [
+      "ky"
+    ],
+    "kyna-sdk": [
+      "kyna-sdk",
+      "ky"
+    ],
+    "kyna-compiler": [
+      "kyna-compiler",
+      "kyna-sdk",
+      "ky"
+    ],
+    "kyna-runtime": [
+      "kyna-runtime",
+      "kyna-compiler",
+      "kyna-sdk",
+      "ky"
+    ],
+    "kyna-gui": [
+      "kyna-gui",
+      "kyna-runtime",
+      "kyna-compiler",
+      "kyna-sdk",
+      "ky"
+    ],
+    "kyna-science": [
+      "kyna-science",
+      "kyna-runtime",
+      "kyna-compiler",
+      "kyna-sdk",
+      "ky"
+    ],
+    "kyna-services": [
+      "kyna-services",
+      "kyna-runtime",
+      "kyna-compiler",
+      "kyna-sdk",
+      "ky"
+    ]
+  }
+}</script>
+<script>
+const $=id=>document.getElementById(id)
+const {workspaceDependencies:direct,packagingInputs:bundles,optionalHosts:features,plans,isolatedUnits,times,machine}=JSON.parse($('contract').textContent)
+const labels={
+  ky:['CLI','Commands','Parse arguments, manage projects and display diagnostics. Keep language checks in the compiler.'],
+  'kyna-sdk':['SDK','Projects','Resolve modules and expose checking, building and execution to Rust clients.'],
+  'kyna-compiler':['Compiler','Language','Parse and check Kyna, emit native code and evaluate submissions. Test diagnostics and generated behavior.'],
+  'kyna-runtime':['Runtime','Values','Own values and callback adapters. Exercise the core alone, both feature groups separately and both together.'],
+  'kyna-gui':['GUI','Windows','Own windows and layout. Exercise headless behavior first, then verify a real window when rendering changes.'],
+  'kyna-science':['Science','Numerics','Own geometry and scientific operations. Check numerical edge cases against a reference.'],
+  'kyna-services':['Services','I/O','Own HTTP, files and databases. Test host behavior first, then verify the Kyna adapter and public entry points.']
+}
+const core=['ky','kyna-sdk','kyna-compiler','kyna-runtime'],hosts=direct['kyna-runtime']
+let owner='kyna-runtime',mode='inside'
+const affected=k=>plans[k]
+function tile(k,x,y,w,left,right){
+  const end=w-10
+  const tab=right?'v19 c0 11 21 -7 21 13 s-21 3 -21 14 v22':'v68'
+  const notch=left?'v-22 c0 -11 21 6 21 -14 s-21 -2 -21 -13 v-19':'v-68'
+  return `<g class="piece" role="button" aria-label="${k}" data-key="${k}" tabindex="0" transform="translate(${x} ${y})">
+    <path d="M10 0 H${end} q10 0 10 10 ${tab} q0 10 -10 10 H10 q-10 0 -10 -10 ${notch} q0 -10 10 -10 Z"/>
+    <text x="${w/2+(left?6:0)}" y="41">${labels[k][0]}</text>
+    <text class="caption" x="${w/2+(left?6:0)}" y="63">${labels[k][1]}</text></g>`
+}
+$('pieces').innerHTML=core.map((k,i)=>tile(k,5+171*i,18,165,i>0,i<3)).join('')+
+  hosts.map((k,i)=>tile(k,5+233*i,165,214,false,false)).join('')
+$('wires').innerHTML=hosts.map((k,i)=>{
+  const x=112+233*i
+  return `<path class="wire" data-key="${k}" d="M600 107 V133 H${x} V161 m-5 -6 l5 6 5 -6"/>`
+}).join('')
+function explain(){
+  const target=$('target').value,ok=direct[owner].includes(target)
+  const feature=Object.keys(features).find(f=>features[f].includes(target))
+  $('verdict').dataset.allowed=ok
+  $('verdict').textContent=(ok?'Allowed':'Blocked')+' · '+owner+' → '+target
+  $('reason').textContent=ok?(feature?'Optional only. Enable the '+feature+' runtime feature.':'Use the public API. Keep its required dependency declaration intact.'):
+    owner===target?'A crate cannot depend on itself.':
+    (bundles[owner]||[]).includes(target)?'Packaging source files does not grant a direct Cargo dependency. Call through the runtime.':
+    affected(owner).includes(target)?'This would introduce a cycle. Move coordination to the caller and pass data through a public contract.':
+    hosts.includes(owner)?'Host crates must stand alone. Coordinate through the runtime instead of importing another host.':
+    'This skips a boundary. Use the public API of '+direct[owner].join(', ')+'.'
+}
+function update(){
+  const order=affected(owner)
+  for(const el of document.querySelectorAll('.piece')){
+    const k=el.dataset.key
+    el.classList.toggle('owner',k===owner)
+    el.classList.toggle('caller',k!==owner&&order.includes(k))
+    el.setAttribute('aria-pressed',String(k===owner))
+  }
+  document.querySelectorAll('.wire').forEach(el=>el.classList.toggle('active',el.dataset.key===owner))
+  $('name').textContent='crates/'+owner
+  $('count').textContent=order.length+' of '+Object.keys(plans).length+' packages in scope'
+  $('domain').textContent=labels[owner][2]
+  $('sequence').innerHTML=order.map(k=>'<b>'+labels[k][0]+'</b>').join(' → ')
+  $('cmd').textContent='python3 -B tests/tooling/verify_isolation.py --owner '+owner
+  $('note').textContent=hosts.includes(owner)?'The compiler also packages host sources. Sibling hosts have no direct dependency on this one.':'Finish with the full workspace tests and benchmark comparison before merging.'
+  const entries=Object.entries(isolatedUnits).filter(([,u])=>u.owner===owner)
+  $('leaf').hidden=!entries.length
+  $('gap').hidden=!!entries.length
+  $('composed').innerHTML=$('sequence').innerHTML
+  $('all').textContent=$('cmd').textContent
+  const picker=$('choose')
+  picker.hidden=entries.length<2
+  picker.replaceChildren(...entries.map(([key,u])=>new Option(u.source,key)))
+  picker.onchange=()=>showUnit(picker.value)
+  if(entries.length)showUnit(picker.value)
+  function showUnit(key){
+    const u=isolatedUnits[key]
+    $('machine').textContent=machine
+    $('chain').replaceChildren()
+    for(const path of [u.source,u.parent]){
+      const tag=document.createElement('b')
+      tag.textContent=path
+      $('chain').append(tag,' → ')
+    }
+    $('chain').append(u.consumer)
+    $('promise').textContent=u.contract+' Tested by tests/units/'+key+'.rs'
+    const data=times[key]||{}
+    $('samples').replaceChildren()
+    for(const [label,value] of Object.entries(data)){
+      const row=document.createElement('div')
+      row.className='sample'
+      const title=document.createElement('span'),bar=document.createElement('i'),num=document.createElement('span')
+      title.textContent=label
+      bar.style.width=(value/Math.max(...Object.values(data))*100)+'%'
+      num.textContent=value.toFixed(2)+' ns/op'
+      row.append(title,bar,num)
+      $('samples').append(row)
+    }
+    $('solo').textContent='python3 -B tests/tooling/verify_units.py --unit '+key+' --bench'
+  }
+  $('target').replaceChildren(...Object.keys(direct).map(k=>new Option(k,k)))
+  $('target').value=owner==='ky'?'kyna-compiler':owner==='kyna-services'?'kyna-gui':'ky'
+  explain()
+}
+for(const el of document.querySelectorAll('.piece')){
+  el.onclick=()=>{owner=el.dataset.key;update()}
+  el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.onclick()}}
+}
+for(const id of ['inside','impact','guard']) $(id).onclick=()=>{
+  mode=id
+  $('plan').hidden=mode!=='impact'
+  $('sandbox').hidden=mode!=='guard'
+  $('detail').hidden=mode!=='inside'
+  for(const tab of ['inside','impact','guard']) $(tab).setAttribute('aria-pressed',String(mode===tab))
+}
+$('target').onchange=explain
+update()
+</script>
+</html>

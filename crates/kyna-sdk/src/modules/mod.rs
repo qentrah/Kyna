@@ -5,9 +5,11 @@ mod loader;
 mod package;
 mod resolution;
 mod scopes;
+mod session;
 mod source_map;
 use crate::{Diagnostic, DiagnosticReport, SourceToken};
 use loader::Loader;
+pub use session::{ModuleSession, ModuleSessionError};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -138,17 +140,65 @@ impl ModuleProgram {
         options: &ModuleOptions,
         package_roots: &HashMap<String, Option<PathBuf>>,
     ) -> Result<Self, ModuleReport> {
+        Self::check_indexed(file, text, options, package_roots, false)
+    }
+    pub fn check_with_types(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+    ) -> Result<Self, ModuleError> {
+        Self::check_indexed(file, text, options, &HashMap::new(), true)
+            .map_err(ModuleReport::into_error)
+    }
+    /// All checked uses and declarations, including dependencies.
+    pub fn identifier_types(&self) -> &[crate::IdentifierType] {
+        self.program.identifier_types()
+    }
+
+    /// Query a zero-based UTF-8 byte offset within the original document.
+    pub fn type_at(&self, file: &Path, byte: usize) -> Option<&crate::IdentifierType> {
+        let identifiers = self.identifier_types();
+        let lookup = |path: &Path| {
+            let name = path.to_string_lossy();
+            let next = identifiers.partition_point(|info| {
+                (info.location.file.as_str(), info.location.start) <= (name.as_ref(), byte)
+            });
+            let info = identifiers.get(next.checked_sub(1)?)?;
+            (info.location.file == name && byte < info.location.end).then_some(info)
+        };
+        lookup(file).or_else(|| lookup(&canonical(file)))
+    }
+
+    pub fn check_indexed(
+        file: &Path,
+        text: &str,
+        options: &ModuleOptions,
+        package_roots: &HashMap<String, Option<PathBuf>>,
+        types: bool,
+    ) -> Result<Self, ModuleReport> {
         // Keep the entry tokens for both linking and declaration locations.
         // Ordinary scripts still go straight to the compiler.
         let directory = file.is_dir();
         let required = directory || package::declaration(file);
-        let entry = (required || text.contains("import") || text.contains("export"))
-            .then(|| crate::tokenize(text))
-            .filter(|tokens| {
-                required || tokens.iter().any(|t| matches!(t.kind, "import" | "export"))
-            });
+        let entry = (required
+            || text.contains("import")
+            || text.contains("export")
+            || text.contains("include"))
+        .then(|| crate::tokenize(text))
+        .filter(|tokens| {
+            required
+                || tokens
+                    .iter()
+                    .enumerate()
+                    .any(|(i, t)| t.kind == "export" || imports::starts(tokens, i))
+        });
         let Some(tokens) = entry else {
-            let mut program = kyna_compiler::compile_report(text).map_err(|mut diagnostic| {
+            let mut program = if types {
+                kyna_compiler::compile_with_types(text, &[])
+            } else {
+                kyna_compiler::compile_report(text)
+            }
+            .map_err(|mut diagnostic| {
                 if let Some(origin) = &mut diagnostic.binding_origin {
                     origin.file = file.to_string_lossy().into_owned();
                 }
@@ -180,9 +230,12 @@ impl ModuleProgram {
         } else {
             loader.visit(&canonical(file), text, &tokens)?;
         }
-        let mut program =
-            kyna_compiler::compile_linked(&loader.output.code, &loader.output.file_starts)
-                .map_err(|d| loader.remap(loader.output.map(d)))?;
+        let mut program = (if types {
+            kyna_compiler::compile_with_types
+        } else {
+            kyna_compiler::compile_linked
+        })(&loader.output.code, &loader.output.file_starts)
+        .map_err(|d| loader.remap(loader.output.map(d)))?;
         program.map_source_locations(|site| loader.map_location(site));
         loader.publish_caches();
         let runtime = loader.runtime_modules(&canonical(file));
@@ -213,12 +266,16 @@ impl ModuleProgram {
     }
 
     pub fn build(&self, path: &Path) -> Result<(), String> {
+        self.build_with_phases(path, |_| {})
+    }
+    /// Report native stage boundaries without changing publication checks.
+    pub fn build_with_phases(&self, path: &Path, phase: impl FnMut(&str)) -> Result<(), String> {
         if self.inputs.contains(&canonical(path)) {
             return Err(
                 "source and output refer to the same file; choose another output with -o".into(),
             );
         }
-        self.program.build(path)
+        self.program.build_with_phases(path, phase)
     }
     /// Build a WebAssembly library, exporting only functions from this entry.
     pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), ModuleReport> {

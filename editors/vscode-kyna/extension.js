@@ -7,6 +7,7 @@ const fs = require('fs');
 const languageSelector = { language: 'kyna', scheme: 'file' };
 const manifestSelector = { language: 'kyna-manifest', scheme: 'file' };
 const { executable } = require('./src/cli');
+const { compilerTypes } = require('./src/compiler-types');
 const { createDiagnostics } = require('./src/diagnostics');
 const { validate, scheduleValidation, closeDocument, disposeValidation, dependencyChanged } = createDiagnostics(executable);
 const { createDocumentCommands } = require('./src/document-commands');
@@ -61,6 +62,7 @@ function activate(context) {
   };
 
   context.subscriptions.push(
+    compilerTypes,
     diagnostics,
     inspectionOutput,
     runButton,
@@ -122,11 +124,13 @@ function activate(context) {
     vscode.languages.registerDocumentFormattingEditProvider(languageSelector, formattingProvider),
     vscode.workspace.onDidOpenTextDocument(document => scheduleValidation(document, diagnostics)),
     vscode.workspace.onDidChangeTextDocument(event => {
+      if (['kyna', 'kyna-manifest'].includes(event.document.languageId)) compilerTypes.invalidate();
       scheduleValidation(event.document, diagnostics);
       for (const document of vscode.workspace.textDocuments)
         if (document !== event.document) scheduleValidation(document, diagnostics);
     }),
     vscode.workspace.onDidSaveTextDocument(document => {
+      if (['kyna', 'kyna-manifest'].includes(document.languageId)) compilerTypes.invalidate();
       validate(document, diagnostics);
       for (const dependent of vscode.workspace.textDocuments)
         if (dependent !== document) scheduleValidation(dependent, diagnostics);
@@ -136,6 +140,7 @@ function activate(context) {
       }
     }),
     vscode.workspace.onDidCloseTextDocument(document => {
+      if (['kyna', 'kyna-manifest'].includes(document.languageId)) compilerTypes.invalidate();
       closeDocument(document, diagnostics);
     }),
     vscode.window.onDidChangeActiveTextEditor(editor => {
@@ -144,18 +149,19 @@ function activate(context) {
       routesProvider.refresh();
       if (editor) scheduleValidation(editor.document, diagnostics);
     }),
-    manifestWatcher.onDidCreate(() => projectProvider.refresh()),
-    manifestWatcher.onDidChange(() => projectProvider.refresh()),
-    manifestWatcher.onDidDelete(() => projectProvider.refresh()),
+    manifestWatcher.onDidCreate(() => { compilerTypes.invalidate(); projectProvider.refresh(); }),
+    manifestWatcher.onDidChange(() => { compilerTypes.invalidate(); projectProvider.refresh(); }),
+    manifestWatcher.onDidDelete(() => { compilerTypes.invalidate(); projectProvider.refresh(); }),
     routesWatcher.onDidCreate(() => { routesProvider.refresh(); projectProvider.refresh(); }),
     routesWatcher.onDidChange(() => { routesProvider.refresh(); projectProvider.refresh(); }),
     routesWatcher.onDidDelete(() => { routesProvider.refresh(); projectProvider.refresh(); })
   );
+  const reloadTypes = () => { compilerTypes.invalidate(); dependencyChanged(diagnostics); };
   const sourceWatcher = vscode.workspace.createFileSystemWatcher('**/*.{ky,kyna,kyna.d,ky.d}');
   context.subscriptions.push(sourceWatcher,
-    sourceWatcher.onDidCreate(() => dependencyChanged(diagnostics)),
-    sourceWatcher.onDidChange(() => dependencyChanged(diagnostics)),
-    sourceWatcher.onDidDelete(() => dependencyChanged(diagnostics)));
+    sourceWatcher.onDidCreate(reloadTypes),
+    sourceWatcher.onDidChange(reloadTypes),
+    sourceWatcher.onDidDelete(reloadTypes));
   vscode.workspace.textDocuments.forEach(document => scheduleValidation(document, diagnostics));
   observeProjectShells(context, () => updateButton(vscode.window.activeTextEditor));
   updateButton(vscode.window.activeTextEditor);

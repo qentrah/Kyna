@@ -1,0 +1,48 @@
+export intf Part {
+    x: float; y: float; z: float;
+    width: float; height: float; depth: float;
+    color: int;
+}
+
+export intf Camera { x: float; z: float; rightX: float; rightZ: float; }
+
+export fn orbit(angle: float, radius: float): Camera {
+    const s = math.sin(angle);
+    const c = math.cos(angle);
+    return { x: radius * s, z: radius * c, rightX: c, rightZ: -s };
+}
+
+fn finite(n: float): bool {
+    return n - n == 0.0;
+}
+
+export fn begin(eye: Camera): array<float> {
+    if (!(finite(eye.x) && finite(eye.z))) { return []; }
+    const lengthSquared = eye.rightX * eye.rightX + eye.rightZ * eye.rightZ;
+    if (!(math.abs(lengthSquared - 1.0) < 0.000001)) { return []; }
+    return [eye.x, eye.z, eye.rightX, eye.rightZ];
+}
+
+export fn appendPart(frame: array<float>, part: Part): bool {
+    return appendBox(frame, part.x, part.y, part.z, part.width, part.height, part.depth, part.color);
+}
+
+# Procedural callers can provide scalars without allocating a temporary Part.
+export fn appendBox(frame: array<float>, x: float, y: float, z: float,
+                    width: float, height: float, depth: float, color: int): bool {
+    if (len(frame) < 4 || (len(frame) - 4) % 7 != 0) { return false; }
+    if (!(width > 0.0 && height > 0.0 && depth > 0.0)) {
+        return false;
+    }
+    if (!(finite(width) && finite(height) && finite(depth))) { return false; }
+    if (!(finite(x) && finite(y) && finite(z))) { return false; }
+    if (color < 0 || color > 16777215) { return false; }
+    push(frame, x);
+    push(frame, y);
+    push(frame, z);
+    push(frame, width);
+    push(frame, height);
+    push(frame, depth);
+    push(frame, 1.0 * color);
+    return true;
+}

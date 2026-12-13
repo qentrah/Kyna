@@ -62,14 +62,28 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: Test the Rust workspace
         run: cargo test --release --workspace --locked
+      - name: Verify architecture rules and isolated hosts and runtime
+        if: runner.os == 'Linux'
+        run: |
+          python -B tests/tooling/agent_map.py --check
+          python -B tests/tooling/test_agent_map.py
+          python -B tests/tooling/test_isolation.py
+          python -B tests/tooling/verify_isolation.py
       - name: Lint all Rust targets
-        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings -D clippy::todo -D clippy::unimplemented -D clippy::dbg_macro
       - name: Exercise a real window and timer
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: xvfb-run -a cargo run --release --locked -p kyna-gui --example window_smoke
       - name: Build CLI binaries
         run: cargo build --locked --release -p ky
+      - name: Verify exported host sources and default features
+        run: python -B tests/tooling/verify_host_exports.py "$CLI"
+      - name: Check headless scene depth and camera orbit
+        run: |
+          "$CLI" build tools/benchmark/scene/scene.ky --target wasm32-unknown-unknown --export scene --export grid -o scene.wasm
+          node tools/benchmark/scene/check.mjs scene.wasm
+          node tools/benchmark/scene/native.mjs "$CLI"
       - name: Benchmark native UI layout and timers
         if: runner.os == 'Linux'
         timeout-minutes: 8
@@ -96,12 +110,17 @@ jobs:
         run: python tests/rust_native/verify_legacy_cases.py "$CLI"
       - name: Verify types, source mapping and runtime failures
         run: |
+          python -B tests/tooling/test_code_quality.py "$CLI"
+          python -B tests/tooling/verify_code_quality.py "$CLI"
           python tests/tooling/verify_type_contracts.py "$CLI"
           python tests/tooling/verify_source_inspector.py "$CLI" examples/hello.kyna
           python tests/tooling/verify_source_overlays.py "$CLI"
           python tests/tooling/verify_runtime_failures.py "$CLI" tests/runtime/failures
+      - name: Install editor runtime dependencies for compiler integration tests
+        run: npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
       - name: Test projects, installation and terminal interaction
         run: |
+          KYNA_TEST_CLI="$CLI" node --test --test-name-pattern="compiler (type lookup|hover)" editors/vscode-kyna/test/import-navigation.test.js
           python tests/tooling/verify_phase_metrics.py "$CLI"
           python tests/tooling/verify_cli_color.py "$CLI"
           python tests/tooling/verify_developer_platform.py "$CLI"
@@ -113,8 +132,12 @@ jobs:
         run: |
           python tests/tooling/verify_language_examples.py "$CLI" .
           python tests/tooling/verify_http_pool.py "$CLI"
+          "$CLI" build tools/benchmark/uploads/server.ky -o "$RUNNER_TEMP/upload"
+          python tools/benchmark/uploads/check.py "$RUNNER_TEMP/upload"
           python tests/tooling/verify_http_gc.py "$CLI"
+          python -B tests/tooling/verify_http_workers.py "$CLI"
           python tests/tooling/test_benchmark_comparison.py
+          python tools/benchmark/phases/inspect_mir.py "$CLI"
           python tests/tooling/verify_network_examples.py "$CLI" examples/network
 
   postgres:

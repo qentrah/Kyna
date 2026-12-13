@@ -22,6 +22,28 @@ pub(crate) fn write(
     science: bool,
     services: bool,
 ) -> io::Result<()> {
+    write_project(project, code, gui, science, services, Dependencies::Local)
+}
+
+pub(crate) enum Dependencies {
+    Local,
+    SharedParent,
+}
+
+/// Inspection directories are private children of a locked cache directory.
+/// Only bundled source files are shared across those inspections.
+pub(crate) fn write_project(
+    project: &Path,
+    code: &str,
+    gui: bool,
+    science: bool,
+    services: bool,
+    dependencies: Dependencies,
+) -> io::Result<()> {
+    let prefix = match dependencies {
+        Dependencies::Local => "",
+        Dependencies::SharedParent => "../",
+    };
     fs::create_dir_all(project.join("src"))?;
     write_if_changed(project.join("src/main.rs"), code)?;
     let mut manifest=String::from("[package]\nname = \"kyna-app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"kyna_app\"\npath = \"src/main.rs\"\n\n[workspace]\n\n[dependencies]\n");
@@ -35,10 +57,10 @@ pub(crate) fn write(
             features.push(format!("\"dep:{name}\""));
         }
         manifest.push_str(&format!(
-            "{name} = {{ path = \"{name}\", optional = true }}\n"
+            "{name} = {{ path = \"{prefix}{name}\", optional = true }}\n"
         ));
         for (relative, bytes) in files {
-            let dst = project.join(name).join(relative);
+            let dst = project.join(prefix).join(name).join(relative);
             fs::create_dir_all(dst.parent().unwrap())?;
             write_if_changed(dst, bytes)?;
         }
@@ -78,6 +100,19 @@ fn android_main(app:kyna_gui::AndroidApp) { kyna_gui::android_entry(app,main); }
     write_if_changed(project.join("Cargo.lock"), lock)
 }
 
+pub(crate) fn lock_target(target: &Path) -> Result<fs::File, String> {
+    fs::create_dir_all(target).map_err(|e| e.to_string())?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(target.join(".kyna-build.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    Ok(lock)
+}
+
 pub(crate) fn build(
     project: &Path,
     code: &str,
@@ -93,15 +128,7 @@ pub(crate) fn build(
     let staging = format!("native{name}{}", std::env::consts::EXE_SUFFIX);
     let target = crate::build_cache::target_dir()?;
     // Older compilers and raw Cargo commands may also use this cache.
-    fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(target.join(".kyna-build.lock"))
-        .map_err(|e| e.to_string())?;
-    lock.lock().map_err(|e| e.to_string())?;
+    let _lock = lock_target(&target)?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     if services && !gui && !science {
         // A stable source path lets Cargo reuse both the services crate and the

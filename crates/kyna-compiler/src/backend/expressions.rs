@@ -22,6 +22,29 @@ pub(super) fn without_site(mut expr: &Expr) -> &Expr {
     expr
 }
 
+// A fresh response cannot be modified before this exact call. Keep the
+// original fetch site for transport diagnostics and evaluate the URL once.
+fn emit_fetch_text(out: &mut Source, callee: &Expr) -> bool {
+    let Expr::Member(receiver, key) = without_site(callee) else {
+        return false;
+    };
+    let Expr::At(site, fetch) = receiver.as_ref() else {
+        return false;
+    };
+    let Expr::Builtin(builtin, args) = fetch.as_ref() else {
+        return false;
+    };
+    if key != "text" || builtin.runtime != "service_fetch_url" || args.len() != 1 {
+        return false;
+    }
+    out.services = true;
+    out.referenced_sites[*site] = true;
+    write!(out, "{{let _operation=TRACE.then(|| rt::operation(SITE{site}));rt::Value::Text(rt::service_fetch_text(").unwrap();
+    emit_expr(out, &args[0]);
+    out.push_str("))}");
+    true
+}
+
 pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
     if let Some(literal) = fold_literal(expr) {
         match literal {
@@ -135,6 +158,9 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             write!(out, "func{id}::<TRACE>()").unwrap();
         }
         Expr::Invoke(f, args) => {
+            if args.is_empty() && !out.observes_heap && emit_fetch_text(out, f) {
+                return;
+            }
             if let Expr::Global(slot) = f.as_ref() {
                 if let Some(id) = out.private_scalars.get(slot).and_then(|b| b.fixed_function) {
                     out.call_wrappers[id].get_or_insert(CallWrapper::Apply);

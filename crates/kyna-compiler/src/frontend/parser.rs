@@ -8,6 +8,7 @@ use crate::source::bundled_import;
 use std::collections::HashMap;
 
 struct Signature {
+    declaration: usize,
     id: usize,
     params: Vec<Type>,
     result: Type,
@@ -16,6 +17,9 @@ struct Signature {
 }
 
 pub(super) struct Parser<'s> {
+    decoded: HashMap<usize, Type>,
+    pub(super) successful: Vec<(usize, Type)>,
+    pub(super) index: Option<super::inspection::Index<'s>>,
     tokens: Vec<Token<'s>>,
     pub(super) cursor: usize,
     pub(super) expression_start: usize,
@@ -48,11 +52,15 @@ pub(super) fn program<'s>(
     tokens: Vec<Token<'s>>,
     hosts: &'s [crate::host::HostFunction],
     file_starts: &[usize],
+    inspect: bool,
 ) -> Result<Program, Diagnostic> {
     let interfaces = super::interfaces::Interfaces::index(&tokens)?;
     let classes = Classes::collect(&tokens)?;
     let contracts = super::contracts::Contracts::index(&tokens)?;
     let mut p = Parser {
+        decoded: HashMap::new(),
+        successful: Vec::new(),
+        index: inspect.then(Default::default),
         interfaces,
         classes,
         owner: None,
@@ -85,6 +93,7 @@ pub(super) fn program<'s>(
             &host.name,
             Signature {
                 id,
+                declaration: usize::MAX,
                 params: host.params.clone(),
                 result: host.result,
                 signature_id,
@@ -122,6 +131,7 @@ pub(super) fn program<'s>(
                     name.text,
                     Signature {
                         id,
+                        declaration: name.offset,
                         params: params.into_iter().map(|(_, ty)| ty).collect(),
                         result,
                         signature_id,
@@ -144,6 +154,9 @@ pub(super) fn program<'s>(
     p.cursor = 0;
     p.top_function_count = p.signatures.len();
     let mut program = Program {
+        linked: !file_starts.is_empty(),
+        identifiers: Vec::new(),
+        array_elements: Vec::new(),
         sites: Vec::new(),
         body_offsets: Vec::new(),
         private_scalars: Default::default(),
@@ -214,6 +227,7 @@ pub(super) fn program<'s>(
             }
             let mut locals = Scope::default();
             for (param, ty) in &params {
+                p.declare_type(*param, *ty, "parameter");
                 locals.bind(*param, *ty, false)?;
             }
             let main_cells = std::mem::take(&mut p.cells);
@@ -231,6 +245,11 @@ pub(super) fn program<'s>(
                     .contracts
                     .signature(params.iter().map(|(_, t)| *t).collect(), checked);
             }
+            p.declare_type(
+                name,
+                Type::Func(p.signatures[name.text].signature_id),
+                "function",
+            );
             p.result = None;
             program.functions.push(Function {
                 name: name.text.into(),
@@ -254,8 +273,10 @@ pub(super) fn program<'s>(
             .declarations
             .push(super::declarations::declaration(tokens, first_assignment));
     }
+    program.identifiers = p.finish_index();
     program.private_scalars = p.private_scalars;
     program.sites = p.sites;
+    program.array_elements = p.contracts.elements;
     program.cells = p.cells;
     program.functions.extend(
         p.extra
@@ -502,6 +523,7 @@ impl<'s> Parser<'s> {
                 let name = self.identifier()?;
                 self.expect(")")?;
                 scope.enter();
+                self.declare_type(name, Type::Any, "catch");
                 let slot = scope.bind(name, Type::Any, false)?;
                 let handler = self.block(scope, in_function, depth + 1)?;
                 scope.leave();
@@ -532,18 +554,35 @@ impl<'s> Parser<'s> {
         }
         if self.take("if") {
             self.expect("(")?;
+            let start = self.cursor;
             let token = self.peek();
             let condition = self
                 .statement_expression(scope)?
                 .require(Type::Bool, token)?;
-            self.expect(")")?;
             let guard = super::flow::null_guard(&condition);
+            let before = self.successful.len();
+            if !self.decoded.is_empty() {
+                if let [name, dot, member] = &self.tokens[start..self.cursor] {
+                    if dot.text == "." && member.text == "ok" {
+                        let binding = scope
+                            .lookup(name.text)
+                            .or_else(|| self.globals.lookup(name.text));
+                        if let Some(offset) = binding.map(|b| b.declaration) {
+                            if let Some(&ty) = self.decoded.get(&offset) {
+                                self.successful.push((offset, ty));
+                            }
+                        }
+                    }
+                }
+            }
+            self.expect(")")?;
             let yes = self.guarded_block(
                 scope,
                 in_function,
                 depth + 1,
                 guard.and_then(|(slot, eq)| (!eq).then_some(slot)),
             )?;
+            self.successful.truncate(before);
             let no = if self.take("else") {
                 if self.peek().text == "if" {
                     vec![self.statement(scope, in_function, depth + 1)?]
@@ -587,20 +626,7 @@ impl<'s> Parser<'s> {
                 if let Some((_, types)) = &mut self.inferring {
                     types.push(value.ty);
                 }
-                let range = value.tokens.clone();
-                Stmt::Return(self.coerce(value, result, token).map_err(|mut error| {
-                    // Move only the fallback diagnostic. A nested mismatch
-                    // already identifies the precise offending element.
-                    if error.start == token.offset {
-                        let first = self.token_at(range.start);
-                        let last = self.token_at(range.end - 1);
-                        error.start = first.offset;
-                        error.line = first.line;
-                        error.column = first.column;
-                        error.end = last.offset + last.text.len();
-                    }
-                    error.with_code("KSEM1507")
-                })?)
+                Stmt::Return(self.coerce_expression(value, result, token, "KSEM1507")?)
             }
         } else if self.peek().text == "print"
             && self.find_binding(scope, "print").is_none()
@@ -703,6 +729,11 @@ impl<'s> Parser<'s> {
             return Err(name.error("a non-any binding requires an initializer"));
         };
         let ty = annotation.unwrap_or(value.ty);
+        if !mutable && ty == Type::Object {
+            if let Some(success) = self.decode_success(&value.expr) {
+                self.decoded.insert(name.offset, success);
+            }
+        }
         let expr = self.coerce_at_path(value, ty, name, name.text)?;
         self.define_binding(scope, name, Binding::new(ty, mutable, None), expr, global)
     }
@@ -726,6 +757,7 @@ impl<'s> Parser<'s> {
         global: bool,
     ) -> Result<Stmt, Diagnostic> {
         let ty = binding.ty;
+        self.declare_type(name, ty, if binding.mutable { "var" } else { "const" });
         if global {
             if let Some(&index) = self.implicit_locals.get(name.text) {
                 let local = self.tokens[index];
@@ -825,6 +857,7 @@ impl<'s> Parser<'s> {
         binding: Binding,
         global: bool,
     ) -> Result<Stmt, Diagnostic> {
+        self.reference_type(name, binding.declaration);
         if !binding.mutable {
             return Err(name.error(format!(
                 "cannot assign to immutable binding '{}'",
@@ -1100,6 +1133,35 @@ impl<'s> Parser<'s> {
         }
     }
 
+    fn coerce_expression(
+        &self,
+        value: Value,
+        ty: Type,
+        fallback: Token<'s>,
+        code: &'static str,
+    ) -> Result<Expr, Diagnostic> {
+        let range = value.tokens.clone();
+        self.coerce(value, ty, fallback).map_err(|mut error| {
+            // Keep more precise diagnostics from nested literals.
+            if error.start == fallback.offset && !range.is_empty() {
+                let first = self.token_at(range.start);
+                let last = self.token_at(range.end - 1);
+                error.start = first.offset;
+                error.line = first.line;
+                error.column = first.column;
+                error.end = last.offset + last.text.len();
+            }
+            error.with_code(code)
+        })
+    }
+
+    pub(super) fn reference_function(&mut self, name: Token<'s>) {
+        if self.index.is_some() {
+            if let Some(sig) = self.signatures.get(name.text) {
+                self.reference_type(name, sig.declaration);
+            }
+        }
+    }
     pub(super) fn call(&mut self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
@@ -1126,10 +1188,7 @@ impl<'s> Parser<'s> {
             let args = args
                 .into_iter()
                 .zip(&sig.params)
-                .map(|(v, ty)| {
-                    self.coerce(v, *ty, name)
-                        .map_err(|e| e.with_code("KSEM1202"))
-                })
+                .map(|(v, ty)| self.coerce_expression(v, *ty, name, "KSEM1202"))
                 .collect::<Result<_, _>>()?;
             let expr = super::Expr::Call(sig.id, args);
             let expr = if sig.result != sig.checked_result && !sig.checked_result.dynamic() {

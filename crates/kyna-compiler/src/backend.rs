@@ -26,6 +26,7 @@ enum CallWrapper {
 
 #[derive(Default)]
 struct Source {
+    linked: bool,
     code: String,
     referenced_sites: Vec<bool>,
     call_wrappers: Vec<Option<CallWrapper>>,
@@ -86,7 +87,13 @@ fn emit_closure(out: &mut Source, f: &Function, captures: &[(usize, usize)]) {
 }
 
 fn emit_function_body(out: &mut Source, f: &Function) {
-    writeln!(out, "let _frame=TRACE.then(|| rt::frame({:?}));", f.name).unwrap();
+    // Wasm export lookup still needs the exact linked symbol.
+    let name = if out.linked {
+        crate::frontend::display_name(&f.name)
+    } else {
+        &f.name
+    };
+    writeln!(out, "let _frame=TRACE.then(|| rt::frame({name:?}));").unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
         local_arrays: if out.observes_heap {
@@ -156,6 +163,7 @@ fn emit_library(program: &Program) -> Source {
 }
 fn emit_program(program: &Program, library: bool) -> Source {
     let mut out = Source {
+        linked: program.linked,
         referenced_sites: vec![false; program.sites.len()],
         call_wrappers: vec![None; program.functions.len()],
         observes_heap: local_arrays::observes_heap(program),
@@ -260,13 +268,13 @@ impl Source {
         self.push_str("mod rt {\n");
         self.push_str(kyna_runtime::RUNTIME_SOURCE);
         if self.services {
-            self.push_str(include_str!("services_adapter.rs.in"));
+            self.push_str(kyna_runtime::SERVICES_SOURCE);
         }
         if self.science {
-            self.push_str(include_str!("science_adapter.rs.in"));
+            self.push_str(kyna_runtime::SCIENCE_SOURCE);
         }
         if self.gui {
-            self.push_str(include_str!("gui_adapter.rs.in"));
+            self.push_str(kyna_runtime::GUI_SOURCE);
         }
         self.push_str("\n}\n");
     }

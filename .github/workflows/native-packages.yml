@@ -183,6 +183,8 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot
           script: |
             adb install android-artifacts/kyna-emulator.apk
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb logcat -c
-            adb shell monkey -p org.kyna.application 1
-            python3 tests/native/verify_android_smoke.py
+            "$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)" dump badging android-artifacts/kyna-emulator.apk > android-badging.txt
+            python3 tests/native/verify_android_smoke.py --badging android-badging.txt
