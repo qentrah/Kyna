@@ -35,6 +35,17 @@ pub fn fetch(url: &str, options: &Data) -> Result<Data> {
 }
 
 pub fn request(url: &str, options: &Data) -> std::result::Result<Data, RequestError> {
+    transfer(url, options, false)
+}
+
+pub fn get_text(url: &str) -> std::result::Result<String, RequestError> {
+    match transfer(url, &Data::Object(Default::default()), true)? {
+        Data::String(body) => Ok(body),
+        _ => unreachable!("body-only transfer returns text"),
+    }
+}
+
+fn transfer(url: &str, options: &Data, body_only: bool) -> std::result::Result<Data, RequestError> {
     let opts = options.as_object().ok_or((
         "KNET1001",
         "fetch expects a URL and optional request-options object".into(),
@@ -81,7 +92,16 @@ pub fn request(url: &str, options: &Data) -> std::result::Result<Data, RequestEr
         builder = builder.header("content-type", "application/json");
     }
     let (status, final_url, headers, content) = if url == "mock://kyna/users" {
-        (200,url.to_owned(),json!({"content-type":"application/json"}),r#"[{"id":1,"name":"Ada","active":true},{"id":2,"name":"Linus","active":false},{"id":3,"name":"Grace","active":true}]"#.to_owned())
+        let content = r#"[{"id":1,"name":"Ada","active":true},{"id":2,"name":"Linus","active":false},{"id":3,"name":"Grace","active":true}]"#.to_owned();
+        if body_only {
+            return Ok(Data::String(content));
+        }
+        (
+            200,
+            url.to_owned(),
+            json!({"content-type":"application/json"}),
+            content,
+        )
     } else {
         let failure = |kind, msg: String| RequestError {
             kind,
@@ -116,18 +136,21 @@ pub fn request(url: &str, options: &Data) -> std::result::Result<Data, RequestEr
                 agent.run(request)
             })
             .map_err(transfer_failure)?;
-        let status = res.status().as_u16();
-        let effective = res.get_uri().to_string();
-        let mut headers = serde_json::Map::new();
-        for (k, v) in res.headers() {
-            headers.insert(k.as_str().into(), json!(v.to_str().unwrap_or_default()));
-        }
         let content = res
             .body_mut()
             .with_config()
             .limit(u64::MAX)
             .read_to_string()
             .map_err(transfer_failure)?;
+        if body_only {
+            return Ok(Data::String(content));
+        }
+        let status = res.status().as_u16();
+        let effective = res.get_uri().to_string();
+        let mut headers = serde_json::Map::new();
+        for (k, v) in res.headers() {
+            headers.insert(k.as_str().into(), json!(v.to_str().unwrap_or_default()));
+        }
         (status, effective, Data::Object(headers), content)
     };
     // Move the body and header map into the result. json! serializes

@@ -102,6 +102,11 @@ pub fn service_response_json(o: Object) -> Value {
 pub fn service_http_get(url: Text) -> Text {
     service_response_text(service_fetch_url(url))
 }
+pub fn service_fetch_text(url: Text) -> Text {
+    kyna_services::get_text(&url)
+        .unwrap_or_else(|error| fail(error.code, &error.message))
+        .into()
+}
 pub fn service_parse_ip(text: Text) -> Value {
     kyna_services::parse_ip(&text)
         .map(|v| Value::Text(v.into()))

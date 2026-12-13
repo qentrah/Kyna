@@ -35,7 +35,7 @@ class Reply(BaseHTTPRequestHandler):
         initial = self.path == "/initial"
         expected = "test-only" if initial else None
         clean = self.headers.get("Authorization") == expected and "Cookie" not in self.headers
-        self.send_response(200 if clean else 400)
+        self.send_response(404 if self.path == "/missing" else (200 if clean else 400))
         if initial:
             self.send_header("Set-Cookie", "unused=one")
         self.send_header("Content-Length", "2")
@@ -53,6 +53,21 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}"
         source = Path(tmp) / "fetch.ky"
+        # The direct text path must evaluate the URL once and read non-2xx bodies.
+        source.write_text("""
+var calls = 0;
+fn address(): str { calls = calls + 1; return "URL/missing"; }
+print(fetch(address()).text());
+print(calls);
+fn custom(): str { return "custom"; }
+const saved = fetch("URL/next");
+saved.text = custom;
+print(saved.text());
+try { print(fetch("invalid://scheme").text()); } catch(e) { print(e.code); }
+""".replace("URL", url))
+        probe = subprocess.check_output([args.ky.resolve(), "run", source], text=True, timeout=120)
+        if probe.splitlines() != ["ok", "1", "custom", "KNET2001"]:
+            raise RuntimeError(probe)
         source.write_text('''
 const first = fetch("URL/initial", {headers: {"Authorization": "test-only"}, timeout: 3000});
 if (first.status != 200) { error("initial request failed"); }
