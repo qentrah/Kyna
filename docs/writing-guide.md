@@ -29,6 +29,10 @@ Name the workload, hardware, revisions, measurement unit and statistic. Identify
 
 Compare equivalent inputs and verify outputs. Include slower results and relevant controls. Distinguish a measurement on one machine from a general claim about the language. A documentation-only change cannot establish a compiler speedup.
 
+## When you shorten the README
+
+The [text](../tools/benchmark/compare_text.py) and [collection](../tools/benchmark/compare_collections.py) benchmarks use the root README as input. The text workload currently reads through Unicode scalar position 4,808. If an edit makes that range invalid, update the workload and expected result together. Avoid padding the README to satisfy a test. Use the same input for both compilers when comparing performance.
+
 ## Before opening a pull request
 
 1. Follow the instructions in a clean directory with the documented CLI. Verify the output, file names and exit status. State which platforms you tested.
