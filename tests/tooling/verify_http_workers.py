@@ -47,13 +47,23 @@ app.listenWorkers(2,setup);
     build('''
 const app=http.server({port:0});
 fn empty(router:any):void {}
+fn broken(router:any):void { throw "startup failed"; }
 fn health(req:any):any { return "ok"; }
 try { app.listenWorkers(0,empty); } catch(e) { print(e.code); }
 try { app.listenWorkers(33,empty); } catch(e) { print(e.code); }
 try { app.listenWorkers(2,empty); } catch(e) { print(e.code); }
+try { app.listenWorkers(2,broken); } catch(e) { print(e.code); }
 app.get("/",health);
 try { app.listenWorkers(2,empty); } catch(e) { print(e.code); }
 ''')
     result = subprocess.run([binary], capture_output=True, text=True, timeout=10, check=True)
-    if result.stdout.splitlines() != ["KHTTP1109", "KHTTP1109", "KHTTP1110", "KHTTP1109"]:
+    if result.stdout.splitlines() != ["KHTTP1109", "KHTTP1109", "KHTTP1110", "KHTTP1110", "KHTTP1109"]:
         raise RuntimeError(result)
+
+# Interactive functions are session-bound and cannot safely cross threads.
+interactive = subprocess.run(
+    [sys.argv[1], "repl"], capture_output=True, text=True, timeout=10, check=True,
+    input="fn setup(router:any):void {}\nconst app=http.server({port:0});\napp.listenWorkers(2,setup);\n",
+)
+if "KHTTP1109" not in interactive.stderr:
+    raise RuntimeError(interactive)

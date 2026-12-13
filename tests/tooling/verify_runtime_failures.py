@@ -16,6 +16,7 @@ EXPECTED = {
     "clamp_reversed.kyna": ("KRT2205", 1, 25, ")"),
     "array_out_of_bounds.kyna": ("KRT2104", 1, 21, "]"),
     "cyclic_json.kyna": ("K5101", 3, 35, ")"),
+    "direct_fetch_text.kyna": ("KNET2001", 1, 31, ")"),
     "division_by_zero.kyna": ("KRT2201", 1, 17, "/"),
     "empty_replace_needle.kyna": ("KTEXT2003", 1, 40, ")"),
     "empty_split_separator.kyna": ("KTEXT2004", 1, 33, ")"),
