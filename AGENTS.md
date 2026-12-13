@@ -14,6 +14,22 @@ Run `cargo fmt --all --check`, `cargo test --workspace --locked` and `cargo clip
 
 The release workflows stage Cargo-built artifacts. Keep the npm installer, shell installer and PowerShell installer on the same native archives and SHA-256 checksums.
 
+## Locate the decision before editing
+
+Read the [agent map](docs/agent-map.md) and [machine-readable rules](rules.json). Apply the deep module review recursively to every area, including the editor, tooling, templates, packaging and tests. Start with the user-visible behavior. Follow its caller into the owning module. Stop when the next split would expose private details or add a forwarding layer without hiding a separate decision.
+
+```sh
+python3 -B tests/tooling/agent_map.py "unicode scalar range"
+python3 -B tests/tooling/agent_map.py --references text_range
+python3 -B tests/tooling/agent_map.py --file crates/kyna-runtime/src/text/index.rs --json
+python3 -B tests/tooling/agent_map.py --owner kyna-compiler --json
+```
+
+1. Confirm search matches against the actual code. Name the decision, caller, existing tests and measurable outcome. Use the listed owner and consumer checks. A missing standalone test is a coverage gap to consider when changing that decision.
+2. Prefer direct calls for local logic. Use a temporary real dependency for a local integration. Keep external transports behind an interface when there are real alternatives. Keep state where its lifetime is owned. Do not introduce a new crate or trait just to shorten a file.
+3. Stage new paths for discovery. Regenerate the tracked guide with `python3 -B tests/tooling/agent_map.py --write`. Run `python3 -B tests/tooling/agent_map.py --check` and `python3 -B tests/tooling/test_agent_map.py`. Keep generated symbol indexes local. Do not upload source for search.
+4. Rust files in crate source directories have a 400-line limit by default. The lower adapter and standalone limits still apply. Files already above the default cannot grow. Lower their recorded ceilings when shrinking them and delete the exception when the file reaches the default. Extract a cohesive responsibility before reaching the limit. Do not compress formatting or raise a ceiling to pass CI.
+
 ## Isolation rules for every change
 
 1. Read [rules.json](rules.json) and the [change map](docs/isolation.html). Name the owning crate and its public contract before editing. Run `python3 -B tests/tooling/verify_isolation.py --owner kyna-services --plan` with the actual crate name. Inspect direct callers, transitive consumers, generated code and persisted data. Include non-Cargo clients such as the editor and Wasm hosts in the plan.

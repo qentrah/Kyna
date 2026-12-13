@@ -29,6 +29,16 @@ Run `cargo fetch --locked` first on a cold checkout. Isolated package tests use 
 
 The graph cannot prove semantic compatibility. Validate callers outside Cargo, such as editor integrations, public SDK consumers and Wasm hosts. The live database test needs a separate PostgreSQL instance. Run the full [PR comparison](../tools/benchmark/pr/README.md) after focused checks.
 
+## Finding the smallest useful change
+
+The [agent map](agent-map.md) covers every tracked area and lists Rust sources by owner. The interactive [change map](isolation.html) shows the registered contracts. Start with the behavior and follow the code from the caller to the decision. For a wrong HTTP content type, check the response headers, follow the static file lookup into `media_type::for_key`, test the extension mapping, then verify headers from a real request. Filesystem traversal and HTTP scheduling stay outside that decision.
+
+Run `python3 -B tests/tooling/agent_map.py --json` for a machine-readable catalog of tracked paths, owners, checks and candidate declarations. Add `--owner kyna-services` to narrow it. Use `--file` for a single file or pass a query such as `"feature matrix"`. Use `--limit 5` to cap search results. Use `--references text_range` to inspect exact identifier occurrences in tracked code, including tests. These may include comments, strings or unrelated declarations.
+
+Search builds sparse TF-IDF vectors in memory. It splits identifiers, weights names and contract text, and ranks by exact declaration match, distinct query terms matched, then cosine similarity. Scores depend on the selected corpus. It reads local working copies of tracked code. Other assets contribute path terms only. No embedding model, network or stored index is needed. Match quality depends on shared vocabulary. Declarations are heuristic, can miss macros or multiline signatures, and do not prove call relationships. Only the package plan uses the checked dependency graph. Verify real call sites before editing.
+
+The agent map check rejects unowned areas, ambiguous prefixes, stale source listings and growth beyond the source limits in [rules.json](../rules.json). The project uses 400 lines as a review limit for new Rust source files and a decreasing ceiling for existing larger files. Keep decisions cohesive. File length alone cannot measure module depth.
+
 ## Inside a crate
 
 Start with one decision you might want to replace. Write down what must stay true for its caller. Put the decision behind a private function, pass it only the data it needs and keep the caller responsible for connecting the pieces. Repeat at the next level only when another decision varies independently. A function with three closely related helpers can remain one unit.
@@ -41,6 +51,9 @@ For example, the runtime receives a Kyna string and signed indices. The text ada
 | [origin](../tests/units/origin.rs) | Sorted, nonempty token table, exclusive end offsets and module boundaries | SDK source map and public diagnostics |
 | [punctuation](../tests/units/punctuation.rs) | Longest match, UTF-8 byte width and rejection | Compiler lexer and parser |
 | [arguments](../tests/units/arguments.rs) | Preserve flag values and their order as the command moves | CLI argument parser |
+| [dimensions](../tests/units/dimensions.rs) | Reject invalid sizes before conversion | GUI window creation |
+| [observations](../tests/units/observations.rs) | Reject empty, ragged, oversized or nonfinite features | Regression training and prediction |
+| [media_type](../tests/units/media_type.rs) | Case-insensitive final extension and binary fallback | Static file response headers |
 
 ### Replace one implementation
 
@@ -57,7 +70,7 @@ python3 -B tests/tooling/verify_isolation.py --owner kyna-runtime
 
 The [raw samples](performance/units.json) use optimized Rust with one discarded process and nine measured processes. Each process checks its aggregate result and reports elapsed nanoseconds divided by iterations. The chart shows the median. It includes loop overhead and, for arguments, restoring the input order. Prefix and suffix use opposite directions to reach the same position in 8,192 mixed scalars. A short range uses four scalars. These are component costs. To estimate application impact, measure call frequency and confirm with a profile of the application.
 
-The first four units are examples. The map lists registered decisions only. It cannot infer every function call, external client or dynamic dependency. The three optional hosts have standalone package coverage. Their internal decisions remain to be mapped. CI checks the registry, file limits, standalone builds, measurement fingerprints and package relationships. Reviewers still check that each parent calls the intended implementation and that its tests cover the public behavior.
+Each of the seven crates now has a standalone example. The map lists registered decisions only. It cannot infer every function call, external client or dynamic dependency. CI checks the registry, file limits, standalone builds, measurement fingerprints and package relationships. Reviewers still check that each parent calls the intended implementation and that its tests cover the public behavior.
 
 ### Research behind the rules
 

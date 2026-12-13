@@ -65,6 +65,8 @@ jobs:
       - name: Verify architecture rules and isolated hosts and runtime
         if: runner.os == 'Linux'
         run: |
+          python -B tests/tooling/agent_map.py --check
+          python -B tests/tooling/test_agent_map.py
           python -B tests/tooling/test_isolation.py
           python -B tests/tooling/verify_isolation.py
       - name: Lint all Rust targets

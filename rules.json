@@ -99,5 +99,136 @@
       "contract": "Choose a content type from the final extension with a binary fallback.",
       "consumer": "Static snapshot → HTTP response headers"
     }
+  },
+  "moduleRules": [
+    "Repeat the same review at repository, crate, module, file and function depth. Hide one changeable decision behind the smallest useful interface. Keep related private helpers together.",
+    "Describe inputs, outputs, state owner, invariants, failures, ordering and performance expectations before changing an interface.",
+    "Pass data to pure logic. Keep filesystem, network, terminal, clocks and scheduling in callers. Use a real local substitute where possible. Introduce an adapter interface only for demonstrated alternatives.",
+    "Test observable results. A replacement must run unchanged contracts. Keep the regression case and retest the nearest real consumer, packaging and reverse dependencies.",
+    "Use private modules. No duplicate production implementations, cross-crate source imports, public test hooks, hidden global coordination or feature switches to evade a check.",
+    "For migrations add a compatible path, migrate and verify callers, then retire the old path separately. Preserve diagnostics, spans, ABI, serialized data and evaluation order.",
+    "Register standalone decisions with source, parent, consumer, contract and tests/units/NAME.rs. Compile both test and optimized forms. Refresh measurements and map after source, test or harness changes.",
+    "Use the agent map to locate likely code and tests. Confirm with actual call sites. Search matches do not establish dependencies or permission to edit another owner.",
+    "Record verified language gaps with a minimal example, alternative and acceptance test. Search open and closed issues before filing. Never publish secrets or local paths."
+  ],
+  "verification": {
+    "architecture": [
+      "python3 -B tests/tooling/agent_map.py --check",
+      "python3 -B tests/tooling/test_agent_map.py",
+      "python3 -B tests/tooling/test_isolation.py",
+      "python3 -B tests/tooling/verify_isolation.py"
+    ],
+    "workspace": [
+      "cargo fmt --all --check",
+      "cargo test --workspace --locked",
+      "cargo clippy --workspace --all-targets --locked -- -D warnings"
+    ],
+    "performance": [
+      "Use identical checked inputs and isolated release builds against the latest target. Run the complete PR suite and applicable Labs and feature fixtures.",
+      "Repeat noisy changes and investigate slower cases before merging. Preserve original evidence. Refresh charts after implementation or base changes.",
+      "Commit both PNGs, table and raw samples. Embed the charts in each PR, identify commits, and disclose unsupported measurements."
+    ]
+  },
+  "sourceReviewLines": 400,
+  "legacySourceLimits": {
+    "crates/ky/src/lib.rs": 442,
+    "crates/ky/src/scaffold.rs": 416,
+    "crates/kyna-compiler/src/backend/local_arrays.rs": 647,
+    "crates/kyna-compiler/src/frontend/classes.rs": 662,
+    "crates/kyna-compiler/src/frontend/expressions.rs": 801,
+    "crates/kyna-compiler/src/frontend/parser.rs": 1264,
+    "crates/kyna-compiler/src/frontend.rs": 452,
+    "crates/kyna-runtime/src/collections.rs": 520,
+    "crates/kyna-runtime/src/value.rs": 440,
+    "crates/kyna-sdk/src/modules/loader.rs": 729
+  },
+  "agentMap": {
+    "owners": {
+      "ky": "Terminal, commands, projects and dependency management",
+      "kyna-sdk": "Rust entry points, module loading, execution and diagnostics",
+      "kyna-compiler": "Language syntax, semantics, evaluator and code generation",
+      "kyna-runtime": "Kyna values, operations, callbacks and host conversion",
+      "kyna-gui": "Widget state, event lifetimes and rendering",
+      "kyna-science": "Geometry, matrices, numerical methods and regression",
+      "kyna-services": "HTTP, data formats, storage and host services"
+    },
+    "areas": {
+      "workspace": {
+        "paths": [
+          ".gitignore",
+          "Cargo.lock",
+          "Cargo.toml",
+          "LICENSE",
+          "Makefile",
+          "kyna-stdlib-test.txt",
+          "rules.json",
+          "containers/",
+          ".devcontainer/"
+        ],
+        "role": "Workspace metadata and reproducible environments",
+        "check": "cargo metadata --no-deps --locked --format-version 1"
+      },
+      "delivery": {
+        "paths": [
+          ".github/",
+          "build_tools/",
+          "tools/npm-installer/",
+          "tools/package-vscode.sh",
+          "install.sh",
+          "install.ps1"
+        ],
+        "role": "CI, release archives and installers. Preserve native payloads and checksums.",
+        "check": "Verify the affected workflow or installer against a staged archive."
+      },
+      "editor": {
+        "paths": [
+          "editors/"
+        ],
+        "role": "Editor integration through CLI diagnostics and source ranges",
+        "check": "npm --prefix editors/vscode-kyna test"
+      },
+      "examples": {
+        "paths": [
+          "examples/",
+          "templates/"
+        ],
+        "role": "Runnable Kyna programs and generated projects",
+        "check": "Run ky check and the relevant example or generated project."
+      },
+      "tests": {
+        "paths": [
+          "tests/"
+        ],
+        "role": "Regression cases, consumers and architecture checks",
+        "check": "Run the fixture through its owning test harness."
+      },
+      "benchmarks": {
+        "paths": [
+          "tools/benchmark/"
+        ],
+        "role": "Checked workloads, measurement and reporting",
+        "check": "python3 -B -m unittest discover -s tools/benchmark/pr"
+      },
+      "documentation": {
+        "paths": [
+          "*.md",
+          "docs/",
+          "tools/recording/",
+          "tools/render-cli-screenshot.py"
+        ],
+        "role": "Guides, benchmark evidence and demonstrations",
+        "check": "Verify links, examples and measured commit identifiers."
+      }
+    },
+    "search": {
+      "method": "local sparse TF-IDF",
+      "ranking": [
+        "exact identifier",
+        "matched query terms",
+        "cosine similarity"
+      ],
+      "source": "tracked working files only",
+      "limitations": "Declaration matches are heuristic. Confirm behavior and actual callers in code."
+    }
   }
 }
