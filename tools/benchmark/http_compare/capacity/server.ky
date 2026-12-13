@@ -1,0 +1,8 @@
+const app = http.server({host: "127.0.0.1", port: 0});
+fn health(req: any): any { return http.response("ok"); }
+fn echoBody(req: any): any { return http.response(req.body); }
+fn setup(router: any): void {
+    router.get("/health", health);
+    router.post("/echo", echoBody);
+}
+app.listenWorkers(8, setup);

@@ -1,0 +1,14 @@
+{"Route":"health","Clients":1024,"Seconds":10,"IntervalMS":1000,"Ready":0,"Active":0,"Errors":0,"Closed":1024,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":1800,"Seconds":10,"IntervalMS":1000,"Ready":0,"Active":0,"Errors":0,"Closed":1800,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":2048,"Seconds":10,"IntervalMS":1000,"Ready":0,"Active":0,"Errors":0,"Closed":2048,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":2304,"Seconds":10,"IntervalMS":1000,"Ready":0,"Active":0,"Errors":0,"Closed":2304,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":32,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":32,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":128,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":128,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":512,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":512,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":1024,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":1024,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"health","Clients":1800,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":1800,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"echo","Clients":32,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":32,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"echo","Clients":128,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":128,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"echo","Clients":512,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":512,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"echo","Clients":1024,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":1024,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
+{"Route":"echo","Clients":1800,"Seconds":4,"IntervalMS":0,"Ready":0,"Active":0,"Errors":0,"Closed":1800,"Responses":0,"RPS":0,"P95us":0,"P99us":0}
