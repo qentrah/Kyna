@@ -1,7 +1,7 @@
-//! Blocking HTTP host. Kyna callbacks run on the calling runtime thread.
+//! HTTP/1.1 host with persistent connections. Kyna callbacks run on the calling runtime thread.
 use std::{
     collections::BTreeMap,
-    io::{self, Read, Write},
+    io::{self, IoSlice, Read, Write},
     net::{IpAddr, TcpListener, TcpStream},
     time::{Duration, Instant},
 };
@@ -12,6 +12,10 @@ use ureq_proto::server::{
 };
 
 mod body;
+mod buffered;
+mod checksum;
+mod response;
+use response::{send, send_standard, write_timed};
 mod pending;
 mod workers;
 pub use body::BodyStream;
@@ -30,21 +34,38 @@ pub struct Incoming {
     pub body: String,
 }
 
-pub struct Outgoing {
+/// Rust handlers default to owned strings. Native Kyna handlers can keep their
+/// immutable text alive until the socket write without copying its bytes.
+pub struct Outgoing<B = String> {
     pub status: u16,
-    pub body: String,
+    pub body: B,
     pub headers: Fields,
     pub binary: Option<std::sync::Arc<[u8]>>,
     pub repeated_headers: Vec<(String, String)>,
 }
 impl Outgoing {
     pub fn text(status: u16, body: impl Into<String>) -> Self {
+        Self::new(status, body.into())
+    }
+}
+impl<B> Outgoing<B> {
+    pub fn new(status: u16, body: B) -> Self {
         Self {
             status,
-            body: body.into(),
+            body,
             headers: Fields::new(),
             binary: None,
             repeated_headers: Vec::new(),
+        }
+    }
+
+    pub fn map_body<T>(self, convert: impl FnOnce(B) -> T) -> Outgoing<T> {
+        Outgoing {
+            status: self.status,
+            body: convert(self.body),
+            headers: self.headers,
+            binary: self.binary,
+            repeated_headers: self.repeated_headers,
         }
     }
 }
@@ -87,17 +108,23 @@ pub fn route_params(pattern: &str, path: &str) -> Option<Fields> {
 }
 
 fn incoming(req: Request<()>, headers: Fields) -> Incoming {
+    make_request(req.method().as_str(), req.uri(), headers, Vec::new())
+}
+
+fn make_request(method: &str, uri: &ureq::http::Uri, headers: Fields, body: Vec<u8>) -> Incoming {
     let mut fields = Fields::new();
-    for pair in req.uri().query().unwrap_or("").split_terminator('&') {
+    for pair in uri.query().unwrap_or("").split_terminator('&') {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         fields.insert(decode(key, true), decode(value, true));
     }
     Incoming {
-        method: req.method().to_string(),
-        path: req.uri().path().to_string(),
+        method: method.to_owned(),
+        path: uri.path().to_owned(),
         query: fields,
         headers,
-        body: String::new(),
+
+        body: String::from_utf8(body)
+            .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned()),
     }
 }
 
@@ -111,24 +138,32 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))
 }
 
-struct Reader<'a> {
-    stream: &'a mut TcpStream,
+struct Reader {
+    stream: TcpStream,
     data: Pending,
     deadline: Instant,
 }
-impl Reader<'_> {
+impl Reader {
     fn more(&mut self) -> io::Result<()> {
-        self.stream
-            .set_read_timeout(Some(remaining(self.deadline)?))?;
         let mut buffer = [0; 8192];
-        let n = self.stream.read(&mut buffer)?;
+        let n = self.read_into(&mut buffer)?;
         if n == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         self.data.append(&buffer[..n]);
         Ok(())
     }
-    fn receive(&mut self) -> Result<(Start, Incoming), Outgoing> {
+    fn read_into(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let timeout = remaining(self.deadline)?;
+        match workers::read_ready(&self.stream, buffer) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                self.stream.set_read_timeout(Some(timeout))?;
+                self.stream.read(buffer)
+            }
+            result => result,
+        }
+    }
+    fn receive(&mut self) -> Result<(Start, Incoming, bool), Outgoing> {
         let mut recv = Reply::new().map_err(bad_request)?;
         let (request, headers) = loop {
             let (used, req) = recv.try_request(self.data.unread()).map_err(bad_request)?;
@@ -153,17 +188,42 @@ impl Reader<'_> {
             }
             self.more().map_err(bad_request)?;
         };
-        if request
-            .headers()
+        let fields = request.headers();
+        let length = fields
             .get(header::CONTENT_LENGTH)
-            .and_then(|s| s.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .is_some_and(|n| n > BODY_LIMIT as u64)
+            .map(|v| {
+                v.to_str()
+                    .ok()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .ok_or_else(|| bad_request(()))
+            })
+            .transpose()?;
+        let transfer = fields.get(header::TRANSFER_ENCODING);
+        if fields.get_all(header::CONTENT_LENGTH).iter().count() > 1
+            || fields.get_all(header::TRANSFER_ENCODING).iter().count() > 1
+            || transfer
+                .is_some_and(|v| length.is_some() || !v.as_bytes().eq_ignore_ascii_case(b"chunked"))
         {
+            return Err(bad_request(()));
+        }
+        if length.is_some_and(|n| n > BODY_LIMIT as u64) {
             return Err(too_large());
         }
+        let keep = request.version() == ureq::http::Version::HTTP_11
+            && !fields.get_all(header::CONNECTION).iter().any(|v| {
+                v.to_str().map_or(true, |tokens| {
+                    tokens
+                        .split(',')
+                        .any(|t| t.trim().eq_ignore_ascii_case("close"))
+                })
+            });
         let start = match recv.proceed().ok_or_else(|| bad_request(()))? {
-            RecvRequestResult::ProvideResponse(reply) => Start::Empty(reply),
+            RecvRequestResult::ProvideResponse(reply) => {
+                if length.unwrap_or(0) != 0 || transfer.is_some() {
+                    return Err(bad_request(()));
+                }
+                Start::Empty(reply)
+            }
             RecvRequestResult::RecvBody(body) => Start::Body(body),
             RecvRequestResult::Send100(reply) => {
                 let mut buf = [0; 128];
@@ -175,7 +235,7 @@ impl Reader<'_> {
                 Start::Body(body)
             }
         };
-        Ok((start, incoming(request, headers)))
+        Ok((start, incoming(request, headers), keep))
     }
 }
 fn bad_request<T>(_: T) -> Outgoing {
@@ -185,72 +245,7 @@ fn too_large() -> Outgoing {
     Outgoing::text(413, "request body is too large")
 }
 
-fn write_timed(stream: &mut TcpStream, mut bytes: &[u8], deadline: Instant) -> io::Result<()> {
-    while !bytes.is_empty() {
-        stream.set_write_timeout(Some(remaining(deadline)?))?;
-        let n = stream.write(bytes)?;
-        if n == 0 {
-            return Err(io::ErrorKind::WriteZero.into());
-        }
-        bytes = &bytes[n..];
-    }
-    Ok(())
-}
-fn http_error(e: ureq_proto::Error) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, e)
-}
-
-fn send(stream: &mut TcpStream, reply: Reply<ProvideResponse>, out: Outgoing) -> io::Result<()> {
-    let deadline = Instant::now() + REQUEST_TIMEOUT;
-    let mut response = Response::new(());
-    *response.status_mut() =
-        ureq::http::StatusCode::from_u16(out.status).map_err(io::Error::other)?;
-    for (key, value) in out.headers.into_iter().chain(out.repeated_headers) {
-        if let (Ok(key), Ok(value)) = (HeaderName::try_from(key), HeaderValue::try_from(value)) {
-            if key != header::TRANSFER_ENCODING
-                && key != header::CONTENT_LENGTH
-                && key != header::CONNECTION
-            {
-                response.headers_mut().append(key, value);
-            }
-        }
-    }
-    let payload = out.binary.as_deref().unwrap_or(out.body.as_bytes());
-    let status = response.status().as_u16();
-    response
-        .headers_mut()
-        .entry(header::CONTENT_TYPE)
-        .or_insert(HeaderValue::from_static("text/plain; charset=utf-8"));
-    response
-        .headers_mut()
-        .insert(header::CONNECTION, HeaderValue::from_static("close"));
-    if status >= 200 && status != 204 {
-        response
-            .headers_mut()
-            .insert(header::CONTENT_LENGTH, payload.len().into());
-    }
-    let mut headers = reply.provide(response).map_err(http_error)?;
-    let mut buffer = [0; 16384];
-    while !headers.is_finished() {
-        let n = headers.write(&mut buffer).map_err(http_error)?;
-        if n == 0 {
-            return Err(io::Error::other("response headers are too large"));
-        }
-        write_timed(stream, &buffer[..n], deadline)?;
-    }
-    if let SendResponseResult::SendBody(mut body) = headers.proceed() {
-        let mut input = payload;
-        while !body.is_finished() {
-            let (used, n) = body.write(input, &mut buffer).map_err(http_error)?;
-            if used == 0 && n == 0 {
-                return Err(io::ErrorKind::WriteZero.into());
-            }
-            input = &input[used..];
-            write_timed(stream, &buffer[..n], deadline)?;
-        }
-    }
-    Ok(())
-}
+#[cfg(test)]
 fn connection(
     stream: &mut TcpStream,
     timeout: Duration,
@@ -258,49 +253,73 @@ fn connection(
     callback: &impl Fn(Incoming, Option<BodyStream>) -> Outgoing,
 ) -> io::Result<()> {
     let mut reader = Reader {
-        stream,
+        stream: stream.try_clone()?,
         data: Pending::default(),
         deadline: Instant::now() + timeout,
     };
-    match reader
-        .receive()
-        .and_then(|(start, request)| reader.dispatch(start, request, streaming, callback))
-    {
-        Ok((reply, response)) => send(stream, reply, response),
-        Err(error) => {
-            let reason = if error.status == 413 {
-                "Payload Too Large"
-            } else {
-                "Bad Request"
+    serve_one(&mut reader, false, streaming, callback).map(|_| ())
+}
+
+fn serve_one<B: AsRef<str>>(
+    reader: &mut Reader,
+    allow_keep: bool,
+    streaming: bool,
+    callback: &impl Fn(Incoming, Option<BodyStream>) -> Outgoing<B>,
+) -> io::Result<bool> {
+    if !streaming {
+        if let Some(head) = buffered::parse(reader.data.unread()) {
+            let keep = allow_keep && head.keep;
+            return match head.read(reader) {
+                Ok(request) => {
+                    let response = callback(request, None);
+                    let keep = keep && response.status >= 200;
+                    send_standard(&mut reader.stream, response, keep)?;
+                    Ok(keep)
+                }
+                Err(e) => reject(&mut reader.stream, bad_request(e)),
             };
-            let response=format!("HTTP/1.1 {} {reason}\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",error.status,error.body.len(),error.body);
-            write_timed(
-                stream,
-                response.as_bytes(),
-                Instant::now() + REQUEST_TIMEOUT,
-            )
         }
     }
+    let result = reader.receive().and_then(|(start, request, keep)| {
+        reader
+            .dispatch(start, request, streaming, callback)
+            .map(|(reply, response)| (reply, response, keep))
+    });
+    match result {
+        Ok((reply, response, keep)) => {
+            let keep = allow_keep && keep && response.status >= 200;
+            send(&mut reader.stream, reply, response, keep)?;
+            Ok(keep)
+        }
+        Err(error) => reject(&mut reader.stream, error),
+    }
+}
+fn reject(stream: &mut TcpStream, error: Outgoing) -> io::Result<bool> {
+    let reason = if error.status == 413 {
+        "Payload Too Large"
+    } else {
+        "Bad Request"
+    };
+    let response=format!("HTTP/1.1 {} {reason}\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",error.status,error.body.len(),error.body);
+    write_timed(
+        stream,
+        response.as_bytes(),
+        Instant::now() + REQUEST_TIMEOUT,
+    )?;
+    Ok(false)
 }
 
 pub fn listen(host: &str, port: u16, callback: impl Fn(Incoming) -> Outgoing) -> crate::Result<()> {
     listen_with_body(host, port, false, |req, _| callback(req))
 }
 
-pub fn listen_with_body(
+pub fn listen_with_body<B: AsRef<str>>(
     host: &str,
     port: u16,
     streaming: bool,
-    callback: impl Fn(Incoming, Option<BodyStream>) -> Outgoing,
+    callback: impl Fn(Incoming, Option<BodyStream>) -> Outgoing<B>,
 ) -> crate::Result<()> {
-    let listener = bind(host, port)?;
-    announce(&listener)?;
-    for client in listener.incoming() {
-        let mut stream = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
-        // Incomplete or disconnected clients do not terminate the listener.
-        let _ = connection(&mut stream, REQUEST_TIMEOUT, streaming, &callback);
-    }
-    Ok(())
+    workers::listen_serial(host, port, streaming, callback)
 }
 
 fn bind(host: &str, port: u16) -> crate::Result<TcpListener> {

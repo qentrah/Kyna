@@ -1,5 +1,8 @@
 """Native worker isolation, streaming middleware and startup diagnostics."""
 from pathlib import Path
+import http.client
+import socket
+from contextlib import ExitStack
 import subprocess
 import sys
 import tempfile
@@ -43,6 +46,69 @@ app.listenWorkers(2,setup);
             read(slow, b"ok")
     finally:
         upstream.shutdown()
+
+    build('''
+const app=http.server({port:0,streamBody:true});
+fn setup(router:any):void {
+    fn summary(req:any):any {
+        const first=req.read(1);
+        const rest=req.readSummary();
+        return json.stringify([first,rest.bytes,rest.checksum,req.readSummary().bytes]);
+    }
+    fn health(req:any):any { return "ok"; }
+    router.get("/health",health);
+    router.post("/summary",summary);
+}
+app.listenWorkers(1,setup);
+''')
+    with running(binary, upstream) as (_, port), ExitStack() as sockets:
+        client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        sockets.callback(client.close)
+        client.request("POST", "/summary", bytes(range(256)) * 4096)
+        original = client.sock
+        if client.getresponse().read() != b"[[0],1048575,133693440,0]":
+            raise RuntimeError("unexpected bulk summary")
+        client.request("GET", "/health")
+        if client.getresponse().read() != b"ok" or client.sock is not original:
+            raise RuntimeError("streaming connection did not survive reuse")
+        # Fill all remaining idle slots. A new peer must survive until one is freed.
+        for _ in range(255):
+            peer = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            sockets.callback(peer.close)
+            peer.request("GET", "/health")
+            if peer.getresponse().read() != b"ok" or peer.sock is None:
+                raise RuntimeError("worker did not retain an idle connection")
+        pending = sockets.enter_context(socket.create_connection(("127.0.0.1", port), timeout=5))
+        client.request("GET", "/health")
+        if client.getresponse().read() != b"ok" or client.sock is not original:
+            raise RuntimeError("full worker stopped serving existing connections")
+        pending.sendall(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        client.close()
+        read(pending, b"ok")
+
+    build('''
+const app=http.server({port:0});
+fn setup(router:any):void {
+    fn echo(req:any):any { return http.response(req.body); }
+    router.post("/echo",echo);
+}
+app.listenWorkers(2,setup);
+''')
+    with running(binary, upstream) as (_, port), socket.create_connection(("127.0.0.1", port), timeout=5) as peer:
+        payload = b"kyna" * 16384
+        peer.sendall(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 65536\r\n\r\n" + payload
+                     + b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+        with peer.makefile("rb") as responses:
+            for expected in (payload, b"ok"):
+                if not responses.readline().startswith(b"HTTP/1.1 200 "):
+                    raise RuntimeError("expected a successful pipelined response")
+                while (header := responses.readline()) != b"\r\n":
+                    if not header:
+                        raise RuntimeError("truncated headers")
+                if responses.read(len(expected)) != expected:
+                    raise RuntimeError("pipelined payload was not preserved")
+            if responses.read(1):
+                raise RuntimeError("expected connection close")
 
     build('''
 const app=http.server({port:0});

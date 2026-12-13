@@ -362,9 +362,10 @@ See [#70](https://github.com/qentrah/Kyna/issues/70) and the [timing and allocat
 
 ## Incremental request bodies
 
-Use `http.server({streamBody:true})` when a handler must consume binary data before the sender finishes. The default buffered server keeps `req.body`, `req.text()` and `req.json()`. Streaming mode replaces them with two operations.
+Use `http.server({streamBody:true})` when a handler must consume binary data before the sender finishes. The default buffered server keeps `req.body`, `req.text()` and `req.json()`. Streaming mode replaces them with three operations.
 
 - `req.read(n)` returns up to `n` bytes as an integer array. Request 1 through 8,192 bytes. A short read is normal. Only an empty array means end of input.
+- `req.readSummary()` consumes the remaining bytes and returns an object with `bytes` and `checksum`. The checksum is the sum of unsigned byte values. After reading the first byte of `[5, 0, 255, 1]`, the summary is `{"bytes":3,"checksum":256}`. At end of input both fields are zero. The Rust host uses an 8 KiB buffer and a tested ARM64 NEON loop where available. This avoids creating a Kyna integer array per chunk. See [#117](https://github.com/qentrah/Kyna/issues/117).
 - `req.cancel()` stops reading, closes the connection with HTTP 400 and discards the handler response.
 
 Middleware and the route share one cursor. A saved reader expires when dispatch ends. The host drains remaining input before returning success. A declared or cumulative decoded size above 1 MiB yields 413. Incomplete input and read timeouts yield 400. The 30 second request deadline starts at accept. Validate the complete input before committing side effects because a later chunk can fail. Streaming uses the selected listener’s scheduling policy.
@@ -389,6 +390,8 @@ app.listenWorkers(3, setup);
 ```
 
 Each worker runs setup once in a fresh Kyna session. Keep state inside setup. Workers do not inherit initialized module globals or share counters. Requests can reach any worker. Use external storage for shared data. Registration order and the streaming body cursor are local to each request.
+
+HTTP/1.1 clients can reuse a connection unless they request `Connection: close`. Each connection stays on one worker. Pipelined requests run in order. A worker can park up to 256 idle sockets, including clients that have yet to send a byte. Idle sockets expire after roughly five seconds. A partial request or a blocking handler can still occupy the worker. A full worker continues serving its existing connections and waits for space before taking another socket. See the [capacity test](../tools/benchmark/http_compare/capacity/README.md) and [#119](https://github.com/qentrah/Kyna/issues/119).
 
 The Rust host starts 1 to 32 threads and announces readiness after every setup succeeds. It queues up to one socket per worker, then holds the next accepted socket until space opens. Queue time counts toward the request deadline. Forced process termination can interrupt active requests.
 

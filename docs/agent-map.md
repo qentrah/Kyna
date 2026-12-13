@@ -224,8 +224,12 @@ Retest kyna-services → kyna-runtime → kyna-compiler → kyna-sdk → ky
 | [network.rs](../crates/kyna-services/src/network.rs) | — | — |
 | [server.rs](../crates/kyna-services/src/server.rs) | — | — |
 | [server/body.rs](../crates/kyna-services/src/server/body.rs) | — | — |
+| [server/buffered.rs](../crates/kyna-services/src/server/buffered.rs) | — | — |
+| [server/checksum.rs](../crates/kyna-services/src/server/checksum.rs) | — | — |
 | [server/pending.rs](../crates/kyna-services/src/server/pending.rs) | — | — |
+| [server/response.rs](../crates/kyna-services/src/server/response.rs) | — | — |
 | [server/workers.rs](../crates/kyna-services/src/server/workers.rs) | — | — |
+| [server/workers/connections.rs](../crates/kyna-services/src/server/workers/connections.rs) | — | — |
 | [sqlite.rs](../crates/kyna-services/src/sqlite.rs) | — | — |
 | [static_files.rs](../crates/kyna-services/src/static_files.rs) | — | — |
 | [static_files/media_type.rs](../crates/kyna-services/src/static_files/media_type.rs) | [media_type](../tests/units/media_type.rs) | [static_files.rs](../crates/kyna-services/src/static_files.rs) |
