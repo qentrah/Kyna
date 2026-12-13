@@ -20,18 +20,23 @@ def fingerprints(name, src):
                 harnessSha256=digest(TESTS / "measure.rs"))
 
 
-def validate(rules):
+def validate(rules, selected=None, replacement=None):
     units = rules["isolatedUnits"]
-    if set(units) != {p.stem for p in TESTS.glob("*.rs")} - {"measure"}:
+    if selected is None and set(units) != {p.stem for p in TESTS.glob("*.rs")} - {"measure"}:
         raise ValueError("Each isolated unit needs exactly one contract")
-    for name, spec in units.items():
+    for name in ([selected] if selected else units):
+        spec = units[name]
+        if not name.isidentifier() or not (TESTS / f"{name}.rs").is_file():
+            raise ValueError(f"Missing or invalid contract for {name}")
         owner = spec["owner"]
         if owner not in rules["workspaceDependencies"]:
             raise ValueError(f"Unknown owner for {name}")
         root = ROOT / "crates" / owner
         for key in ("source", "parent"):
             path = (root / spec[key]).resolve()
-            if not path.is_relative_to(root / "src") or not path.is_file():
+            # Parent and sibling files are only required for a full registry audit.
+            required = selected is None or (key == "source" and replacement is None)
+            if not path.is_relative_to(root / "src") or (required and not path.is_file()):
                 raise ValueError(f"Invalid {key} for {name}")
         if spec["source"] == spec["parent"] or not spec["contract"].strip():
             raise ValueError(f"Missing boundary for {name}")
@@ -97,7 +102,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.replace and not args.unit or args.output and not args.bench:
         parser.error("--replace requires --unit and --output requires --bench")
-    validate(rules)
+    if args.replace and not args.replace.is_file():
+        parser.error("Replacement file does not exist")
+    if args.unit and args.output and args.output.resolve() == ROOT / "docs/performance/units.json":
+        parser.error("Write focused results to a separate path, or omit --unit for the full report")
+    validate(rules, args.unit, args.replace)
     selected = [args.unit] if args.unit else rules["isolatedUnits"]
     results = {k: verify(k, rules, args.bench, args.replace) for k in selected}
     if args.output:

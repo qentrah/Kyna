@@ -2,6 +2,10 @@
 from copy import deepcopy
 import json
 import subprocess
+import shutil
+import sys
+import tempfile
+from pathlib import Path
 import unittest
 
 from isolation_graph import impacted, validate_graph
@@ -71,6 +75,39 @@ class IsolationTests(unittest.TestCase):
             deps.read_text.return_value = "deps.d: contract.rs unit.rs" + extra
             with self.assertRaisesRegex(ValueError, "Unexpected unit build inputs"):
                 check_inputs(deps, expected)
+
+    def test_standalone_check_with_only_one_source_and_contract(self):
+        # No Cargo workspace, parent, sibling sources or unrelated tests.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in ("rules.json", "tests/tooling/verify_units.py", "tests/units/index.rs",
+                         "tests/units/measure.rs", "crates/kyna-runtime/src/text/index.rs"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / path, root / path)
+            cmd = [sys.executable, "-B", "tests/tooling/verify_units.py"]
+            def run(*args):
+                return subprocess.run([*cmd, *args], cwd=root, capture_output=True, text=True)
+            original = run("--unit", "index")
+            self.assertEqual(original.returncode, 0, original.stderr)
+            self.assertNotEqual(run().returncode, 0)
+            (root / "crates/kyna-runtime/src/text/index.rs").rename(root / "candidate.rs")
+            self.assertNotEqual(run("--unit", "index").returncode, 0)
+            alternate = run("--unit", "index", "--replace", "candidate.rs")
+            self.assertEqual(alternate.returncode, 0, alternate.stderr)
+
+    def test_partial_measurements_cannot_replace_workspace_report(self):
+        # Resolve the protected destination in a disposable tree.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "tests/tooling/verify_units.py"
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / "tests/tooling/verify_units.py", script)
+            shutil.copyfile(ROOT / "rules.json", root / "rules.json")
+            result = subprocess.run([sys.executable, script, "--unit", "index", "--bench",
+                                     "--output", "docs/performance/units.json"],
+                                    cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("separate path", result.stderr)
 
     def test_unit_boundaries(self):
         validate(self.rules)
