@@ -1,5 +1,7 @@
 # Kyna development
 
+For README and documentation changes, follow the [writing guide](docs/writing-guide.md). Run the examples, check relative links and trace measurements to the original reports before publishing.
+
 The workspace manifest lists the crates. Keep implementation in the crate that owns the behavior.
 
 - `crates/ky` owns command-line arguments, projects, dependency management and the terminal.
