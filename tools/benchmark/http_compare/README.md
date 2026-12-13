@@ -1,5 +1,7 @@
 # HTTP proxy comparison
 
+See the [isolated workers and direct text results](workers-m4/README.md) for the latest measurements.
+
 Run from the repository root on Unix with Python 3, Cargo and Go installed.
 
 ```sh
@@ -11,7 +13,7 @@ The runner builds the workspace debug CLI and confirms its identity. It records 
 
 The default six rounds rotate through every order. Use `--rounds 1` for smoke testing or `--baseline path/to/older/ky` for alternating paired Kyna runs ([#66](https://github.com/qentrah/Kyna/issues/66)). Each binary serves local and forwarded 2-byte and 128 KiB payloads. One or three closed-loop clients each warm up 20 times, then open a fresh downstream connection per request. Each response must match in full. Sequential forwarding must reuse its upstream socket. Three clients can add at most two connections after warmup. Any failure aborts the report.
 
-Rust has three handler workers, Go limits active handlers to three and Kyna dispatches one at a time. The driver admits at most three requests across all implementations. Metrics include throughput, p95 and p99 end-to-end latency and child CPU including startup and warmup. CPU excludes the driver and upstream. A separate probe holds the first upstream response for about 100 ms and releases the second at 50 ms. It measures upstream waits and checks whether the second request and health complete before the first release. Health latency includes queueing, socket and handler time. Scheduler time alone is unavailable. See [#67](https://github.com/qentrah/Kyna/issues/67) and [#60](https://github.com/qentrah/Kyna/issues/60).
+Rust has three handler workers, Go limits active handlers to three and Kyna dispatches one at a time by default. Pass `--workers 3` to use three isolated native workers. The driver admits at most three requests across all implementations. Metrics include throughput, p95 and p99 end-to-end latency and child CPU including startup and warmup. CPU excludes the driver and upstream. A separate probe holds the first upstream response for about 100 ms and releases the second at 50 ms. It measures upstream waits and checks whether the second request and health complete before the first release. Health latency includes queueing, socket and handler time. Scheduler time alone is unavailable. See [#67](https://github.com/qentrah/Kyna/issues/67) and [#60](https://github.com/qentrah/Kyna/issues/60).
 
 ## Recorded run on Apple M4
 

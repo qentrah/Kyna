@@ -367,7 +367,7 @@ Use `http.server({streamBody:true})` when a handler must consume binary data bef
 - `req.read(n)` returns up to `n` bytes as an integer array. Request 1 through 8,192 bytes. A short read is normal. Only an empty array means end of input.
 - `req.cancel()` stops reading, closes the connection with HTTP 400 and discards the handler response.
 
-Middleware and the route share one cursor. A saved reader expires when dispatch ends. The host drains remaining input before returning success. A declared or cumulative decoded size above 1 MiB yields 413. Incomplete input and read timeouts yield 400. The 30 second request deadline starts at accept. Validate the complete input before committing side effects because a later chunk can fail. Streaming retains serial callback scheduling.
+Middleware and the route share one cursor. A saved reader expires when dispatch ends. The host drains remaining input before returning success. A declared or cumulative decoded size above 1 MiB yields 413. Incomplete input and read timeouts yield 400. The 30 second request deadline starts at accept. Validate the complete input before committing side effects because a later chunk can fail. Streaming uses the selected listener’s scheduling policy.
 
 See the [upload handler](../tools/benchmark/uploads/server.ky) and [loopback check](../tools/benchmark/uploads/README.md) for [#78](https://github.com/qentrah/Kyna/issues/78).
 

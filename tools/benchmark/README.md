@@ -120,7 +120,7 @@ Use the [suite inventory and language coverage](INVENTORY.md) to choose a compar
 
 ## Native HTTP forwarding
 
-[Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/REPORT.md).
+[Compare Kyna, Rust and Go on two buffered loopback workloads](http_compare/README.md).
 
 ## Typed arrays and type checking
 
