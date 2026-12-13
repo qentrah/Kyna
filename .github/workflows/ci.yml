@@ -108,6 +108,8 @@ jobs:
           python tests/tooling/verify_source_inspector.py "$CLI" examples/hello.kyna
           python tests/tooling/verify_source_overlays.py "$CLI"
           python tests/tooling/verify_runtime_failures.py "$CLI" tests/runtime/failures
+      - name: Install editor runtime dependencies for compiler integration tests
+        run: npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
       - name: Test projects, installation and terminal interaction
         run: |
           KYNA_TEST_CLI="$CLI" node --test --test-name-pattern="compiler (type lookup|hover)" editors/vscode-kyna/test/import-navigation.test.js
