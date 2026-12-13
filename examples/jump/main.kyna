@@ -1,0 +1,6 @@
+import { jumpHeight } from "./physics.kyna";
+
+loop (var tick = 0; tick <= 4; tick = tick + 1) {
+    const seconds = tick * 0.5;
+    print(seconds, jumpHeight(10.0, seconds));
+}

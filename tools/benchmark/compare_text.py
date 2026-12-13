@@ -3,15 +3,21 @@
 from paired_native import compare
 
 
-def program(doc):
+def program(doc: str) -> tuple[str, dict[str, tuple[int, int]]]:
+    if not doc:
+        raise ValueError("The text benchmark needs a nonempty README.md")
+    # Only fixed-offset slices need a minimum input. Double outside the
+    # timed loops and keep search, case conversion and full slices on doc.
+    short = len(doc) < 4808
+    span = "span" if short else "doc"
     # Each case supplies the expression, batch size and expected scalar count.
     cases = {
-        "preview": ("textSlice(doc, 0, 80)", 10000, 80),
+        "preview": (f"textSlice({span}, 0, 80)", 10000, 80),
         "preview16": ("textSlice(book, 0, 80)", 10000, 80),
         "preview64": ("textSlice(large, 0, 80)", 10000, 80),
-        "suffix": ("textSlice(doc, -24)", 3000, 24),
-        "word": ("textSlice(doc, 4800, 4808)", 2000, 8),
-        "word_back": ("textSlice(doc, -4800, -4792)", 2000, 8),
+        "suffix": (f"textSlice({span}, -24)", 3000, 24),
+        "word": (f"textSlice({span}, 4800, 4808)", 2000, 8),
+        "word_back": (f"textSlice({span}, -4800, -4792)", 2000, 8),
         "header": ("textLower(header)", 100000, 32),
         "trim": ("textTrim(header)", 100000, 32),
         "greeting": ("textUpper(textTrim(greeting))", 50000, 8),
@@ -26,8 +32,15 @@ def program(doc):
         "unicode_far": ("textSlice(multi, -8000, -7992)", 2000, 8),
     }
     source = r'''const doc = readFile("README.md");
-var book = doc;
-var multi = "字éأ🌎";
+'''
+    if short:
+        source += "var span = doc;\n"
+        size = len(doc)
+        while size < 4808:
+            source += "span = span + span;\n"
+            size *= 2
+    source += f"var book = {span};\n"
+    source += r'''var multi = "字éأ🌎";
 loop (var i = 0; i < 4; i = i + 1) { book = book + book; }
 const large = book + book + book + book;
 loop (var i = 0; i < 11; i = i + 1) { multi = multi + multi; }

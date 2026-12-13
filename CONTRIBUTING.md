@@ -10,6 +10,8 @@ Kyna is maintained by [Ahmed Mansour](https://github.com/Up-to-code).
 
 For language changes, read the [language specification](docs/language-spec.md) and [architecture guide](docs/architecture.md). For security issues, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
+For README, guide and example changes, follow the [writing guide](docs/writing-guide.md).
+
 ## Local workflow
 
 ```sh
