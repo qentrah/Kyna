@@ -1,3 +1,4 @@
+mod index;
 use super::lexer::{decode_string, Token};
 use super::literals::{Literal, LiteralValue};
 use super::parser::Parser;
@@ -722,38 +723,7 @@ impl<'s> Parser<'s> {
                 )
                 .at(self.site_id(member));
             } else if self.take("[") {
-                let token = self.peek();
-                let key = self.expression(scope, 0)?;
-                let index = match value.ty {
-                    Type::Array | Type::List(_) => key
-                        .require(Type::Int, token)
-                        .map_err(|e| e.with_code("KSEM2403"))?,
-                    Type::Object | Type::Record(_) => key
-                        .require(Type::Text, token)
-                        .map_err(|e| e.with_code("KSEM2403"))?,
-                    Type::Any => key.boxed(),
-                    _ => {
-                        return Err(token.coded("KSEM2402", "indexing requires an array or object"))
-                    }
-                };
-                self.expect("]")?;
-                let array = matches!(value.ty, Type::Array | Type::List(_));
-                let expr = Expr::Index(Box::new(value.expr), Box::new(index), array);
-                if let Type::List(id) = value.ty {
-                    let ty = self.contracts.elements[id];
-                    let mut item = Value::new(
-                        if ty.dynamic() && !matches!(ty, Type::Num | Type::Optional(_)) {
-                            expr
-                        } else {
-                            Expr::UnboxValue(ty, Box::new(expr))
-                        },
-                        ty,
-                    );
-                    item.field_type = Some(ty);
-                    value = item;
-                } else {
-                    value = Value::new(expr, Type::Any);
-                }
+                value = self.subscript(value, scope)?;
                 value = value.at(self.site_id(self.previous()));
             } else if self.take("(") {
                 let at = self.peek();
