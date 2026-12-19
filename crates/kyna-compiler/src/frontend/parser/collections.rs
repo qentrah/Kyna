@@ -18,12 +18,25 @@ impl<'s> Parser<'s> {
         } else {
             array
         };
+        // An empty read can return null. Only narrow types with a supported
+        // nullable representation; leave dynamic and compound values boxed.
+        let output = match name.text {
+            "find" | "pop" | "peekQueue" | "dequeue" | "@array.last" => match element {
+                Type::Optional(_) => element,
+                _ if element.scalar().is_some() => self.contracts.nullable(element),
+                _ => Type::Any,
+            },
+            "any" | "all" => Type::Bool,
+            _ => array_result,
+        };
         let Some(callback) = args.get(1) else {
-            return Ok(array_result);
+            return Ok(output);
         };
         let (parameters, indexed, expected_result, fallback): (&[Type], _, _, _) = match name.text {
             "map" => (&[element, Type::Int], true, None, Type::Array),
-            "filter" => (&[element, Type::Int], true, Some(Type::Bool), array_result),
+            "filter" | "find" | "any" | "all" => {
+                (&[element, Type::Int], true, Some(Type::Bool), output)
+            }
             "reduce" => (
                 &[args[2].ty, element, Type::Int],
                 true,

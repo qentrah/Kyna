@@ -9,6 +9,18 @@ impl<'s> Parser<'s> {
     ) -> Result<Value, Diagnostic> {
         let token = self.peek();
         let key = self.expression(scope, 0)?;
+        let contract = match value.ty {
+            Type::List(id) => Some((self.contracts.elements[id], false)),
+            Type::Record(id) => {
+                let record = &self.interfaces.records[id];
+                let named = match &key.expr {
+                    Expr::Text(name) => record.fields.get(name).copied(),
+                    _ => None,
+                };
+                named.or_else(|| record.indexes.first().map(|&(_, ty)| (ty, false)))
+            }
+            _ => None,
+        };
         let index = match value.ty {
             Type::Array | Type::List(_) => key
                 .require(Type::Int, token)
@@ -21,9 +33,17 @@ impl<'s> Parser<'s> {
         };
         self.expect("]")?;
         let array = matches!(value.ty, Type::Array | Type::List(_));
-        let expr = Expr::Index(Box::new(value.expr), Box::new(index), array);
-        if let Type::List(id) = value.ty {
-            let ty = self.contracts.elements[id];
+        let optional = matches!(contract, Some((_, true)));
+        let expr = match index {
+            Expr::Text(name) if optional => Expr::OptionalMember(Box::new(value.expr), name),
+            _ => Expr::Index(Box::new(value.expr), Box::new(index), array),
+        };
+        if let Some((write, _)) = contract {
+            let ty = if optional {
+                self.contracts.nullable(write)
+            } else {
+                write
+            };
             let mut item = Value::new(
                 if ty.dynamic() && !matches!(ty, Type::Num | Type::Optional(_)) {
                     expr
@@ -32,7 +52,7 @@ impl<'s> Parser<'s> {
                 },
                 ty,
             );
-            item.field_type = Some(ty);
+            item.field_type = Some(write);
             value = item;
         } else {
             value = Value::new(expr, Type::Any);

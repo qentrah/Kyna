@@ -130,3 +130,42 @@ Function values can be annotated as `fn(int, str): bool`. Their argument and
 return contracts remain checked when assigned to bindings or imported. An
 unannotated recursive function requires an explicit return annotation to break
 the inference cycle. Alias cycles and invalid generic arity are diagnosed.
+
+## Checked lookups and collection results
+
+An [index signature](https://github.com/qentrah/Kyna/issues/122) checks the
+values in an object literal and the values read or written through string keys.
+A literal key such as `row["count"]` also uses the type of a declared field.
+Use an existing key when writing to a closed object.
+
+```kyna
+intf Counts { [key: str]: int; }
+const counts: Counts = {ready: 2};
+counts["ready"] = counts["ready"] + 1;
+print(counts["ready"]);
+```
+
+This prints `3`. Assigning a string to the same key fails during checking.
+
+[Predicate callbacks](https://github.com/qentrah/Kyna/issues/124) for
+`find`, `any` and `all` take an element and optionally its integer index.
+They return a boolean. [Removing duplicates](https://github.com/qentrah/Kyna/issues/126)
+with `unique` preserves the array element type. On an array of integers,
+`find`, [`pop`, `dequeue` and `peekQueue`](https://github.com/qentrah/Kyna/issues/125)
+return `int?`. A missing match or empty input produces `null`.
+
+```kyna
+fn even(n: int): bool { return n % 2 == 0; }
+const ids: array<int> = unique([1, 1, 2]);
+const hit: int? = find(ids, even);
+print(hit, len(ids));
+```
+
+This prints `2 2`. Check a nullable local again after a call if a
+[closure can change it](https://github.com/qentrah/Kyna/issues/123).
+A guard on an unrelated local remains valid.
+
+In [the REPL](https://github.com/qentrah/Kyna/issues/127), if an initializer
+throws, enter the corrected declaration again with the same name. Earlier
+completed statements keep their effects. Resubmit any statements that followed
+the failed initializer.

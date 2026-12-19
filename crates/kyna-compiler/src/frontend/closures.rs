@@ -74,7 +74,7 @@ impl<'s> Parser<'s> {
 
     pub(super) fn closure_body(
         &mut self,
-        parent: &Scope<'s>,
+        parent: &mut Scope<'s>,
         name: Token<'s>,
         params: &[(Token<'s>, Type)],
         result: Type,
@@ -115,6 +115,7 @@ impl<'s> Parser<'s> {
         let loops = std::mem::take(&mut self.loops);
         let enclosing_inference = self.inferring.take();
         let body = self.block(&mut locals, true, depth + 1)?;
+        parent.capture_writes(&locals, &captures);
         self.inferring = enclosing_inference;
         self.loops = loops;
         self.result = enclosing_result;

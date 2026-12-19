@@ -868,7 +868,7 @@ impl<'s> Parser<'s> {
         self.expect("=")?;
         let rhs = self.statement_expression(scope)?;
         if !global {
-            scope.forget(binding.slot);
+            scope.assigned(binding.slot);
         }
         let actual = rhs.ty;
         let value = self
@@ -1027,13 +1027,25 @@ impl<'s> Parser<'s> {
         }
         if matches!(
             name.text,
-            "map" | "filter" | "reduce" | "sort" | "bubbleSort"
+            "map"
+                | "filter"
+                | "reduce"
+                | "sort"
+                | "bubbleSort"
+                | "find"
+                | "any"
+                | "all"
+                | "pop"
+                | "dequeue"
+                | "peekQueue"
+                | "@array.last"
+                | "unique"
         ) && super::builtins::signature(name.text, args.len())
             .is_some_and(|(_, params, _)| params.len() == args.len())
         {
             let result = self.collection_result(name, &args)?;
             let mut call = super::builtins::call(name, args, at, |i| self.token_at(i))?;
-            if name.text == "reduce"
+            if call.ty == Type::Any
                 && (!result.dynamic() || matches!(result, Type::Num | Type::Optional(_)))
             {
                 call.expr = Expr::UnboxValue(result, Box::new(call.expr));

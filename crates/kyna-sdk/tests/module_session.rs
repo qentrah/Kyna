@@ -166,3 +166,34 @@ fn call_error_points_at_the_invalid_argument_in_a_plain_submission() {
         "false"
     );
 }
+
+#[test]
+fn typed_collections_and_initializer_retry_through_module_session() {
+    let root = tempfile::tempdir().unwrap();
+    let mut session = ModuleSession::new(&root.path().join("session.ky"), ModuleOptions::default());
+    session.submit("const raw:any = \"oops\";").unwrap();
+    assert!(matches!(
+        session.submit("const before=7; const v:int=raw;"),
+        Err(ModuleSessionError::Runtime(_))
+    ));
+    session
+        .submit("const v:int=42; if(before!=7 || v!=42 || raw!=\"oops\"){throw 1;}")
+        .unwrap();
+    rejected(&mut session, "const v=1;");
+    session
+        .submit("const xs:array<int> = unique([1,1,2]);")
+        .unwrap();
+    rejected(&mut session, "const n:int = pop(xs);");
+    rejected(
+        &mut session,
+        "fn bad(s:str):bool{return true;} print(any(xs,bad));",
+    );
+    rejected(
+        &mut session,
+        "intf C { [k:str]:int; } const c:C = {x: false};",
+    );
+    rejected(&mut session, "fn test():int{ var n:int?=1; fn clear():void{n=null;} if(n==null){return 0;} clear(); return n; }");
+    session
+        .submit("const n:int? = pop(xs); if(n!=2){throw 2;}")
+        .unwrap();
+}

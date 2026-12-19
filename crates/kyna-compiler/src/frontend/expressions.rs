@@ -617,6 +617,7 @@ impl<'s> Parser<'s> {
                 self.expect(",")?;
             }
         }
+        scope.after_call();
         Ok(args)
     }
 

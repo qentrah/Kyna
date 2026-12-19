@@ -147,6 +147,12 @@ impl<'s> Parser<'s> {
                 self.expect("]")?;
                 self.expect(":")?;
                 let value = self.type_name()?;
+                if key != Type::Text {
+                    return Err(name.coded("KSEM1509", "object index keys must be str"));
+                }
+                if !record.indexes.is_empty() {
+                    return Err(name.coded("KSEM1509", "duplicate interface index signature"));
+                }
                 record.indexes.push((key, value));
                 self.expect(";")?;
                 continue;
@@ -200,6 +206,27 @@ impl<'s> Parser<'s> {
     ) -> bool {
         let left = &self.interfaces.records[actual];
         let right = &self.interfaces.records[expected];
+        let fits = |key: &str, actual: Type, expected: Type| {
+            if self.contracts.fits(actual, expected) {
+                return true;
+            }
+            let field = literal.and_then(|lit| lit.field(self, key));
+            match (actual, expected) {
+                (Type::Record(a), Type::Record(b)) => self.record_literal_fits(a, b, field),
+                (_, Type::List(_)) => field.is_some_and(|lit| lit.fits_array(self, expected)),
+                _ => false,
+            }
+        };
+        if let Some(&(_, value)) = right.indexes.first() {
+            if left.indexes.iter().any(|&(_, ty)| ty != value)
+                || !left
+                    .fields
+                    .iter()
+                    .all(|(key, &(ty, _))| fits(key, ty, value))
+            {
+                return false;
+            }
+        }
         right.calls.iter().all(|sig| left.calls.contains(sig))
             && right
                 .methods
@@ -207,20 +234,7 @@ impl<'s> Parser<'s> {
                 .all(|(k, v)| left.methods.get(k) == Some(v))
             && right.fields.iter().all(|(k, (expected, optional))| {
                 left.fields.get(k).map_or(*optional, |(ty, maybe)| {
-                    if *maybe && !*optional {
-                        return false;
-                    }
-                    if self.contracts.fits(*ty, *expected) {
-                        return true;
-                    }
-                    let field = literal.and_then(|lit| lit.field(self, k));
-                    match (*ty, *expected) {
-                        (Type::Record(a), Type::Record(b)) => self.record_literal_fits(a, b, field),
-                        (_, Type::List(_)) => {
-                            field.is_some_and(|lit| lit.fits_array(self, *expected))
-                        }
-                        _ => false,
-                    }
+                    (!*maybe || *optional) && fits(k, *ty, *expected)
                 })
             })
     }
