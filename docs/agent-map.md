@@ -120,6 +120,7 @@ Retest kyna-compiler → kyna-sdk → ky
 | [frontend/declarations.rs](../crates/kyna-compiler/src/frontend/declarations.rs) | — | — |
 | [frontend/decoded.rs](../crates/kyna-compiler/src/frontend/decoded.rs) | — | — |
 | [frontend/expressions.rs](../crates/kyna-compiler/src/frontend/expressions.rs) | — | — |
+| [frontend/expressions/index.rs](../crates/kyna-compiler/src/frontend/expressions/index.rs) | — | — |
 | [frontend/extra_builtins.rs](../crates/kyna-compiler/src/frontend/extra_builtins.rs) | — | — |
 | [frontend/flow.rs](../crates/kyna-compiler/src/frontend/flow.rs) | — | — |
 | [frontend/inspection.rs](../crates/kyna-compiler/src/frontend/inspection.rs) | — | — |
@@ -130,6 +131,7 @@ Retest kyna-compiler → kyna-sdk → ky
 | [frontend/literals.rs](../crates/kyna-compiler/src/frontend/literals.rs) | — | — |
 | [frontend/loops.rs](../crates/kyna-compiler/src/frontend/loops.rs) | — | — |
 | [frontend/parser.rs](../crates/kyna-compiler/src/frontend/parser.rs) | — | — |
+| [frontend/parser/collections.rs](../crates/kyna-compiler/src/frontend/parser/collections.rs) | — | — |
 | [frontend/scientific_builtins.rs](../crates/kyna-compiler/src/frontend/scientific_builtins.rs) | — | — |
 | [frontend/scope.rs](../crates/kyna-compiler/src/frontend/scope.rs) | — | — |
 | [frontend/service_builtins.rs](../crates/kyna-compiler/src/frontend/service_builtins.rs) | — | — |

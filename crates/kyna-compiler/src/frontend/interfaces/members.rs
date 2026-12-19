@@ -52,6 +52,9 @@ impl Record {
             }
         }
         for &index in &base.indexes {
+            if self.indexes.iter().any(|&other| other != index) {
+                return Err(conflict(at, "index signature"));
+            }
             if !self.indexes.contains(&index) {
                 self.indexes.push(index);
             }

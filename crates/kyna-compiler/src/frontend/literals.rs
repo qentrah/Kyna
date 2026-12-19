@@ -83,13 +83,17 @@ impl Literal {
                     } else {
                         spelling
                     };
-                    if let Some(&(field, _)) = record.fields.get(name) {
+                    let named = record.fields.get(name).map(|&(ty, _)| ty);
+                    let indexed = record.indexes.first().map(|&(_, ty)| ty);
+                    if let Some(field) = named.or(indexed) {
                         let parent = path.len();
                         if !path.is_empty() {
                             path.push('.');
                         }
                         path.push_str(name);
-                        if let Some(error) = value.mismatch(parser, field, path, in_array) {
+                        if let Some(error) =
+                            value.mismatch(parser, field, path, in_array || indexed.is_some())
+                        {
                             return Some(error);
                         }
                         path.truncate(parent);

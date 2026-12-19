@@ -121,17 +121,28 @@ impl Session {
         let start = program.body_offsets.partition_point(|at| *at < first);
         let mut frame = Frame::new(program.clone(), &self.globals, 0);
         self.source = source;
-        match guarded(|| {
+        let mut pending = None;
+        let flow = guarded(|| {
             for (&at, statement) in program.body_offsets[start..]
                 .iter()
                 .zip(&program.body[start..])
             {
                 if initialize(at, offset) {
+                    if at >= offset && matches!(statement, Stmt::DefineGlobal(..)) {
+                        pending = Some(at);
+                    }
                     frame.statement(statement)?;
+                    pending = None;
                 }
             }
             Ok(())
-        }) {
+        });
+        // A throwing initializer never installs its global. Keep completed
+        // statements, but do not reserve names from the unexecuted suffix.
+        if let Some(at) = pending {
+            self.source.truncate(at);
+        }
+        match flow {
             Flow::Next => Ok(()),
             Flow::Throw(error) => Err(SubmissionError::Runtime(format!(
                 "{}: {}",

@@ -108,6 +108,8 @@ pub(super) struct Scope<'s> {
     frames: Vec<HashMap<&'s str, Binding>>,
     next_slot: usize,
     non_null: Vec<(usize, usize)>,
+    assigned: std::collections::HashSet<usize>,
+    closure_writes: std::collections::HashSet<usize>,
 }
 
 impl<'s> Scope<'s> {
@@ -159,7 +161,23 @@ impl<'s> Scope<'s> {
         self.non_null.iter().any(|&(s, _)| s == slot)
     }
 
-    pub fn forget(&mut self, slot: usize) {
+    pub fn capture_writes(&mut self, inner: &Self, captures: &[(usize, usize)]) {
+        for &(outer, local) in captures {
+            if inner.assigned.contains(&local) || inner.closure_writes.contains(&local) {
+                self.closure_writes.insert(outer);
+            }
+        }
+    }
+
+    // A callback may escape or be invoked through an alias. Only discard
+    // guards for slots that a nested function can actually write.
+    pub fn after_call(&mut self) {
+        self.non_null
+            .retain(|(slot, _)| !self.closure_writes.contains(slot));
+    }
+
+    pub fn assigned(&mut self, slot: usize) {
+        self.assigned.insert(slot);
         self.non_null.retain(|&(s, _)| s != slot);
     }
 

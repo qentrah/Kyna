@@ -119,3 +119,38 @@ print(update(values,0), update(values,1),alias[0]);
             .is_empty());
     }
 }
+
+#[test]
+fn corrected_repl_initializer_can_reuse_its_name() {
+    let result = invoke(
+        &["repl", "--no-interactive"],
+        "const raw:any = \"oops\";\nconst v:int=raw;\nconst v:int=42;\nprint(v,raw);\n",
+    );
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(errors.contains("KRT2200"), "{errors}");
+    assert!(
+        !errors.contains("duplicate binding") && !errors.contains("KRT1000"),
+        "{errors}"
+    );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("42 oops"));
+}
+
+#[test]
+fn typed_collection_and_index_operations_agree_in_native_and_repl() {
+    let source = r#"intf Counts { [key: str]: int; }
+const counts: Counts = {ok: 1};
+counts["ok"] = 5;
+fn second(i:int, index:int):bool {return i == 2 && index == 1;}
+const xs:array<int> = unique([1,1,2]);
+const found:int? = find(xs,second);
+print(counts["ok"],found,xs.some(second),xs.every(second),dequeue(xs),pop(xs),peekQueue(xs));
+"#;
+    for args in [["run", "-"], ["repl", "--no-interactive"]] {
+        let output = invoke(&args, source);
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("5 2 true false 1 2 null"),
+            "{output:?}"
+        );
+    }
+}
