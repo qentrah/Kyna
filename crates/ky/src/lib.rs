@@ -20,7 +20,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json] [--types]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky create [directory] [--template default|backend] [--no-git]\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json] [--types]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky build <source> --target wasm32-unknown-unknown --export NAME -o module.wasm\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky create [directory] [--template default|backend] [--no-git]\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Check,
@@ -31,6 +31,8 @@ enum Action {
 
 struct Options {
     action: Action,
+    wasm: bool,
+    exports: Vec<String>,
     source: Option<PathBuf>,
     output: Option<PathBuf>,
     gui_project: Option<PathBuf>,
@@ -60,6 +62,8 @@ impl Options {
         };
         let mut options = Self {
             action,
+            wasm: false,
+            exports: vec![],
             source: None,
             output: None,
             gui_project: None,
@@ -87,6 +91,15 @@ impl Options {
                     options.arguments.extend(iter.cloned());
                     break;
                 }
+                Some("--target") if action == Action::Build => {
+                    if value()? != "wasm32-unknown-unknown" {
+                        return Err("unsupported build target".into());
+                    }
+                    options.wasm = true;
+                }
+                Some("--export") if action == Action::Build => options
+                    .exports
+                    .push(value()?.to_string_lossy().into_owned()),
                 Some("--output" | "-o") if action == Action::Build => {
                     options.output = Some(value()?.into())
                 }
@@ -263,6 +276,12 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         Action::Check if options.types => check::print_types(&name, &program),
         Action::Check => (),
         Action::Build => {
+            if options.wasm && (options.bundle.is_some() || options.gui_project.is_some()) {
+                return Err("Wasm requires a file output".into());
+            }
+            if !options.wasm && !options.exports.is_empty() {
+                return Err("--export requires --target wasm32-unknown-unknown".into());
+            }
             if let Some(directory) = options.bundle {
                 if options.gui_project.is_some() || options.output.is_some() {
                     return Err("choose a single build output".into());
@@ -292,6 +311,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
             let output = match options.output {
                 Some(output) => output,
                 None if stdin => return Err("building from stdin requires -o <executable>".into()),
+                None if options.wasm => path.with_extension("wasm"),
                 None => path.with_extension(env::consts::EXE_EXTENSION),
             };
             if !stdin && project::same_file(&path, &output) {
@@ -300,9 +320,13 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                         .into(),
                 );
             }
-            program
-                .build(&output)
-                .map_err(|e| format!("{}: {e}", name.display()))?;
+            if options.wasm {
+                let names: Vec<_> = options.exports.iter().map(String::as_str).collect();
+                program.build_wasm(&output, &names)
+            } else {
+                program.build(&output)
+            }
+            .map_err(|e| format!("{}: {e}", name.display()))?;
         }
         Action::Run | Action::Serve => {
             let environment = if stdin {

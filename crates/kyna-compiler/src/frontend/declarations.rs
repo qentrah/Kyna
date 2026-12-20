@@ -20,7 +20,9 @@ pub(super) fn declaration(tokens: &[Token<'_>]) -> Declaration {
         "include" if crate::namespaces::members(second.text).is_some() => {
             ("include", second.text, first)
         }
+        "async" if matches!(second.text, "fn" | "func") => ("function", tokens[2].text, tokens[2]),
         "fn" | "func" => ("function", second.text, second),
+        "enum" => ("enum", second.text, second),
         "class" => ("class", second.text, second),
         "intf" => ("interface", second.text, second),
         "type" => ("type", second.text, second),

@@ -228,3 +228,342 @@ fn indexed_interfaces_check_fields_reads_and_writes() {
         "Counts",
     );
 }
+
+#[test]
+fn writable_fields_cannot_widen_through_aliases() {
+    let prefix = "intf Box { n: num; } const a = {n: 1};";
+    for tail in [
+        "const b: Box = a;",
+        "intf Outer { inner: Box; } const b: Outer = {inner:a};",
+        "intf Index { [key: str]: num; } const b: Index = a;",
+        "class C { public n:int = 1; } const b: Box = new C();",
+    ] {
+        rejects(&format!("{prefix} {tail}"), "KSEM1506", "b");
+    }
+    check(&format!(
+        "{prefix} const b:Box={{n:1}}; b.n=1.5; const c:Box=b;"
+    ))
+    .unwrap();
+    check(&format!(
+        "{prefix} intf Outer {{ inner: Box; }} const b:Outer={{inner:{{n:1}}}};"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn scalar_null_union_is_nullable_in_both_directions() {
+    let source = "fn f(x: null | int): int? {return x;} const x:int?=null; const y:int | null=f(x); const z:num?=y; const n:int?=f(3);";
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    rejects("const x:int | null=null; const y:int=x;", "KSEM1505", "y");
+    rejects("fn f():void{} const x=f();", "KSEM1505", "x");
+    assert_eq!(
+        rejects(
+            "const a:array<int> = [1]; const b:array<num> = a;",
+            "KSEM1505",
+            "b"
+        ),
+        "expected array<num>, found array<int>"
+    );
+}
+
+fn run_native(source: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join(format!("contract{}", std::env::consts::EXE_SUFFIX));
+    build(source, &path).unwrap();
+    let output = Command::new(path).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn dynamic_union_contracts_match_in_native_and_interactive_execution() {
+    let source = r#"
+        type Choice = int | bool;
+        fn accept(x:Choice): Choice { return x; }
+        fn convert(x:any): Choice { return x; }
+        const i:any=1;
+        const t:any=true;
+        const a:Choice=accept(i);
+        const b:Choice=convert(t);
+        const c:bool | num?=i;
+        const bad:any="wrong";
+        var failures=0;
+        try { const invalid:Choice=bad; } catch(e) { if(e.code=="KRT2200"){ failures=failures+1; } }
+        try { accept(bad); } catch(e) { if(e.code=="KRT2200"){ failures=failures+1; } }
+        try { convert(bad); } catch(e) { if(e.code=="KRT2200"){ failures=failures+1; } }
+        const values:array<Choice> = [];
+        push(values, true);
+        const alias:any=values;
+        alias[0]=bad;
+        try {const invalid:Choice=values[0];} catch(e){if(e.code=="KRT2200"){failures=failures+1;}}
+        values[0]=1;
+        if(failures!=4){throw "unchecked union";}
+    "#;
+    Session::default().submit(source).unwrap();
+    run_native(source);
+}
+
+#[test]
+fn generic_calls_preserve_the_argument_type() {
+    let source = r#"
+        fn identity<T>(x:T):T { return x; }
+        fn first<T>(xs:array<T>):T {return xs[0];}
+        fn choose<T:num>(x:T,y:T):T { if(x>y){return x;} return y; }
+        fn second<T,U>(x:T,y:U):U {return y;}
+        const n:int=identity(42);
+        const s:str=first(["abc"]);
+        const h:float=choose(2.0,1.0);
+        const t:bool=second(1,true);
+        if(n!=42 || s!="abc" || h!=2.0 || !t){throw "wrong generic result";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    rejects(
+        &format!("{source} const bad:str=identity(1);"),
+        "KSEM1505",
+        "bad",
+    );
+    rejects(&format!("{source} choose(1,2.0);"), "KSEM1202", "2.0");
+    rejects(&format!("{source} choose(true,false);"), "KSEM1202", "true");
+    rejects("fn bogus<T>(x:T):T {return 42;}", "KSEM1507", "return");
+    run_native(source);
+}
+
+#[test]
+fn generic_classes_keep_distinct_member_contracts() {
+    let source = r#"
+        class Box<T> {
+            public value:T;
+            public init(x:T) {self.value=x;}
+            public fn get():T {return self.value;}
+            public fn put(x:T):void {self.value=x;}
+        }
+        fn read(box:Box<int>):int {return box.get();}
+        const a:Box<int> = new Box<int>(1);
+        const b=new Box<str>("ok");
+        a.put(2);
+        if(read(a)!=2 || b.get()!="ok"){throw "bad box";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    rejects(&format!("{source} a.put(false);"), "KSEM1202", "false");
+    rejects(&format!("{source} const x:Box<int> = b;"), "KSEM1505", "x");
+    rejects(
+        &format!("{source} const x = new Box<int>(false);"),
+        "KSEM1202",
+        "false",
+    );
+    run_native(source);
+}
+
+#[test]
+fn futures_are_lazy_and_cache_results_and_failures() {
+    let source = r#"
+        var calls=0;
+        async fn inc(x:int):int {calls=calls+1;return x+1;}
+        async fn twice(x:int):int {return await inc(await inc(x));}
+        async fn broken():void {calls=calls+1; throw "oops";}
+        var x=40;
+        const pending:Future<int> = twice(x);
+        x=0;
+        if(calls!=0){throw "eager";}
+        if(await pending!=42 || await pending!=42 || calls!=2){throw "bad result";}
+        const bad=broken();
+        var caught=0;
+        try {await bad;} catch(e){caught=caught+1;}
+        try {await bad;} catch(e){caught=caught+1;}
+        if(caught!=2 || calls!=3){throw "bad error";}
+        if(await 1!=1){throw "legacy await";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    rejects(
+        "async fn answer():int{return 42;} const n:int=answer();",
+        "KSEM1505",
+        "n",
+    );
+    run_native(source);
+}
+
+#[test]
+fn integer_widths_check_literals_conversions_and_operators() {
+    let source = r#"
+        const max:byte=255;
+        const step:u8=1;
+        const low:i8=-128;
+        const small:u16=max;
+        const wide:i32=small;
+        const huge:u32=4294967295;
+        const signed:i16=low;
+        const copy:i64=wide;
+        const items:array<u8> = [0,255];
+        var caught=0;
+        try {const over=max+step;} catch(e){if(e.code=="KRT2204"){caught=caught+1;}}
+        try {const bad=u8(-1);} catch(e){if(e.code=="KRT2204"){caught=caught+1;}}
+        try {const invalid=-low;} catch(e){if(e.code=="KRT2204"){caught=caught+1;}}
+        if(caught!=3 || copy!=255 || items[1]!=max){throw "bad width";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    rejects("const x:u8=256;", "KSEM1604", "x");
+    rejects("const x:u8=-1;", "KSEM1604", "x");
+    rejects("const x:i8=-129;", "KSEM1604", "x");
+    rejects("const x:array<u8> = [256];", "KSEM1604", "x");
+    rejects("const a:int=1;const x:u8=a;", "KSEM1505", "x");
+    run_native(source);
+}
+
+#[test]
+fn enum_matches_bind_typed_payloads_and_require_coverage() {
+    let source = r#"
+        enum Result { Ok(int), Failed(str), Empty }
+        fn read(r:Result):int {
+            return match(r){Result.Ok(n)=>n;Result.Failed(message)=>len(message);Result.Empty()=>0;};
+        }
+        if(read(Result.Ok(42))!=42 || read(Result.Empty())!=0 || read(Result.Failed("bad"))!=3){throw "wrong arm";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    rejects(&format!("{source} Result.Ok(false);"), "KSEM1202", "false");
+    rejects(
+        &format!("{source} const bad=match(Result.Empty()){{Result.Empty()=>1;}};"),
+        "KSEM1401",
+        "(",
+    );
+    run_native(source);
+}
+
+#[test]
+fn fixed_width_and_bytes_boundaries() {
+    let source = r#"
+        const top:u64=18446744073709551615;
+        const one:u64=1;
+        const prev=top-one;
+        if(prev+one!=top || prev>=top){throw "precision";}
+        const x:f32=16777216.0;
+        const y:f32=1.0;
+        if(x+y!=x){throw "binary32";}
+        const text="مرحبا 🐈";
+        const b:bytes=utf8Encode(text);
+        const copy=bytesToArray(b);
+        copy[0]=0;
+        if(utf8Decode(b)!=text || b[0]==copy[0]){throw "alias";}
+        var caught=0;
+        try {const overflow=top+one;} catch(e){if(e.code=="KRT2204"){caught=caught+1;}}
+        try {const bad=utf8Decode(bytesFromArray([255]));} catch(e){if(e.code=="KTEXT2001"){caught=caught+1;}}
+        if(caught!=2){throw "missing errors";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    run_native(source);
+    assert!(check("const data=utf8Encode(\"hi\");data[0]=1;").is_err());
+}
+
+#[test]
+fn nested_generic_contracts_are_substituted() {
+    let source = r#"
+        type Grid<T> = array<array<T>>;
+        intf Entry<T> {value:T;}
+        fn extract<T>(entry:Entry<T>):T {return entry.value;}
+        fn applyOne<T,U>(x:T, f:fn(T):U):U {return f(x);}
+        fn firstCell<T>(g:Grid<T>):T {return g[0][0];}
+        fn present<T>(x:T):T? {return x;}
+        fn positive(x:int):bool {return x>0;}
+        const g:Grid<int> = [[42]];
+        const e:Entry<int> = {value:firstCell(g)};
+        const n:int=extract(e);
+        const ok:bool=applyOne(n,positive);
+        const result:int?=present(n);
+        if(!ok || result!=42){throw "bad generics";}
+    "#;
+    check(source).unwrap();
+    Session::default().submit(source).unwrap();
+    run_native(source);
+    assert!(check(&format!("{source} const bad:str=extract(e);")).is_err());
+}
+
+#[test]
+fn scheduled_tasks_are_fifo_and_cancellation_is_observable() {
+    let source = r#"
+        var order=0;
+        async fn mark(n:int):int {order=order*10+n;return n;}
+        async fn failLater():void {throw "bad";}
+        const first=schedule(mark(1));
+        const second=schedule(mark(2));
+        const third=schedule(mark(3));
+        const again=schedule(first);
+        if(!cancel(second) || cancel(second)){throw "cancel";}
+        if(!runNext() || order!=1 || cancel(first)){throw "dispatch";}
+        const broken=schedule(failLater());
+        runTasks();
+        if(order!=13 || await third!=3 || runNext()){throw "queue";}
+        var caught=0;
+        try {await second;} catch(e){if(e.code=="KRT2303"){caught=caught+1;}}
+        try {await broken;} catch(e){caught=caught+1;}
+        if(caught!=2){throw "error lost";}
+    "#;
+    Session::default().submit(source).unwrap();
+    run_native(source);
+}
+
+#[test]
+fn timers_allow_ready_work_and_can_be_cancelled() {
+    let source = r#"
+        var done=false;
+        async fn mark():void {done=true;}
+        const timer=schedule(delay(60000));
+        const work=schedule(mark());
+        if(!runNext() || !done || !cancel(timer)){throw "timer blocked ready work";}
+        await delay(1);
+        if(runNext()){throw "timer was left queued";}
+        try {await timer;} catch(e){if(e.code=="KRT2303"){done=false;}}
+        if(done){throw "timer cancellation was lost";}
+    "#;
+    Session::default().submit(source).unwrap();
+    run_native(source);
+}
+
+#[test]
+fn running_tasks_can_be_cancelled_at_loop_checkpoints() {
+    let source = r#"
+        var progress=0;
+        async fn work():void {while(progress<10000){progress=progress+1;}}
+        const running=schedule(work());
+        async fn stop():void {if(cancel(running)){progress=42;}}
+        const stopper=schedule(stop());
+        var caught=false;
+        try {await running;}catch(e){caught=e.code=="KRT2303";}
+        if(!caught || progress!=42 || cancel(running)){throw "running cancellation";}
+        await stopper;
+    "#;
+    Session::default().submit(source).unwrap();
+    run_native(source);
+}
+
+#[test]
+fn async_file_io_is_lazy_and_delivers_errors_on_await() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sample.txt");
+    let source = r#"
+        const path=PATH;
+        const pending=writeFileAsync(path,"hello");
+        if(fileExists(path)){throw "eager";}
+        if(!await pending){throw "write";}
+        const reading=schedule(readFileAsync(path));
+        yieldTask();
+        if(await reading!="hello"){throw "read";}
+        removePath(path);
+        var caught=false;
+        try {await readFileAsync(path);}catch(e){caught=e.code=="KFS2001";}
+        if(!caught){throw "missing";}
+    "#
+    .replace("PATH", &format!("{:?}", path));
+    Session::default().submit(&source).unwrap();
+    run_native(&source);
+}

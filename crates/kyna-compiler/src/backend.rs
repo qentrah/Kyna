@@ -15,7 +15,7 @@ mod literals;
 mod local_arrays;
 use literals::{fold_literal, Literal};
 mod native;
-pub(crate) use native::{build, export_gui, mir};
+pub(crate) use native::{build, build_wasm, export_gui, mir};
 
 #[derive(Clone, Copy)]
 enum CallWrapper {
@@ -28,12 +28,15 @@ struct Source {
     code: String,
     referenced_sites: Vec<bool>,
     call_wrappers: Vec<Option<CallWrapper>>,
+    wasm: bool,
+    host_imports: bool,
     gui: bool,
     science: bool,
     services: bool,
     direct_replies: String,
     observes_heap: bool,
     uses_error_handlers: bool,
+    futures: bool,
     private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,
     frame: Frame,
 }
@@ -118,7 +121,15 @@ fn emit_scalar_initializer(out: &mut Source, value: &Expr) {
 }
 
 fn emit_coercion(out: &mut Source, ty: Type, emit_value: impl FnOnce(&mut Source)) {
-    if matches!(ty, Type::Optional(_)) {
+    if matches!(ty, Type::U64 | Type::F32 | Type::Bytes) {
+        out.push_str("rt::coerce_union(");
+        emit_value(out);
+        write!(out, ", &[{:?}])", ty.to_string()).unwrap();
+    } else if let Type::Narrow(width) = ty {
+        out.push_str("rt::checked_width(");
+        emit_value(out);
+        write!(out, ",{},{})", width.bits, width.signed).unwrap();
+    } else if matches!(ty, Type::Optional(_)) {
         out.push_str("rt::coerce_optional(");
         emit_value(out);
         write!(out, ",{:?})", ty.to_string()).unwrap();
@@ -135,12 +146,21 @@ fn emit_coercion(out: &mut Source, ty: Type, emit_value: impl FnOnce(&mut Source
 
 fn rust_type(ty: &Type) -> &'static str {
     match ty {
-        Type::Any | Type::Optional(_) | Type::Num | Type::Func(_) | Type::Union(_) => "rt::Value",
+        Type::U64
+        | Type::F32
+        | Type::Bytes
+        | Type::Future(_)
+        | Type::Parameter(_)
+        | Type::Any
+        | Type::Optional(_)
+        | Type::Num
+        | Type::Func(_)
+        | Type::Union(_) => "rt::Value",
         Type::Null | Type::Void => "rt::Null",
         Type::Array | Type::List(_) => "rt::Array",
         Type::Char => "char",
-        Type::Object | Type::Class(_) | Type::Record(_) => "rt::Object",
-        Type::Int => "i64",
+        Type::Enum(_) | Type::Object | Type::Class(_) | Type::Record(_) => "rt::Object",
+        Type::Int | Type::Narrow(_) => "i64",
         Type::Float => "rt::Float",
         Type::Bool => "bool",
         Type::Text => "rt::Text",
@@ -148,7 +168,11 @@ fn rust_type(ty: &Type) -> &'static str {
 }
 
 fn emit(program: &Program) -> Source {
+    emit_target(program, false)
+}
+fn emit_target(program: &Program, wasm: bool) -> Source {
     let mut out = Source {
+        wasm,
         referenced_sites: vec![false; program.sites.len()],
         call_wrappers: vec![None; program.functions.len()],
         observes_heap: local_arrays::observes_heap(program),
@@ -172,7 +196,7 @@ fn emit(program: &Program) -> Source {
     // per-operation stack bookkeeping. Both paths use the same checked IR.
     out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
     out.push_str("fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n");
-    out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+    out.push_str("fn run<const TRACE: bool>() { initialize::<TRACE>(&rt::Globals::default()); }\nfn initialize<const TRACE: bool>(globals:&rt::Globals){\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;\n");
     out.frame = Frame {
         cells: program.cells.clone(),
         local_arrays: if out.observes_heap {
@@ -244,6 +268,8 @@ fn emit(program: &Program) -> Source {
         )
         .unwrap();
     }
+    let futures = out.futures;
+    writeln!(out, "const HAS_FUTURES:bool={futures};").unwrap();
     out
 }
 
@@ -251,6 +277,9 @@ impl Source {
     fn append_runtime(&mut self) {
         self.push_str("mod rt {\n");
         self.push_str(kyna_runtime::RUNTIME_SOURCE);
+        if self.host_imports {
+            self.push_str(include_str!("backend/native/wasm/host.rs.in"));
+        }
         if self.services {
             self.push_str("const SERVICE_ENTRY: Option<fn()> = Some(super::main);\n");
             self.push_str(kyna_runtime::SERVICES_ADAPTER_SOURCE);

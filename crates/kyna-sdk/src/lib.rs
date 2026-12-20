@@ -23,6 +23,13 @@ pub fn build(source: &str, output: &Path) -> Result<(), String> {
     kyna_compiler::build(source, output)
 }
 
+/// Build an import-free WebAssembly module with explicit entry points.
+pub fn build_wasm(source: &str, output: &Path, exports: &[&str]) -> Result<(), String> {
+    kyna_compiler::compile(source)
+        .map_err(|e| e.to_string())?
+        .build_wasm(output, exports)
+}
+
 pub use kyna_compiler::source::{tokenize, SourceToken};
 
 pub use kyna_compiler::{

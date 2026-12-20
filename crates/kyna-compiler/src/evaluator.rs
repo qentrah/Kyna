@@ -236,6 +236,7 @@ impl<'g> Frame<'g> {
                 body,
                 step,
             } => loop {
+                rt::loop_checkpoint(self.globals, self.depth);
                 if let Some(c) = condition {
                     if !rt::coerce::<bool>(self.expr(c)?) {
                         break;
@@ -283,6 +284,8 @@ impl<'g> Frame<'g> {
 pub(crate) fn checked(ty: Type, v: Value) -> Value {
     let valid = match ty {
         Type::Optional(_) => return rt::coerce_optional(v, &ty.to_string()),
+        Type::U64 | Type::F32 | Type::Bytes => return rt::coerce_union(v, &[ty.to_string()]),
+        Type::Narrow(w) => return rt::checked_width(v, w.bits, w.signed).into(),
         Type::Num => return rt::coerce_num(v),
         Type::Int => matches!(v, Value::Int(_)),
         Type::Char => matches!(v, Value::Char(_)),
@@ -291,7 +294,9 @@ pub(crate) fn checked(ty: Type, v: Value) -> Value {
         Type::Text => matches!(v, Value::Text(_)),
         Type::Void | Type::Null => matches!(v, Value::Null(_)),
         Type::Array | Type::List(_) => matches!(v, Value::Array(_)),
-        Type::Object | Type::Class(_) | Type::Record(_) => matches!(v, Value::Object(_)),
+        Type::Enum(_) | Type::Object | Type::Class(_) | Type::Record(_) => {
+            matches!(v, Value::Object(_))
+        }
         _ => true,
     };
     if !valid {

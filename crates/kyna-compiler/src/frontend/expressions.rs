@@ -49,8 +49,72 @@ impl Value {
     }
 
     pub fn require(self, expected: Type, at: Token<'_>) -> Result<Expr, Diagnostic> {
-        if self.ty == expected {
+        if self.ty == expected || matches!(self.ty, Type::Narrow(_)) && expected == Type::Int {
             Ok(self.expr)
+        } else if expected == Type::U64
+            && (matches!(self.expr, Expr::Int(n) if n>=0)
+                || matches!(self.ty,Type::Narrow(w) if !w.signed))
+        {
+            Ok(Expr::Builtin(
+                super::Builtin {
+                    result: Type::U64,
+                    runtime: "to_u64",
+                },
+                vec![self.boxed()],
+            ))
+        } else if expected == Type::F32
+            && self.ty == Type::Float
+            && (matches!(self.expr, Expr::Float(_))
+                || matches!(&self.expr,Expr::FloatMul(a,b) if matches!(**a,Expr::Float(-1.0)) && matches!(**b,Expr::Float(_))))
+        {
+            if matches!(self.expr,Expr::Float(n) if !(n as f32).is_finite()) {
+                return Err(at.coded("KSEM1604", "literal outside f32 range"));
+            }
+            Ok(Expr::Builtin(
+                super::Builtin {
+                    result: Type::F32,
+                    runtime: "to_f32",
+                },
+                vec![self.boxed()],
+            ))
+        } else if self.ty == Type::F32 && expected == Type::Float {
+            Ok(Expr::Builtin(
+                super::Builtin {
+                    result: Type::Float,
+                    runtime: "to_f64",
+                },
+                vec![self.expr],
+            ))
+        } else if let Type::Narrow(width) = expected {
+            if self.ty == Type::Any {
+                return Ok(Expr::UnboxValue(expected, Box::new(self.expr)));
+            }
+            if let Type::Narrow(source) = self.ty {
+                if width.contains(source) {
+                    return Ok(self.expr);
+                }
+            }
+            let literal = match &self.expr {
+                Expr::Int(n) => Some(*n),
+                Expr::Sub(a, b) if matches!(**a, Expr::Int(0)) => match **b {
+                    Expr::Int(n) => n.checked_neg(),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(n) = literal {
+                if !width.range().contains(&n) {
+                    return Err(at.coded(
+                        "KSEM1604",
+                        format!("integer literal outside {expected} range"),
+                    ));
+                }
+                return Ok(self.expr);
+            }
+            Err(at.coded(
+                "KSEM1505",
+                format!("expected {expected}, found {}", self.ty),
+            ))
         } else if let Type::Optional(inner) = expected {
             if self.ty == Type::Any {
                 Ok(Expr::UnboxValue(expected, Box::new(self.expr)))
@@ -89,6 +153,49 @@ impl Value {
     }
 
     pub(super) fn binary(self, op: Token<'_>, right: Value) -> Result<Self, Diagnostic> {
+        if matches!(self.ty, Type::U64 | Type::F32 | Type::Bytes)
+            || matches!(right.ty, Type::U64 | Type::F32 | Type::Bytes)
+        {
+            if self.ty != right.ty
+                || matches!(op.text, "&&" | "||")
+                || self.ty == Type::Bytes && !matches!(op.text, "==" | "!=")
+                || self.ty == Type::F32 && op.text == "%"
+            {
+                return Err(op.coded(
+                    "KSEM1602",
+                    "unsupported operation or mismatched operand types",
+                ));
+            }
+            let ty = self.ty;
+            let mut result =
+                Self::new(self.expr, Type::Any).binary(op, Self::new(right.expr, Type::Any))?;
+            if result.ty == Type::Any {
+                if ty == Type::U64 && op.text == "/" {
+                    return Ok(Self::new(
+                        Expr::UnboxValue(Type::Float, Box::new(result.expr)),
+                        Type::Float,
+                    ));
+                }
+                result.ty = ty;
+            }
+            return Ok(result);
+        }
+        if matches!(self.ty, Type::Narrow(_)) || matches!(right.ty, Type::Narrow(_)) {
+            if self.ty != right.ty {
+                return Err(op.coded("KSEM1602", "fixed-width operands must have the same type"));
+            }
+            let width = self.ty;
+            let result =
+                Self::new(self.expr, Type::Int).binary(op, Self::new(right.expr, Type::Int))?;
+            return if result.ty == Type::Int {
+                Ok(Self::new(
+                    Expr::UnboxValue(width, Box::new(result.boxed())),
+                    width,
+                ))
+            } else {
+                Ok(result)
+            };
+        }
         if matches!(op.text, "&&" | "||") {
             let left = Box::new(
                 self.require(Type::Bool, op)
@@ -274,6 +381,29 @@ impl<'s> Parser<'s> {
                 return Ok(Value::new(Expr::Int(i64::MIN), Type::Int));
             }
             let value = self.operand(scope)?;
+            if value.ty == Type::F32 {
+                return Ok(Value::new(
+                    Expr::Builtin(
+                        super::Builtin {
+                            result: Type::F32,
+                            runtime: "negate_single",
+                        },
+                        vec![value.expr],
+                    ),
+                    Type::F32,
+                ));
+            }
+            if let Type::Narrow(width) = value.ty {
+                if !width.signed {
+                    return Err(token.coded("KSEM1602", "cannot negate an unsigned integer"));
+                }
+                let ty = value.ty;
+                let neg = Expr::Sub(Box::new(Expr::Int(0)), Box::new(value.expr));
+                return Ok(Value::new(
+                    Expr::UnboxValue(ty, Box::new(Expr::BoxValue(Box::new(neg)))),
+                    ty,
+                ));
+            }
             if value.ty == Type::Float {
                 return Ok(Value::new(
                     Expr::FloatMul(Box::new(Expr::Float(-1.0)), Box::new(value.expr)),
@@ -343,7 +473,18 @@ impl<'s> Parser<'s> {
             return Ok(Value::new(Expr::Local(binding.slot), Type::Class(id)));
         }
         if self.take("await") {
-            return self.operand(scope);
+            let operand = self.operand(scope)?;
+            let Type::Future(id) = operand.ty else {
+                return Ok(operand);
+            };
+            let result = self.contracts.elements[id];
+            let call = Expr::Invoke(Box::new(operand.expr), Vec::new());
+            let expr = if result.dynamic() {
+                call
+            } else {
+                Expr::UnboxValue(result, Box::new(call))
+            };
+            return Ok(Value::new(expr, result).at(self.site_id(token)));
         }
         if self.take("match") {
             return self.match_value(scope);
@@ -446,9 +587,15 @@ impl<'s> Parser<'s> {
                 }
                 return Ok(Value::new(Expr::Float(float), Type::Float));
             }
-            let int = token.text.parse().map_err(|_| {
-                token.coded("KSEM1604", "integer literal outside signed 64-bit range")
-            })?;
+            if let Ok(n) = token.text.parse::<u64>() {
+                if n > i64::MAX as u64 {
+                    return Ok(Value::new(Expr::Uint(n), Type::U64));
+                }
+            }
+            let int = token
+                .text
+                .parse()
+                .map_err(|_| token.coded("KSEM1604", "integer literal exceeds the u64 range"))?;
             return Ok(Value::new(Expr::Int(int), Type::Int));
         }
         let mut name = if self.peek().text == "any" && self.next_text() == "(" {
@@ -479,6 +626,9 @@ impl<'s> Parser<'s> {
         if self.peek().text == "." {
             self.cursor += 1;
             let member = self.identifier()?;
+            if let Some(&id) = self.enums.names.get(name.text) {
+                return self.make_variant(scope, id, member);
+            }
             if let Some(id) = self.classes.id(name.text) {
                 let value = self.static_member(id, member, scope)?;
                 return Ok(value.at(self.site_id(self.previous())));
@@ -508,7 +658,7 @@ impl<'s> Parser<'s> {
                 );
             }
             let body = Expr::Builtin(
-                super::Builtin { runtime },
+                super::Builtin { runtime, result },
                 (0..params.len()).map(Expr::Local).collect(),
             );
             let fid = self.top_function_count + self.extra.len();
@@ -591,6 +741,22 @@ impl<'s> Parser<'s> {
         Ok(call)
     }
 
+    // A dynamic alias can overwrite a statically typed field or array slot.
+    // Check representable union arms again when crossing back into typed code.
+    fn checked_read(&self, expr: Expr, ty: Type, at: Token<'s>) -> Value {
+        let expr = match ty {
+            Type::Union(_) => match self.contracts.runtime_arms(ty, at) {
+                Ok(arms) => Expr::CheckUnion(arms, Box::new(expr)),
+                Err(_) => expr,
+            },
+            Type::U64 | Type::F32 | Type::Bytes | Type::Num | Type::Optional(_) => {
+                Expr::UnboxValue(ty, Box::new(expr))
+            }
+            _ => expr,
+        };
+        Value::field(expr, ty)
+    }
+
     fn postfix(&mut self, scope: &mut Scope<'s>, mut value: Value) -> Result<Value, Diagnostic> {
         loop {
             if self.cursor - self.expression_start >= 256 {
@@ -623,7 +789,7 @@ impl<'s> Parser<'s> {
                         .or_else(|| record.fields.get(member.text).map(|(t, _)| *t))
                         .ok_or_else(|| member.error("unknown object member"))?;
                     let expr = Expr::Member(Box::new(value.expr), member.text.to_owned());
-                    let mut result = Value::field(expr, ty);
+                    let mut result = self.checked_read(expr, ty, member);
                     result.method = record.methods.contains_key(member.text);
                     value = result.at(self.site_id(member));
                     continue;
@@ -643,7 +809,7 @@ impl<'s> Parser<'s> {
                 let token = self.peek();
                 let key = self.expression(scope, 0)?;
                 let index = match value.ty {
-                    Type::Array | Type::List(_) => key
+                    Type::Bytes | Type::Array | Type::List(_) => key
                         .require(Type::Int, token)
                         .map_err(|e| e.with_code("KSEM2403"))?,
                     Type::Object | Type::Record(_) => key
@@ -655,6 +821,16 @@ impl<'s> Parser<'s> {
                     }
                 };
                 self.expect("]")?;
+                if value.ty == Type::Bytes {
+                    if self.peek().text == "=" {
+                        return Err(token.coded("KSEM1505", "bytes are immutable"));
+                    }
+                    let byte = Type::Narrow(super::scope::Width::parse("u8").unwrap());
+                    let read = Expr::Index(Box::new(value.expr), Box::new(index), false);
+                    value = Value::new(Expr::UnboxValue(byte, Box::new(read)), byte)
+                        .at(self.site_id(token));
+                    continue;
+                }
                 let array = matches!(value.ty, Type::Array | Type::List(_));
                 let expr = Expr::Index(Box::new(value.expr), Box::new(index), array);
                 let element = match value.ty {
@@ -666,16 +842,7 @@ impl<'s> Parser<'s> {
                     _ => None,
                 };
                 if let Some(ty) = element {
-                    let mut item = Value::new(
-                        if ty.dynamic() && !matches!(ty, Type::Num | Type::Optional(_)) {
-                            expr
-                        } else {
-                            Expr::UnboxValue(ty, Box::new(expr))
-                        },
-                        ty,
-                    );
-                    item.field_type = Some(ty);
-                    value = item;
+                    value = self.checked_read(expr, ty, token);
                 } else {
                     value = Value::new(expr, Type::Any);
                 }

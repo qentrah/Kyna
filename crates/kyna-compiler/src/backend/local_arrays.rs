@@ -199,7 +199,7 @@ impl Usage {
                     self.observes_heap = nested.observes_heap;
                 }
             }
-            Expr::Invoke(function, args) => {
+            Expr::Invoke(function, args) | Expr::Defer(function, args) => {
                 self.expression(function);
                 self.expressions(args);
             }
@@ -238,6 +238,7 @@ impl Usage {
             Expr::At(_, inner)
             | Expr::Member(inner, _)
             | Expr::BoxValue(inner)
+            | Expr::CheckUnion(_, inner)
             | Expr::UnboxValue(_, inner)
             | Expr::Not(inner)
             | Expr::ToFloat(inner)
@@ -246,6 +247,7 @@ impl Usage {
             | Expr::SelfClosure
             | Expr::Global(_)
             | Expr::Null
+            | Expr::Uint(_)
             | Expr::Int(_)
             | Expr::Float(_)
             | Expr::Bool(_)

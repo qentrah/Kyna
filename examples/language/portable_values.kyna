@@ -1,0 +1,31 @@
+# These functions can also be exported to a WebAssembly host.
+type Rows<T> = array<array<T>>;
+
+fn first<T>(rows: Rows<T>): T {
+    return rows[0][0];
+}
+
+fn increment(n: u64): u64 {
+    return n + u64(1);
+}
+
+fn roundTrip(data: bytes): bytes {
+    return utf8Encode(utf8Decode(data));
+}
+
+fn rounded(n: f32): f32 {
+    return n + f32(1);
+}
+
+async fn decode(data: bytes): str {
+    return utf8Decode(roundTrip(data));
+}
+
+fn verify(): bool {
+    const top: u64 = 18446744073709551615;
+    const rows: Rows<u64> = [[top]];
+    const n: f32 = 16777216.0;
+    const job = schedule(decode(utf8Encode("猫")));
+    const text = await job;
+    return first(rows) == top && rounded(n) == n && text == "猫";
+}

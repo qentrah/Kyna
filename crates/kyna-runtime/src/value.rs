@@ -24,6 +24,7 @@ pub struct Closure {
     arity: usize,
     captured: Vec<usize>,
     call: Box<ClosureFn>,
+    future: std::cell::OnceCell<Rc<FutureControl>>,
 }
 pub fn closure<F: Fn(&Value, &Globals, usize, Vec<Value>) -> Value + 'static>(
     arity: usize,
@@ -34,6 +35,7 @@ pub fn closure<F: Fn(&Value, &Globals, usize, Vec<Value>) -> Value + 'static>(
         arity,
         captured,
         call: Box::new(call),
+        future: Default::default(),
     });
     track_node(WeakNode::Closure(Rc::downgrade(&c)));
     Value::Closure(c)
@@ -55,6 +57,9 @@ pub type Callable = fn(&Globals, usize, Vec<Value>) -> Value;
 pub enum Value {
     Null(Null),
     Int(i64),
+    Uint(u64),
+    Single(f32),
+    Bytes(Rc<[u8]>),
     Char(char),
     Float(Float),
     Bool(bool),
@@ -105,6 +110,9 @@ impl PartialEq for Value {
     fn eq(&self, rhs: &Self) -> bool {
         match (self, rhs) {
             (Self::Null(_), Self::Null(_)) => true,
+            (Self::Uint(a), Self::Uint(b)) => a == b,
+            (Self::Single(a), Self::Single(b)) => a == b,
+            (Self::Bytes(a), Self::Bytes(b)) => a == b,
             (Self::Int(a), Self::Int(b)) => a == b,
             (Self::Float(a), Self::Float(b)) => a == b,
             (Self::Int(a), Self::Float(b)) => a == b,
@@ -126,6 +134,9 @@ impl Value {
     pub fn name(&self) -> &str {
         match self {
             Self::Null(_) => "null",
+            Self::Uint(_) => "u64",
+            Self::Single(_) => "f32",
+            Self::Bytes(_) => "bytes",
             Self::Int(_) => "int",
             Self::Char(_) => "char",
             Self::Float(_) => "float",
@@ -133,6 +144,7 @@ impl Value {
             Self::Text(_) => "str",
             Self::Array(_) => "array",
             Self::Object(o) => o.1.as_ref().map_or("object", |c| c.name.as_ref()),
+            Self::Closure(c) if c.future.get().is_some() => "Future",
             Self::Closure(..) | Self::Function(..) | Self::Bound(..) => "func",
         }
     }
@@ -144,6 +156,9 @@ impl Value {
     ) -> fmt::Result {
         match self {
             Self::Null(v) => Display::fmt(v, f),
+            Self::Uint(v) => Display::fmt(v,f),
+            Self::Single(v) => Display::fmt(v,f),
+            Self::Bytes(v) => write!(f,"{v:?}"),
             Self::Int(v) => Display::fmt(v, f),
             Self::Char(c) => Display::fmt(c, f),
             Self::Float(v) => Display::fmt(v, f),
@@ -261,8 +276,35 @@ pub fn coerce<T: FromValue>(v: Value) -> T {
 }
 
 pub fn coerce_num(value: Value) -> Value {
-    if !matches!(value, Value::Int(_) | Value::Float(_)) {
+    if !matches!(value, Value::Int(_) | Value::Float(_) | Value::Uint(_) | Value::Single(_)) {
         fail("KRT2200", &format!("expected 'num', got '{}'", value.name()));
+    }
+    value
+}
+
+pub fn coerce_union(value: Value, arms: &[impl AsRef<str>]) -> Value {
+    let actual = match &value {
+        Value::Object(_) => "object",
+        _ => value.name(),
+    };
+    if !arms.iter().any(|arm| {
+        let arm = arm.as_ref();
+        if let Value::Int(n) = &value {
+            match arm {
+                "i8" => return i8::try_from(*n).is_ok(),
+                "i16" => return i16::try_from(*n).is_ok(),
+                "i32" => return i32::try_from(*n).is_ok(),
+                "u8" => return u8::try_from(*n).is_ok(),
+                "u16" => return u16::try_from(*n).is_ok(),
+                "u32" => return u32::try_from(*n).is_ok(),
+                _ => {}
+            }
+        }
+        arm == "any" || arm == actual ||
+            (arm == "num" && matches!(value, Value::Int(_) | Value::Float(_) | Value::Uint(_) | Value::Single(_)))
+    }) {
+        let expected = arms.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(" | ");
+        fail("KRT2200", &format!("expected '{expected}', got '{}'", value.name()));
     }
     value
 }
@@ -274,7 +316,7 @@ pub fn coerce_optional(value: Value, expected: &str) -> Value {
     };
     if !matches!(value, Value::Null(_))
         && expected.strip_suffix('?') != Some(actual)
-        && !(expected == "num?" && matches!(value, Value::Int(_) | Value::Float(_)))
+        && !(expected == "num?" && matches!(value, Value::Int(_) | Value::Float(_) | Value::Uint(_) | Value::Single(_)))
     {
         fail("KRT2200", &format!("expected '{expected}', got '{}'", value.name()));
     }
@@ -325,12 +367,16 @@ pub fn user_error(v: Value) -> Null {
 
 pub fn as_float(x: &Value) -> Float {
     match x {
+        Value::Uint(x) => Float(*x as f64),
+        Value::Single(x) => Float((*x).into()),
         Value::Int(x) => Float(*x as f64),
         Value::Float(x) => *x,
         _ => fail("KRT2200", "operator requires numeric operands"),
     }
 }
 pub fn dynamic_add(a: Value, b: Value) -> Value {
+    if let (Value::Uint(x),Value::Uint(y))=(&a,&b){return Value::Uint(x.checked_add(*y).unwrap_or_else(||numeric_range("u64")));}
+    if let (Value::Single(x),Value::Single(y))=(&a,&b){return Value::Single(x+y);}
     match (&a, &b) {
         (Value::Text(prefix), Value::Int(n)) => Value::Text(text_with_prefix(prefix, n)),
         (Value::Text(_), _) | (_, Value::Text(_)) => Value::Text(format!("{a}{b}").into()),
@@ -339,6 +385,8 @@ pub fn dynamic_add(a: Value, b: Value) -> Value {
     }
 }
 pub fn dynamic_sub(a: Value, b: Value) -> Value {
+    if let (Value::Uint(x),Value::Uint(y))=(&a,&b){return Value::Uint(x.checked_sub(*y).unwrap_or_else(||numeric_range("u64")));}
+    if let (Value::Single(x),Value::Single(y))=(&a,&b){return Value::Single(x-y);}
     if let (Value::Int(x), Value::Int(y)) = (&a, &b) {
         subtract(*x, *y).into()
     } else {
@@ -346,6 +394,8 @@ pub fn dynamic_sub(a: Value, b: Value) -> Value {
     }
 }
 pub fn dynamic_mul(a: Value, b: Value) -> Value {
+    if let (Value::Uint(x),Value::Uint(y))=(&a,&b){return Value::Uint(x.checked_mul(*y).unwrap_or_else(||numeric_range("u64")));}
+    if let (Value::Single(x),Value::Single(y))=(&a,&b){return Value::Single(x*y);}
     if let (Value::Int(x), Value::Int(y)) = (&a, &b) {
         multiply(*x, *y).into()
     } else {
@@ -353,9 +403,11 @@ pub fn dynamic_mul(a: Value, b: Value) -> Value {
     }
 }
 pub fn dynamic_div(a: Value, b: Value) -> Value {
+    if let (Value::Single(x),Value::Single(y))=(&a,&b){return Value::Single(x/y);}
     divide(as_float(&a), as_float(&b)).into()
 }
 pub fn dynamic_rem(a: Value, b: Value) -> Value {
+    if let (Value::Uint(x),Value::Uint(y))=(&a,&b){return Value::Uint(x.checked_rem(*y).unwrap_or_else(||fail("KRT2201","remainder by zero")));}
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         remainder(x, y).into()
     } else {
@@ -366,6 +418,8 @@ pub fn dynamic_rem(a: Value, b: Value) -> Value {
 impl PartialOrd for Value {
     fn partial_cmp(&self, b: &Self) -> Option<Ordering> {
         match (self, b) {
+            (Value::Uint(x), Value::Uint(y)) => x.partial_cmp(y),
+            (Value::Single(x), Value::Single(y)) => x.partial_cmp(y),
             (Value::Int(x), Value::Int(y)) => x.partial_cmp(y),
             (Value::Int(x), Value::Float(y)) => x.partial_cmp(y),
             (Value::Float(x), Value::Int(y)) => x.partial_cmp(y),
@@ -377,7 +431,7 @@ impl PartialOrd for Value {
 
 /// Each executable session owns its globals and associated native callbacks.
 #[derive(Clone, Default)]
-pub struct Globals(Rc<RefCell<Vec<Option<Value>>>>);
+pub struct Globals(Rc<RefCell<Vec<Option<Value>>>>, Rc<RefCell<std::collections::VecDeque<Value>>>, Rc<RefCell<Option<Rc<FutureControl>>>>);
 impl Globals {
     /// Create an embedded closure which can only run against these global bindings.
     pub fn session_closure<F>(&self, arity:usize, captured: Vec<usize>, call:F) -> Value

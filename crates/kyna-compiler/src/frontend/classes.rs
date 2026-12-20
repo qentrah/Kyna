@@ -38,7 +38,7 @@ struct Field {
 
 impl Field {
     fn read(&self, expr: Expr) -> Value {
-        if self.initialized {
+        if self.initialized || matches!(self.ty, Type::Parameter(_)) {
             return Value::field(expr, self.ty);
         }
         // Uninitialized fields preserve their runtime null until assigned.
@@ -63,23 +63,39 @@ struct Class<'s> {
 pub(super) struct Classes<'s> {
     names: HashMap<&'s str, usize>,
     classes: Vec<Class<'s>>,
+    templates: HashMap<usize, Vec<usize>>,
+    specialization_depth: usize,
+    instances: HashMap<(usize, Vec<Type>), usize>,
 }
 
 impl<'s> Classes<'s> {
     pub fn collect(tokens: &[Token<'s>]) -> Result<Self, Diagnostic> {
         let mut declarations = Self::default();
-        for pair in tokens.windows(2) {
+        for (offset, pair) in tokens.windows(2).enumerate() {
             if pair[0].text == "class" {
                 let id = declarations.classes.len();
                 if declarations.names.insert(pair[1].text, id).is_some() {
                     return Err(pair[1].error("duplicate class declaration"));
+                }
+                if tokens.get(offset + 2).is_some_and(|t| t.text == "<") {
+                    declarations.templates.insert(id, Vec::new());
                 }
                 declarations.classes.push(Class::default());
             }
         }
         Ok(declarations)
     }
-    pub(super) fn name(&self, id: usize) -> &str {
+    pub(super) fn arguments(&self, id: usize) -> Option<&[Type]> {
+        self.instances
+            .iter()
+            .find_map(|((_, args), &i)| (i == id).then_some(args.as_slice()))
+    }
+    pub(super) fn name(&self, id: usize) -> &'s str {
+        let id = self
+            .instances
+            .iter()
+            .find_map(|((base, _), &i)| (i == id).then_some(*base))
+            .unwrap_or(id);
         self.names
             .iter()
             .find_map(|(&name, &index)| (index == id).then_some(name))
@@ -122,7 +138,7 @@ impl Class<'_> {
         }
         record.fields.iter().all(|(name, (ty, optional))| {
             self.fields.get(name.as_str()).map_or(*optional, |f| {
-                f.access == Access::Public && f.global.is_none() && contracts.fits(f.ty, *ty)
+                f.access == Access::Public && f.global.is_none() && f.ty == *ty
             })
         }) && record.methods.iter().all(|(name, id)| {
             self.methods.get(name.as_str()).is_some_and(|m| {
@@ -137,6 +153,91 @@ impl Class<'_> {
 }
 
 impl<'s> Parser<'s> {
+    // Generic methods share one boxed implementation. Each instantiation
+    // has its own nominal identity and substituted public member signatures.
+    fn specialize_class(
+        &mut self,
+        base: usize,
+        args: &[Type],
+        id: usize,
+        at: Token<'s>,
+    ) -> Result<(), Diagnostic> {
+        let params = &self.classes.templates[&base];
+        if params.len() != args.len() {
+            return Err(at.coded("KSEM1502", "incorrect number of class type arguments"));
+        }
+        let mut bindings = HashMap::new();
+        for (&param, &ty) in params.iter().zip(args) {
+            let (_, bound) = self.contracts.parameters[&param];
+            if ty == Type::Void
+                || bound != Type::Any && (ty == Type::Any || !self.contracts.fits(ty, bound))
+            {
+                return Err(at.coded("KSEM1505", "class type argument violates its constraint"));
+            }
+            bindings.insert(param, ty);
+        }
+        let mut class = self.classes.classes[base].clone();
+        for field in class.fields.values_mut() {
+            field.ty = self.substitute(field.ty, &bindings, at)?;
+        }
+        for method in class.methods.values_mut() {
+            for (_, ty) in &mut method.params {
+                *ty = self.substitute(*ty, &bindings, at)?;
+            }
+            method.result = self.substitute(method.result, &bindings, at)?;
+        }
+        self.classes.classes[id] = class;
+        Ok(())
+    }
+
+    pub(super) fn class_reference(
+        &mut self,
+        name: Token<'s>,
+        depth: usize,
+    ) -> Result<usize, Diagnostic> {
+        let base = self
+            .classes
+            .id(name.text)
+            .ok_or_else(|| name.error("unknown class"))?;
+        if !self.classes.templates.contains_key(&base) {
+            return Ok(base);
+        }
+        self.expect("<")?;
+        let mut args = Vec::new();
+        loop {
+            args.push(self.nested_type(depth + 1)?);
+            if self.take(">") {
+                break;
+            }
+            self.expect(",")?;
+        }
+        self.class_instance(base, args, name)
+    }
+    pub(super) fn class_instance(
+        &mut self,
+        base: usize,
+        args: Vec<Type>,
+        name: Token<'s>,
+    ) -> Result<usize, Diagnostic> {
+        let key = (base, args);
+        if let Some(&id) = self.classes.instances.get(&key) {
+            return Ok(id);
+        }
+        let id = self.classes.classes.len();
+        self.classes.classes.push(Class::default());
+        self.classes.instances.insert(key.clone(), id);
+        if self.classes.classes[base].defined {
+            if self.classes.specialization_depth >= 24 {
+                return Err(name.coded("KSEM1501", "generic class expansion exceeds 24 levels"));
+            }
+            self.classes.specialization_depth += 1;
+            let result = self.specialize_class(base, &key.1, id, name);
+            self.classes.specialization_depth -= 1;
+            result?;
+        }
+        Ok(id)
+    }
+
     pub(super) fn class_declaration(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         let mut static_initializers = Vec::new();
         let mut final_class = false;
@@ -160,12 +261,20 @@ impl<'s> Parser<'s> {
         self.expect("class")?;
         let name = self.identifier()?;
         let id = self.classes.id(name.text).expect("class was indexed");
+        let generic = self.classes.templates.contains_key(&id);
+        if generic {
+            let params = self.generic_parameters()?;
+            self.classes.templates.insert(id, params);
+        }
         let mut class = if self.take("extends") {
             let parent = self.identifier()?;
             let base = self
                 .classes
                 .id(parent.text)
                 .ok_or_else(|| parent.error("unknown parent class"))?;
+            if self.classes.templates.contains_key(&base) {
+                return Err(parent.error("generic base classes are not supported"));
+            }
             if !self.classes.classes[base].defined {
                 return Err(parent.error("parent class must be defined before its subclass"));
             }
@@ -209,6 +318,11 @@ impl<'s> Parser<'s> {
                     _ => break,
                 }
                 self.cursor += 1;
+            }
+            if generic && static_method {
+                return Err(self
+                    .peek()
+                    .error("generic classes require instance members"));
             }
             let is_method = self.take("fn") || self.take("func");
             if is_method || self.peek().text == "init" {
@@ -345,6 +459,18 @@ impl<'s> Parser<'s> {
         let end = self.cursor;
         class.defined = true;
         self.classes.classes[id] = class.clone();
+        if generic {
+            let pending: Vec<_> = self
+                .classes
+                .instances
+                .iter()
+                .filter(|((base, _), _)| *base == id)
+                .map(|((_, args), &instance)| (args.clone(), instance))
+                .collect();
+            for (args, instance) in pending {
+                self.specialize_class(id, &args, instance, name)?;
+            }
+        }
         self.owner = Some(id);
         for method in class
             .methods
@@ -393,6 +519,7 @@ impl<'s> Parser<'s> {
         }
         self.result = None;
         self.owner = None;
+        self.interfaces.substitutions.clear();
         self.cursor = end;
         Ok(static_initializers)
     }
@@ -424,10 +551,7 @@ impl<'s> Parser<'s> {
 
     pub(super) fn construct(&mut self, scope: &mut Scope<'s>) -> Result<Value, Diagnostic> {
         let name = self.identifier()?;
-        let id = self
-            .classes
-            .id(name.text)
-            .ok_or_else(|| name.error("unknown class"))?;
+        let id = self.class_reference(name, 0)?;
         let class = &self.classes.classes[id];
         if !class.defined {
             return Err(name.error("class must be defined before construction"));
@@ -461,7 +585,17 @@ impl<'s> Parser<'s> {
                 return Err(name.error("inaccessible constructor"));
             }
             let mut typed = vec![Expr::Local(slot)];
-            typed.extend(self.method_args(&init, args, name)?);
+            let values = self.method_args(&init, args, name)?;
+            let original = &self.classes.classes[init.owner].methods["init"];
+            for ((value, (_, ty)), (_, formal)) in
+                values.into_iter().zip(&init.params).zip(&original.params)
+            {
+                typed.push(if matches!(formal, Type::Parameter(_)) {
+                    Value::new(value, *ty).boxed()
+                } else {
+                    value
+                });
+            }
             stmts.push(Stmt::Eval(Expr::Call(init.id, typed)));
         } else if !args.is_empty() {
             return Err(name.error("default constructor takes no arguments"));

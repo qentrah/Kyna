@@ -10,6 +10,7 @@ fn service_value(data: ServiceData) -> Value {
         ServiceData::Number(n) => n
             .as_i64()
             .map(Value::Int)
+            .or_else(|| n.as_u64().map(Value::Uint))
             .unwrap_or_else(|| Float(n.as_f64().unwrap()).into()),
         ServiceData::String(s) => Value::Text(s.into()),
         ServiceData::Array(v) => array(v.into_iter().map(service_value).collect()).into(),
@@ -39,6 +40,19 @@ pub fn service_xml_stringify(o: Object) -> Text {
 
 fn service_request(url: Text, options: Object) -> kyna_services::Result<Object> {
     let data = kyna_services::fetch(&url, &service_data(&options.into())?)?;
+    Ok(service_fetch_response(data))
+}
+pub fn service_fetch_url_async(g: &Globals, d: usize, url: Text) -> Value {
+    service_fetch_async(g, d, url, object(vec![]))
+}
+pub fn service_fetch_async(g: &Globals, _depth: usize, url: Text, options: Object) -> Value {
+    let url = url.to_string();
+    let options = service_data(&options.into());
+    io_task(g, move || kyna_services::fetch(&url, &options?), |result| {
+        service_fetch_response(service_result(result)).into()
+    })
+}
+fn service_fetch_response(data: ServiceData) -> Object {
     let body: Text = data["__kynaResponseBody"].as_str().unwrap().into();
     let response = Object::from_value(service_value(data));
     let text = body.clone();
@@ -49,7 +63,7 @@ fn service_request(url: Text, options: Object) -> kyna_services::Result<Object> 
     });
     response.0.borrow_mut().insert("text".into(), read_text);
     response.0.borrow_mut().insert("json".into(), read_json);
-    Ok(response)
+    response
 }
 pub fn service_fetch_url(url: Text) -> Object {
     service_fetch(url, object(vec![]))

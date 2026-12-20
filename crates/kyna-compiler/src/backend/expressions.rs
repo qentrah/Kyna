@@ -78,6 +78,11 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str("])");
         }
         Expr::BoxValue(e) => emit_boxed(out, e),
+        Expr::CheckUnion(arms, e) => {
+            out.push_str("rt::coerce_union(");
+            emit_expr(out, e);
+            write!(out, ", &{arms:?})").unwrap();
+        }
         Expr::UnboxValue(ty, e) => {
             if let Expr::Global(id) = e.as_ref() {
                 if out
@@ -129,6 +134,15 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.call_wrappers[*id] = Some(CallWrapper::Value);
             write!(out, "func{id}::<TRACE>()").unwrap();
         }
+        Expr::Defer(f, args) => {
+            out.futures = true;
+            out.uses_error_handlers = true;
+            out.push_str("rt::defer_call(globals,");
+            emit_expr(out, f);
+            out.push_str(",vec![");
+            emit_list(out, args);
+            out.push_str("])");
+        }
         Expr::Invoke(f, args) => {
             if let Expr::Global(slot) = f.as_ref() {
                 if let Some(id) = out.private_scalars.get(slot).and_then(|b| b.fixed_function) {
@@ -153,6 +167,7 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             BinaryOp::Div => emit_binary(out, "dynamic_div", a, b),
             BinaryOp::Rem => emit_binary(out, "dynamic_rem", a, b),
         },
+        Expr::Uint(n) => write!(out, "rt::Value::Uint({n}u64)").unwrap(),
         Expr::Char(c) => write!(out, "{c:?}").unwrap(),
         Expr::Int(_) | Expr::Bool(_) => unreachable!("literals are emitted above"),
         Expr::Text(value) => write!(out, "rt::Text::from({value:?})").unwrap(),
@@ -211,6 +226,46 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
                     }
                     return;
                 }
+            }
+            let deferred = builtin.runtime.ends_with("_async");
+            out.uses_error_handlers |= deferred || builtin.runtime == "delay";
+            if out.wasm
+                && (builtin.gui()
+                    || ["service_", "ml_", "geometry_"]
+                        .iter()
+                        .any(|prefix| builtin.runtime.starts_with(prefix))
+                    || matches!(
+                        builtin.runtime,
+                        "read_file"
+                            | "write_file"
+                            | "file_exists"
+                            | "remove_path"
+                            | "create_directory"
+                            | "list_directory"
+                            | "read_file_async"
+                            | "write_file_async"
+                    ))
+            {
+                out.host_imports = true;
+
+                let call = if deferred {
+                    "host_future(globals,"
+                } else {
+                    "host_call("
+                };
+                let name = builtin
+                    .runtime
+                    .strip_suffix("_async")
+                    .unwrap_or(builtin.runtime);
+                emit_coercion(out, builtin.result, |out| {
+                    write!(out, "rt::{call}{name:?},vec![").unwrap();
+                    for arg in args {
+                        emit_boxed(out, arg);
+                        out.push(',');
+                    }
+                    out.push_str("])");
+                });
+                return;
             }
             out.gui |= builtin.gui();
             out.services |= builtin.runtime.starts_with("service_");

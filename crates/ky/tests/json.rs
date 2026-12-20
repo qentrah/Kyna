@@ -8,6 +8,8 @@ fn native_and_interactive_json_preserve_errors_and_existing_file() {
     let source = format!(
         r#"
 const path = {path};
+const maximum: u64 = jsonParse("18446744073709551615");
+if (jsonStringify(maximum) != "18446744073709551615") {{ error("unsigned precision lost"); }}
 const shared = jsonParse("{{\"z\":null,\"a\":\"猫\"}}");
 writeJsonFile(path, [shared, shared]);
 var cycle: array = [];

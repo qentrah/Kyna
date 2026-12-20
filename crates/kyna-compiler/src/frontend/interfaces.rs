@@ -1,7 +1,7 @@
 //! Resolve structural interface instances with their declared type arguments.
 use super::lexer::Token;
 use super::parser::Parser;
-use super::{Diagnostic, Type};
+use super::{Diagnostic, Expr, Type};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Default, PartialEq)]
@@ -54,7 +54,7 @@ pub(super) struct Interfaces<'s> {
     visiting: HashSet<&'s str>,
 }
 impl<'s> Interfaces<'s> {
-    pub(super) fn name(&self, id: usize) -> Option<(&str, &[Type])> {
+    pub(super) fn name(&self, id: usize) -> Option<(&'s str, &[Type])> {
         self.instances
             .iter()
             .find_map(|((name, args), &index)| (index == id).then_some((*name, args.as_slice())))
@@ -128,7 +128,7 @@ impl<'s> Parser<'s> {
         }
         self.instantiate_interface(name, args)
     }
-    fn instantiate_interface(
+    pub(super) fn instantiate_interface(
         &mut self,
         name: Token<'s>,
         args: Vec<Type>,
@@ -230,7 +230,18 @@ impl<'s> Parser<'s> {
         self.interfaces.instances.insert((name.text, args), id);
         Ok(id)
     }
-    pub(super) fn check_record(&self, actual: usize, expected: usize) -> Result<(), String> {
+    pub(super) fn check_record(
+        &self,
+        actual: usize,
+        expected: usize,
+        mut expr: &Expr,
+    ) -> Result<(), String> {
+        while let Expr::At(_, inner) | Expr::BoxValue(inner) = expr {
+            expr = inner;
+        }
+        // A fresh literal can adopt its destination's field types. An alias
+        // retains a second writable view, so both must agree on each field.
+        let fresh = matches!(expr, Expr::Object(_));
         let left = &self.interfaces.records[actual];
         let right = &self.interfaces.records[expected];
         if !right.calls.iter().all(|sig| left.calls.contains(sig)) {
@@ -241,7 +252,7 @@ impl<'s> Parser<'s> {
                 return Err("incompatible index signature".into());
             }
             for (name, &(ty, _)) in &left.fields {
-                if !self.contracts.fits(ty, element) {
+                if !self.contracts.fits(ty, element) || (!fresh && ty != element) {
                     return Err(format!("field '{name}' expected {element}, found {ty}"));
                 }
             }
@@ -267,9 +278,22 @@ impl<'s> Parser<'s> {
                 return Err(format!("required field '{name}' is optional"));
             }
             if let (Type::Record(a), Type::Record(b)) = (*ty, *expected) {
-                self.check_record(a, b)
+                if !fresh && self.interfaces.records[a] != self.interfaces.records[b] {
+                    return Err(format!(
+                        "field '{name}' has an incompatible writable record type"
+                    ));
+                }
+                let nested = match expr {
+                    Expr::Object(fields) => fields
+                        .iter()
+                        .find(|(key, _)| key == name)
+                        .map(|(_, v)| v)
+                        .unwrap_or(expr),
+                    _ => expr,
+                };
+                self.check_record(a, b, nested)
                     .map_err(|reason| format!("in field '{name}', {reason}"))?;
-            } else if !self.contracts.fits(*ty, *expected) {
+            } else if !self.contracts.fits(*ty, *expected) || (!fresh && ty != expected) {
                 return Err(format!("field '{name}' expected {expected}, found {ty}"));
             }
         }

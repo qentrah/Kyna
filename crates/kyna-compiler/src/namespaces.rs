@@ -17,6 +17,8 @@ pub fn members(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
         ],
         "fs" => &[
             ("read", "readFile"),
+            ("readAsync", "readFileAsync"),
+            ("writeAsync", "writeFileAsync"),
             ("write", "writeFile"),
             ("exists", "fileExists"),
             ("remove", "removePath"),
@@ -51,6 +53,7 @@ pub fn members(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
             ("json", "httpJson"),
             ("redirect", "httpRedirect"),
             ("fetch", "fetch"),
+            ("fetchAsync", "fetchAsync"),
             ("tryFetch", "fetchResult"),
         ],
         "json" => &[("parse", "jsonParse"), ("stringify", "jsonStringify")],

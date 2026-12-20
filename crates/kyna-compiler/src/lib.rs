@@ -93,6 +93,10 @@ impl CheckedProgram {
         backend::export_gui(&self.0, directory)
     }
 
+    pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), String> {
+        backend::build_wasm(&self.0, output, exports)
+    }
+
     pub fn build(&self, output: &Path) -> Result<(), String> {
         backend::build(&self.0, output)
     }

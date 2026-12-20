@@ -43,6 +43,10 @@ impl serde::Serialize for JsonValue<'_> {
             Value::Null(_) => serializer.serialize_unit(),
             Value::Char(c) => serializer.serialize_char(*c),
             Value::Text(s) => serializer.serialize_str(s),
+            Value::Uint(i) => serializer.serialize_u64(*i),
+            Value::Single(n) if n.is_finite() => serializer.serialize_f32(*n),
+            Value::Single(_) => Err(S::Error::custom("JSON cannot encode a non-finite number")),
+            Value::Bytes(b) => serializer.serialize_bytes(b),
             Value::Int(i) => serializer.serialize_i64(*i),
             Value::Float(f) if f.0.is_finite() => serializer.serialize_f64(f.0),
             Value::Float(_) => Err(S::Error::custom("JSON cannot encode a non-finite number")),
@@ -97,7 +101,7 @@ impl<'de> serde::Deserialize<'de> for Value {
             fn visit_u64<E>(self, n: u64) -> Result<Value, E> {
                 Ok(i64::try_from(n)
                     .map(Value::Int)
-                    .unwrap_or_else(|_| Float(n as f64).into()))
+                    .unwrap_or(Value::Uint(n)))
             }
             fn visit_f64<E>(self, f: f64) -> Result<Value, E> {
                 Ok(Float(f).into())
@@ -185,7 +189,7 @@ mod json_tests {
             panic!()
         };
         assert!(matches!(array_get(items.clone(), 3), Value::Int(i64::MAX)));
-        assert!(matches!(array_get(items, 4), Value::Float(_)));
+        assert!(matches!(array_get(items, 4), Value::Uint(u64::MAX)));
     }
 
     #[test]

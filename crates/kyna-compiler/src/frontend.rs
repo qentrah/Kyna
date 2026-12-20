@@ -1,6 +1,7 @@
 //! Checked operations, resolved bindings and control flow for native code generation.
 mod builtins;
 mod declarations;
+mod enums;
 mod expressions;
 pub use declarations::Declaration;
 mod loops;
@@ -10,6 +11,7 @@ mod branches;
 mod classes;
 mod closures;
 mod contracts;
+mod generics;
 mod inspection;
 mod interfaces;
 pub use inspection::IdentifierType;
@@ -115,6 +117,7 @@ pub enum Stmt {
 pub enum Expr {
     At(usize, Box<Expr>),
     Int(i64),
+    Uint(u64),
     Char(char),
     Global(usize),
     Block(Vec<Stmt>, Box<Expr>),
@@ -127,11 +130,13 @@ pub enum Expr {
     Member(Box<Expr>, String),
     BoxValue(Box<Expr>),
     UnboxValue(Type, Box<Expr>),
+    CheckUnion(Vec<String>, Box<Expr>),
     DynamicBinary(BinaryOp, Box<Expr>, Box<Expr>),
     Function(usize),
     SelfClosure,
     Closure(Box<Function>, Vec<(usize, usize)>),
     Invoke(Box<Expr>, Vec<Expr>),
+    Defer(Box<Expr>, Vec<Expr>),
     FloatAdd(Box<Expr>, Box<Expr>),
     FloatSub(Box<Expr>, Box<Expr>),
     FloatMul(Box<Expr>, Box<Expr>),

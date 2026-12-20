@@ -15,6 +15,13 @@ macro_rules! functions {
 pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Value {
     #[cfg(feature = "interactive")]
     if name.starts_with("service_") || name.starts_with("geometry_") || name.starts_with("ml_") {
+        if name == "service_fetch_url_async" {
+            return rt::service_fetch_url_async(g, d, rt::coerce(args.into_iter().next().unwrap()));
+        }
+        if name == "service_fetch_async" {
+            let [url, options] = args.try_into().unwrap_or_else(|_| unreachable!());
+            return rt::service_fetch_async(g, d, rt::coerce(url), rt::coerce(options));
+        }
         return functions!(name,args;
             service_json_parse(s),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
             service_toml_parse(s),service_toml_stringify(o),service_xml_parse(s),service_xml_stringify(o),
@@ -60,6 +67,19 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
             gui_set_checked(h,v),gui_panel(p),gui_set_text(h,t),gui_read(h),gui_icon(p),gui_unsubscribe(h),gui_draw(p,pts,c),gui_run(),gui_quit());
     }
     match name {
+        "yield_task" => return rt::yield_task(g, d).into(),
+        "read_file_async" => {
+            return rt::read_file_async(g, d, rt::coerce(args.into_iter().next().unwrap()))
+        }
+        "write_file_async" => {
+            let [p, s] = args.try_into().unwrap_or_else(|_| unreachable!());
+            return rt::write_file_async(g, d, rt::coerce(p), rt::coerce(s));
+        }
+        "delay" => return rt::delay(g, d, rt::coerce(args.into_iter().next().unwrap())),
+        "schedule" => return rt::schedule(g, d, args.into_iter().next().unwrap()),
+        "cancel" => return rt::cancel(g, d, args.into_iter().next().unwrap()).into(),
+        "run_next" => return rt::run_next(g, d).into(),
+        "run_tasks" => return rt::run_tasks(g, d).into(),
         "log" => return rt::log(args).into(),
         "array_concat" => return rt::array_concat(args).into(),
         "array_map" | "array_filter" | "array_find" | "array_any" | "array_all" | "sort_with"
@@ -92,6 +112,7 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
         _ => (),
     }
     functions!(name,args;
+        utf8_encode(s),utf8_decode(b),bytes_from_array(a),bytes_to_array(b),to_u64(v),to_i64(v),to_f32(v),to_f64(v),negate_single(v),
         array_push(a,v),array_last(a),array_get(a,i),array_set(a,i,v),array_contains(a,v),array_index(a,v),
         array_clear(a),array_reverse(a),array_join_plain(a),array_join(a,s),array_copy(a),array_tail(a,s),array_slice(a,s,e),
         value_len(v),type_of(v),to_string(v),float_sqrt(v),int_div(a,b),user_error(v),text_contains(s,n),text_find(s,n),text_tail(s,i),

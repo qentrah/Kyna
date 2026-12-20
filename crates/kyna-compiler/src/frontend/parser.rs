@@ -6,6 +6,8 @@ use super::{Diagnostic, Function, Program, Stmt};
 use std::collections::HashMap;
 
 struct Signature {
+    future: Option<Type>,
+    generic: Vec<usize>,
     declaration: usize,
     id: usize,
     params: Vec<Type>,
@@ -26,6 +28,7 @@ pub(super) struct Parser<'s> {
     pub(super) builtin_values: HashMap<&'s str, (usize, usize)>,
     pub(super) result: Option<Type>,
     pub(super) interfaces: super::interfaces::Interfaces<'s>,
+    pub(super) enums: super::enums::Enums<'s>,
     pub(super) classes: Classes<'s>,
     pub(super) owner: Option<usize>,
     pub(super) extra: Vec<Option<Function>>,
@@ -51,6 +54,7 @@ pub(super) fn program<'s>(
     let mut p = Parser {
         index: types.is_some().then(Default::default),
         interfaces,
+        enums: Default::default(),
         classes,
         owner: None,
         extra: Vec::new(),
@@ -78,6 +82,8 @@ pub(super) fn program<'s>(
         p.signatures.insert(
             &host.name,
             Signature {
+                future: None,
+                generic: Vec::new(),
                 declaration: usize::MAX,
                 id,
                 params: host.params.clone(),
@@ -90,19 +96,46 @@ pub(super) fn program<'s>(
     // Read top-level signatures before resolving bodies, including mutual recursion.
     let mut braces = 0usize;
     while !p.peek().text.is_empty() {
-        if braces == 0 && p.take("type") {
+        let asynchronous =
+            braces == 0 && p.peek().text == "async" && matches!(p.next_text(), "fn" | "func");
+        if asynchronous {
+            p.cursor += 1;
+        }
+        if braces == 0 && p.take("enum") {
+            p.enum_declaration()?;
+        } else if braces == 0 && p.take("type") {
             p.type_alias()?;
         } else if braces == 0 && p.starts_named_function() {
             p.cursor += 1;
-            let (name, params, result, _) = p.signature()?;
+            let (name, params, result, inferred) = p.top_signature()?;
+            let generic: Vec<_> = p
+                .interfaces
+                .substitutions
+                .values()
+                .filter_map(|ty| {
+                    if let Type::Parameter(id) = ty {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if asynchronous && (inferred || !generic.is_empty()) {
+                return Err(name.error("async functions require a concrete explicit return type"));
+            }
+            let future = asynchronous.then(|| p.contracts.future(result));
+            p.interfaces.substitutions.clear();
             let id = p.signatures.len();
-            let signature_id = p
-                .contracts
-                .signature(params.iter().map(|(_, t)| *t).collect(), result);
+            let signature_id = p.contracts.signature(
+                params.iter().map(|(_, t)| *t).collect(),
+                future.unwrap_or(result),
+            );
             if p.signatures
                 .insert(
                     name.text,
                     Signature {
+                        future,
+                        generic,
                         declaration: name.start,
                         id,
                         params: params.into_iter().map(|(_, ty)| ty).collect(),
@@ -148,6 +181,9 @@ pub(super) fn program<'s>(
     let mut includes = Vec::new();
     while !p.peek().text.is_empty() {
         let start = p.cursor;
+        if p.peek().text == "async" && matches!(p.next_text(), "fn" | "func") {
+            p.cursor += 1;
+        }
         if p.peek().text == "include"
             && p.next_text()
                 .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '"')
@@ -173,16 +209,27 @@ pub(super) fn program<'s>(
             p.expect(";")?;
         } else if p.take("type") {
             let name = p.identifier()?;
-            p.expect("=")?;
-            let _ = p.type_name()?;
-            p.expect(";")?;
-            debug_assert!(p.contracts.aliases.contains_key(name.text));
+            if p.contracts.generic_aliases.contains_key(name.text) {
+                while !p.take(";") {
+                    if p.peek().text.is_empty() {
+                        return Err(name.error("unterminated alias"));
+                    }
+                    p.cursor += 1;
+                }
+            } else {
+                p.expect("=")?;
+                let _ = p.type_name()?;
+                p.expect(";")?;
+            }
+        } else if p.take("enum") {
+            p.identifier()?;
+            p.skip_body()?;
         } else if p.take("intf") {
             p.interface_declaration()?;
         } else if matches!(p.peek().text, "class" | "abstract" | "final") {
             program.body.extend(p.class_declaration()?);
         } else if p.take("fn") || p.take("func") {
-            let (name, params, result, inferred) = p.signature()?;
+            let (name, params, result, inferred) = p.top_signature()?;
             if p.globals.lookup(name.text).is_some() {
                 return Err(name.error("name already declared"));
             }
@@ -195,6 +242,7 @@ pub(super) fn program<'s>(
             p.result = Some(result);
             p.inferring = inferred.then(|| (name.text, Vec::new()));
             let body = p.block(&mut locals, true, 0)?;
+            p.interfaces.substitutions.clear();
             if result != Type::Void && !always_returns(&body) {
                 return Err(name.error("function requires a return value on every path"));
             }
@@ -302,6 +350,62 @@ impl<'s> Parser<'s> {
             && self
                 .next_text()
                 .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+    }
+
+    pub(super) fn generic_parameters(&mut self) -> Result<Vec<usize>, Diagnostic> {
+        self.expect("<")?;
+        let mut ids = Vec::new();
+        loop {
+            let param = self.identifier()?;
+            ids.push(param.start);
+            let bound = if self.take(":") {
+                let ty = self.type_name()?;
+                if ty.scalar().is_none()
+                    && !matches!(ty, Type::Bytes | Type::U64 | Type::F32 | Type::Narrow(_))
+                {
+                    return Err(param.error("expected a scalar type constraint"));
+                }
+                ty
+            } else {
+                Type::Any
+            };
+            if self
+                .interfaces
+                .substitutions
+                .insert(param.text, Type::Parameter(param.start))
+                .is_some()
+            {
+                return Err(param.error("duplicate generic parameter"));
+            }
+            self.contracts
+                .parameters
+                .insert(param.start, (param.text, bound));
+            if self.take(">") {
+                break;
+            }
+            self.expect(",")?;
+        }
+        Ok(ids)
+    }
+
+    fn top_signature(&mut self) -> Result<ParsedSignature<'s>, Diagnostic> {
+        if self.next_text() != "<" {
+            return self.signature();
+        }
+        let name = self.identifier()?;
+        self.generic_parameters()?;
+        let params = self.parameters()?;
+        self.expect(":")?;
+        let result = self.type_name()?;
+        for &param in self.interfaces.substitutions.values() {
+            if !params
+                .iter()
+                .any(|(_, ty)| self.contains_parameter(*ty, param))
+            {
+                return Err(name.error("generic parameter must occur in an argument type"));
+            }
+        }
+        Ok((name, params, result, false))
     }
 
     pub(super) fn signature(&mut self) -> Result<ParsedSignature<'s>, Diagnostic> {
@@ -550,7 +654,15 @@ impl<'s> Parser<'s> {
             let mut values = Vec::new();
             if !self.take(")") {
                 loop {
-                    values.push(self.statement_expression(scope)?.expr);
+                    let at = self.peek();
+                    let v = self.statement_expression(scope)?;
+                    if matches!(v.expr, super::Expr::Uint(_)) {
+                        return Err(at.coded(
+                            "KSEM1604",
+                            "integer literal outside signed 64-bit range; use u64(...)",
+                        ));
+                    }
+                    values.push(v.expr);
                     if self.take(")") {
                         break;
                     }
@@ -576,7 +688,11 @@ impl<'s> Parser<'s> {
                     expr => (None, expr),
                 };
                 let target = match target {
-                    super::Expr::UnboxValue(_, inner) if lhs.field_type.is_some() => *inner,
+                    super::Expr::UnboxValue(_, inner) | super::Expr::CheckUnion(_, inner)
+                        if lhs.field_type.is_some() =>
+                    {
+                        *inner
+                    }
                     expr => expr,
                 };
                 let assignment = match target {
@@ -620,7 +736,18 @@ impl<'s> Parser<'s> {
             return Err(name.error("name already declared"));
         }
         let annotation = if self.take(":") {
-            Some(self.type_name()?)
+            let start = self.cursor;
+            let ty = self.type_name()?;
+            if let Some(index) = &mut self.index {
+                let tokens = &self.tokens[start..self.cursor];
+                if matches!(ty, Type::Optional(_)) && tokens.len() == 3 && tokens[1].text == "|" {
+                    index.spellings.insert(
+                        name.start,
+                        format!("{} | {}", tokens[0].text, tokens[2].text),
+                    );
+                }
+            }
+            Some(ty)
         } else {
             None
         };
@@ -631,6 +758,9 @@ impl<'s> Parser<'s> {
         } else {
             return Err(name.error("a non-any binding requires an initializer"));
         };
+        if value.ty == Type::Void {
+            return Err(name.coded("KSEM1505", "a void expression cannot initialize a binding"));
+        }
         let ty = annotation.unwrap_or(value.ty);
         self.declare_type(name, ty, if mutable { "var" } else { "const" });
         let expr = self.coerce(value, ty, name)?;
@@ -731,7 +861,7 @@ impl<'s> Parser<'s> {
         };
         if let Type::Record(expected_id) = expected {
             if let Type::Record(actual) = value.ty {
-                self.check_record(actual, expected_id)
+                self.check_record(actual, expected_id, &value.expr)
                     .map_err(|reason| at.coded("KSEM1506", reason))?;
                 return Ok(value.expr);
             }
@@ -752,7 +882,19 @@ impl<'s> Parser<'s> {
                 return Ok(value.expr);
             }
         }
-        self.contracts.coerce(value, expected, at)
+        let actual = value.ty;
+        self.contracts
+            .coerce(value, expected, at)
+            .map_err(|mut error| {
+                if matches!((actual, expected), (Type::List(_), Type::List(_))) {
+                    error.message = format!(
+                        "expected {}, found {}",
+                        self.describe(expected, &mut 96),
+                        self.describe(actual, &mut 96)
+                    );
+                }
+                error
+            })
     }
 
     pub(super) fn reference_function(&mut self, name: Token<'s>) {
@@ -764,14 +906,125 @@ impl<'s> Parser<'s> {
     }
 
     pub(super) fn function_id(&self, name: &str) -> Option<(usize, usize)> {
-        self.signatures.get(name).map(|s| (s.id, s.signature_id))
+        self.signatures
+            .get(name)
+            .filter(|s| s.generic.is_empty() && s.future.is_none())
+            .map(|s| (s.id, s.signature_id))
     }
 
     pub(super) fn call_builtin(
-        &self,
+        &mut self,
         name: Token<'s>,
         mut args: Vec<Value>,
     ) -> Result<Value, Diagnostic> {
+        let async_signature: Option<(&str, &[Type], Type)> = match name.text {
+            "readFileAsync" => Some(("read_file_async", &[Type::Text], Type::Text)),
+            "writeFileAsync" => Some(("write_file_async", &[Type::Text, Type::Text], Type::Bool)),
+            "fetchAsync" if args.len() == 1 => {
+                Some(("service_fetch_url_async", &[Type::Text], Type::Object))
+            }
+            "fetchAsync" => Some((
+                "service_fetch_async",
+                &[Type::Text, Type::Object],
+                Type::Object,
+            )),
+            _ => None,
+        };
+        if let Some((runtime, params, output)) = async_signature {
+            if args.len() != params.len() {
+                return Err(name.coded("KSEM1204", "incorrect async argument count"));
+            }
+            let operands = args
+                .into_iter()
+                .zip(params)
+                .map(|(arg, ty)| self.coerce_argument(arg, *ty))
+                .collect::<Result<_, _>>()?;
+            let result = self.contracts.future(output);
+            return Ok(Value::new(
+                super::Expr::Builtin(super::Builtin { runtime, result }, operands),
+                result,
+            ));
+        }
+        if name.text == "delay" {
+            let [ms]: [Value; 1] = args
+                .try_into()
+                .map_err(|_| name.coded("KSEM1201", "delay expects milliseconds"))?;
+            let result = self.contracts.future(Type::Void);
+            return Ok(Value::new(
+                super::Expr::Builtin(
+                    super::Builtin {
+                        runtime: "delay",
+                        result,
+                    },
+                    vec![self.coerce_argument(ms, Type::Int)?],
+                ),
+                result,
+            ));
+        }
+        if matches!(name.text, "schedule" | "cancel") {
+            let [task]: [Value; 1] = args
+                .try_into()
+                .map_err(|_| name.coded("KSEM1201", "expected one future"))?;
+            if !matches!(task.ty, Type::Future(_)) {
+                return Err(name.coded("KSEM1202", "expected a future"));
+            }
+            let (runtime, result) = if name.text == "schedule" {
+                ("schedule", task.ty)
+            } else {
+                ("cancel", Type::Bool)
+            };
+            return Ok(Value::new(
+                super::Expr::Builtin(super::Builtin { runtime, result }, vec![task.expr]),
+                result,
+            ));
+        }
+        if matches!(name.text, "bytesFromArray" | "bytesToArray") {
+            let byte = Type::Narrow(super::scope::Width::parse("u8").unwrap());
+            let list = self.contracts.list(byte);
+            if name.text == "bytesFromArray" && args.len() == 1 {
+                let value = args.remove(0);
+                args.push(Value::new(self.coerce_argument(value, list)?, list));
+            }
+            let mut result = super::builtins::call(name, args)?;
+            if name.text == "bytesToArray" {
+                result.ty = list;
+            }
+            return Ok(result);
+        }
+        if matches!(name.text, "u64" | "f32" | "i64" | "f64")
+            && args
+                .iter()
+                .any(|v| !v.ty.numeric() && !matches!(v.ty, Type::Any | Type::Num))
+        {
+            return Err(name.coded("KSEM1202", "expected a number"));
+        }
+        if let Some(width) = super::scope::Width::parse(name.text) {
+            let [value]: [Value; 1] = args
+                .try_into()
+                .map_err(|_| name.coded("KSEM1201", "integer conversion expects one argument"))?;
+            let value = if matches!(value.ty, Type::U64 | Type::F32 | Type::Float | Type::Num) {
+                Value::new(
+                    super::Expr::Builtin(
+                        super::Builtin {
+                            runtime: "to_i64",
+                            result: Type::Int,
+                        },
+                        vec![value.boxed()],
+                    ),
+                    Type::Int,
+                )
+            } else {
+                value
+            };
+            if !matches!(value.ty, Type::Int | Type::Narrow(_) | Type::Any) {
+                return Err(name.coded("KSEM1202", "expected an integer"));
+            }
+            let ty = Type::Narrow(width);
+            return Ok(Value::new(
+                super::Expr::UnboxValue(ty, Box::new(value.boxed())),
+                ty,
+            ));
+        }
         let value_index = match name.text {
             "push" | "enqueue" | "@array.push" => Some(1),
             "@array.set" => Some(2),
@@ -800,7 +1053,7 @@ impl<'s> Parser<'s> {
             .map_err(|e| e.with_code("KSEM1202"))
     }
 
-    pub(super) fn call(&self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
+    pub(super) fn call(&mut self, name: Token<'s>, args: Vec<Value>) -> Result<Value, Diagnostic> {
         if let Some(sig) = self.signatures.get(name.text) {
             if self
                 .inferring
@@ -821,6 +1074,50 @@ impl<'s> Parser<'s> {
                         sig.params.len(),
                         args.len()
                     ),
+                ));
+            }
+            if !sig.generic.is_empty() {
+                let mut inferred = HashMap::new();
+                for (value, &formal) in args.iter().zip(&sig.params) {
+                    self.infer(
+                        formal,
+                        value.ty,
+                        &mut inferred,
+                        self.tokens[value.argument_start],
+                    )?;
+                }
+                if sig.generic.iter().any(|id| !inferred.contains_key(id)) {
+                    return Err(name.coded("KSEM1202", "cannot infer generic arguments"));
+                }
+                let (params, formal_result, id) = (sig.params.clone(), sig.result, sig.id);
+                let mut checked = Vec::new();
+                for (value, formal) in args.into_iter().zip(params) {
+                    let expected = self.substitute(formal, &inferred, name)?;
+                    let expr = self.coerce_argument(value, expected)?;
+                    checked.push(if matches!(formal, Type::Parameter(_)) {
+                        Value::new(expr, expected).boxed()
+                    } else {
+                        expr
+                    });
+                }
+                let result = self.substitute(formal_result, &inferred, name)?;
+                let call = super::Expr::Call(id, checked);
+                let expr = if matches!(formal_result, Type::Parameter(_)) && !result.dynamic() {
+                    super::Expr::UnboxValue(result, Box::new(call))
+                } else {
+                    call
+                };
+                return Ok(Value::new(expr, result));
+            }
+            if let Some(future) = sig.future {
+                let arguments = args
+                    .into_iter()
+                    .zip(&sig.params)
+                    .map(|(arg, &ty)| Ok(Value::new(self.coerce_argument(arg, ty)?, ty).boxed()))
+                    .collect::<Result<Vec<_>, Diagnostic>>()?;
+                return Ok(Value::new(
+                    super::Expr::Defer(Box::new(super::Expr::Function(sig.id)), arguments),
+                    future,
                 ));
             }
             let args = args

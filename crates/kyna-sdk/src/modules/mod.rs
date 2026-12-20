@@ -222,6 +222,12 @@ impl ModuleProgram {
         self.program.mir()
     }
 
+    pub fn build_wasm(&self, path: &Path, exports: &[&str]) -> Result<(), String> {
+        if self.inputs.contains(&canonical(path)) {
+            return Err("source and output refer to the same file".into());
+        }
+        self.program.build_wasm(path, exports)
+    }
     pub fn build(&self, path: &Path) -> Result<(), String> {
         if self.inputs.contains(&canonical(path)) {
             return Err(

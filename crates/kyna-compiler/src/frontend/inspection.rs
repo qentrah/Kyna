@@ -13,6 +13,7 @@ pub struct IdentifierType {
 
 #[derive(Default)]
 pub(super) struct Index<'s> {
+    pub(super) spellings: HashMap<usize, String>,
     declarations: HashMap<usize, (Token<'s>, Type, &'static str)>,
     references: BTreeMap<usize, (Token<'s>, usize)>,
 }
@@ -51,10 +52,12 @@ impl<'s> Parser<'s> {
             .values()
             .filter_map(|&(token, start)| {
                 let &(target, ty, kind) = index.declarations.get(&start)?;
-                let type_name = labels
-                    .entry(ty)
-                    .or_insert_with(|| self.describe(ty, &mut 96))
-                    .clone();
+                let type_name = index.spellings.get(&start).cloned().unwrap_or_else(|| {
+                    labels
+                        .entry(ty)
+                        .or_insert_with(|| self.describe(ty, &mut 96))
+                        .clone()
+                });
                 Some(IdentifierType {
                     location: location(token),
                     declaration: location(target),
@@ -67,7 +70,7 @@ impl<'s> Parser<'s> {
 
     // A small source can name a large tree of nested aliases. Bound expansion
     // across siblings as well as the depth of a single branch.
-    fn describe(&self, ty: Type, remaining: &mut usize) -> String {
+    pub(super) fn describe(&self, ty: Type, remaining: &mut usize) -> String {
         if *remaining == 0 {
             return "…".into();
         }
@@ -84,6 +87,11 @@ impl<'s> Parser<'s> {
             items.join(separator)
         };
         match ty {
+            Type::Parameter(id) => self.contracts.parameters[&id].0.into(),
+            Type::Future(id) => format!(
+                "Future<{}>",
+                self.describe(self.contracts.elements[id], remaining)
+            ),
             Type::List(id) => format!(
                 "array<{}>",
                 self.describe(self.contracts.elements[id], remaining)
@@ -97,7 +105,15 @@ impl<'s> Parser<'s> {
                 )
             }
             Type::Union(id) => list(&self.contracts.unions[id], " | "),
-            Type::Class(id) => display_name(self.classes.name(id)).into(),
+            Type::Enum(id) => self.enums.definitions[id].0.into(),
+            Type::Class(id) => {
+                let name = display_name(self.classes.name(id));
+                if let Some(args) = self.classes.arguments(id) {
+                    format!("{name}<{}>", list(args, ", "))
+                } else {
+                    name.into()
+                }
+            }
             Type::Record(id) => {
                 let Some((name, args)) = self.interfaces.name(id) else {
                     return "object".into();

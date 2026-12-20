@@ -12,6 +12,7 @@ use super::{Diagnostic, Expr, Type};
 #[derive(Debug, Clone, Copy)]
 pub struct Builtin {
     pub runtime: &'static str,
+    pub result: Type,
 }
 impl Builtin {
     pub fn gui(self) -> bool {
@@ -20,7 +21,17 @@ impl Builtin {
     pub fn needs_session(self) -> bool {
         matches!(
             self.runtime,
-            "gui_button"
+            "delay"
+                | "service_fetch_async"
+                | "service_fetch_url_async"
+                | "read_file_async"
+                | "write_file_async"
+                | "yield_task"
+                | "schedule"
+                | "cancel"
+                | "run_tasks"
+                | "run_next"
+                | "gui_button"
                 | "gui_checkbox"
                 | "gui_after"
                 | "gui_on_lifecycle"
@@ -81,6 +92,7 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnosti
             Expr::Builtin(
                 Builtin {
                     runtime: "array_concat",
+                    result: Array,
                 },
                 values,
             ),
@@ -90,7 +102,13 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnosti
     if matches!(name.text, "log" | "print") {
         let values = args.into_iter().map(Value::boxed).collect();
         return Ok(Value::new(
-            Expr::Builtin(Builtin { runtime: "log" }, values),
+            Expr::Builtin(
+                Builtin {
+                    runtime: "log",
+                    result: Void,
+                },
+                values,
+            ),
             Void,
         ));
     }
@@ -108,7 +126,7 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnosti
         .map(|(a, t)| a.require(*t, name).map_err(|e| e.with_code("KSEM1205")))
         .collect::<Result<_, _>>()?;
     Ok(Value::new(
-        Expr::Builtin(Builtin { runtime }, operands),
+        Expr::Builtin(Builtin { runtime, result }, operands),
         result,
     ))
 }
@@ -116,6 +134,17 @@ pub(super) fn call(name: Token<'_>, args: Vec<Value>) -> Result<Value, Diagnosti
 pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'static [Type], Type)> {
     use Type::{Any, Array, Bool, Float, Int, Object, Text, Void};
     Some(match name {
+        "yieldTask" => ("yield_task", &[], Void),
+        "runNext" => ("run_next", &[], Bool),
+        "runTasks" => ("run_tasks", &[], Void),
+        "utf8Encode" => ("utf8_encode", &[Text], Type::Bytes),
+        "utf8Decode" => ("utf8_decode", &[Type::Bytes], Text),
+        "bytesFromArray" => ("bytes_from_array", &[Array], Type::Bytes),
+        "bytesToArray" => ("bytes_to_array", &[Type::Bytes], Array),
+        "u64" => ("to_u64", &[Any], Type::U64),
+        "f32" => ("to_f32", &[Any], Type::F32),
+        "i64" => ("to_i64", &[Any], Int),
+        "f64" => ("to_f64", &[Any], Float),
         "@array.push" => ("array_push", &[Array, Any], Array),
         "@array.last" => ("array_last", &[Array], Any),
         "@array.get" => ("array_get", &[Array, Int], Any),

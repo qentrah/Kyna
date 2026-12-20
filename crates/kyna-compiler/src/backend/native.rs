@@ -2,6 +2,8 @@
 use super::{emit, Program};
 
 mod precompiled;
+mod wasm;
+pub(crate) use wasm::build_wasm;
 mod toolchain;
 use std::fs;
 use std::io;

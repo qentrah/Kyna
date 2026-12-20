@@ -30,6 +30,8 @@ runtime_modules!(
     "float.rs",
     "text.rs",
     "value.rs",
+    "binary.rs",
+    "futures.rs",
     "collections.rs",
     "host.rs",
     "extra_natives.rs",

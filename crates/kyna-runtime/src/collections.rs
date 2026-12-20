@@ -212,6 +212,7 @@ fn object_key(key: Value) -> Text {
 }
 pub fn index(v: Value, k: Value) -> Value {
     match v {
+        Value::Bytes(b) => Value::Int(b[checked_array_slot(integer_array_key(&k),b.len())].into()),
         Value::Array(a) => array_index_value(&a, integer_array_key(&k)),
         Value::Object(o) => {
             let k = object_key(k);
@@ -262,6 +263,7 @@ pub fn set_index(v: Value, k: Value, new: Value) {
 
 pub fn value_len(v: Value) -> i64 {
     match v {
+        Value::Bytes(b) => b.len() as i64,
         Value::Text(t) => text_len(t),
         Value::Array(a) => a.0.borrow().len() as i64,
         Value::Object(o) => o.0.borrow().len() as i64,
