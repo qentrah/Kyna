@@ -38,6 +38,9 @@ def violations(root, rules, packages):
 
 if __name__ == "__main__":
     rules = json.loads((ROOT / "rules.json").read_text())
+    rules = {"crates": {name: {"may_depend_on": deps}
+                        for name, deps in rules["workspaceDependencies"].items()},
+             "folders": ["crates", "docs", "examples", "tools"]}
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], cwd=ROOT))
     errors = list(violations(ROOT, rules, metadata["packages"]))

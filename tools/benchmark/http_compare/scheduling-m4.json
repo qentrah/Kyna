@@ -1,0 +1,66 @@
+{
+  "runs": [
+    {
+      "pending": 1,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 110038792,
+      "drainNs": 726250
+    },
+    {
+      "pending": 1,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 110079500,
+      "drainNs": 572875
+    },
+    {
+      "pending": 1,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 110044833,
+      "drainNs": 581875
+    },
+    {
+      "pending": 4,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 100334250,
+      "drainNs": 607875
+    },
+    {
+      "pending": 4,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 107077583,
+      "drainNs": 526042
+    },
+    {
+      "pending": 4,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 108970458,
+      "drainNs": 449292
+    },
+    {
+      "pending": 16,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 110055875,
+      "drainNs": 803875
+    },
+    {
+      "pending": 16,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 110053583,
+      "drainNs": 834708
+    },
+    {
+      "pending": 16,
+      "repliesStartedBeforeRelease": 0,
+      "holdNs": 104864458,
+      "drainNs": 1047125
+    }
+  ],
+  "shutdown": {
+    "exitCode": -15,
+    "terminationNs": 1558625,
+    "slowAndHealth": [
+      "disconnected",
+      "disconnected"
+    ]
+  }
+}

@@ -136,7 +136,7 @@ pub fn create_api_store(records: Array) -> Object {
                     if !matches!(args[0], Value::Object(_)) {
                         fail("K0000", "store.create expects an object record");
                     }
-                    list.0.borrow_mut().push(args[0].clone());
+                    list.0.borrow_mut().push_back(args[0].clone());
                     args[0].clone()
                 }
                 "update" => {

@@ -2,7 +2,6 @@
 const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
-const { includedModules } = require('./import-navigation');
 const routeMethodPresentation = {
   get: { label: 'GET', icon: 'arrow-down', color: 'charts.green' },
   post: { label: 'POST', icon: 'add', color: 'charts.blue' },
@@ -24,11 +23,6 @@ function readRoutes(root) {
   const imports = new Map();
   for (const match of source.matchAll(/import\s+"([^"]+)"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g))
     imports.set(match[2], path.resolve(path.dirname(indexFile), match[1]));
-  for (const { alias, specifier } of includedModules(source)) {
-    const base = path.resolve(path.dirname(indexFile), specifier);
-    const file = [base, base + '.kyna', base + '.ky'].find(candidate => fs.existsSync(candidate));
-    if (file) imports.set(alias, file);
-  }
   const routes = [];
   const routeExpression = /app\.(get|post|put|patch|delete)\(\s*"([^"]+)"\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;/g;
   for (const match of source.matchAll(routeExpression)) {

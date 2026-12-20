@@ -1,65 +1,28 @@
 //! Resolve structural interface instances with their declared type arguments.
 use super::lexer::Token;
+use super::literals::Literal;
 use super::parser::Parser;
 use super::{Diagnostic, Expr, Type};
+mod members;
+use super::intern::TypeTable;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct Record {
     pub fields: BTreeMap<String, (Type, bool)>,
     pub methods: BTreeMap<String, usize>,
     pub calls: Vec<usize>,
     pub indexes: Vec<(Type, Type)>,
 }
-impl Record {
-    fn inherit(&mut self, base: &Self, parent: Token<'_>) -> Result<(), Diagnostic> {
-        for (name, field) in &base.fields {
-            if self.methods.contains_key(name)
-                || self
-                    .fields
-                    .get(name)
-                    .is_some_and(|existing| existing != field)
-            {
-                return Err(
-                    parent.coded("KSEM1506", format!("conflicting inherited field '{name}'"))
-                );
-            }
-            self.fields.insert(name.clone(), *field);
-        }
-        for (name, signature) in &base.methods {
-            if self.fields.contains_key(name)
-                || self
-                    .methods
-                    .get(name)
-                    .is_some_and(|existing| existing != signature)
-            {
-                return Err(
-                    parent.coded("KSEM1506", format!("conflicting inherited method '{name}'"))
-                );
-            }
-            self.methods.insert(name.clone(), *signature);
-        }
-        self.calls.extend_from_slice(&base.calls);
-        self.indexes.extend_from_slice(&base.indexes);
-        Ok(())
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Interfaces<'s> {
     offsets: HashMap<&'s str, usize>,
     instances: HashMap<(&'s str, Vec<Type>), usize>,
-    pub records: Vec<Record>,
+    pub records: TypeTable<Record>,
     pub substitutions: HashMap<&'s str, Type>,
     visiting: HashSet<&'s str>,
 }
 impl<'s> Interfaces<'s> {
-    pub(super) fn name(&self, id: usize) -> Option<(&'s str, &[Type])> {
-        self.instances
-            .iter()
-            .find_map(|((name, args), &index)| (index == id).then_some((*name, args.as_slice())))
-    }
-
     pub fn index(tokens: &[Token<'s>]) -> Result<Self, Diagnostic> {
         let mut out = Self::default();
         for (index, pair) in tokens.windows(2).enumerate() {
@@ -72,13 +35,13 @@ impl<'s> Interfaces<'s> {
     pub fn contains(&self, name: &str) -> bool {
         self.offsets.contains_key(name)
     }
+    pub fn name(&self, id: usize) -> Option<(&'s str, &[Type])> {
+        self.instances.iter().find_map(|((name, args), &instance)| {
+            (instance == id).then_some((*name, args.as_slice()))
+        })
+    }
     pub fn literal(&mut self, record: Record) -> Type {
-        if let Some(i) = self.records.iter().position(|r| r == &record) {
-            return Type::Record(i);
-        }
-        let id = self.records.len();
-        self.records.push(record);
-        Type::Record(id)
+        Type::Record(self.records.intern(record))
     }
 }
 impl<'s> Parser<'s> {
@@ -91,7 +54,7 @@ impl<'s> Parser<'s> {
                     return Err(p.error("duplicate generic parameter"));
                 }
                 params.push(p.text);
-                if self.take(">") {
+                if self.take_type_close() {
                     break;
                 }
                 self.expect(",")?;
@@ -120,7 +83,7 @@ impl<'s> Parser<'s> {
         if self.take("<") {
             loop {
                 args.push(self.nested_type(depth + 1)?);
-                if self.take(">") {
+                if self.take_type_close() {
                     break;
                 }
                 self.expect(",")?;
@@ -154,14 +117,10 @@ impl<'s> Parser<'s> {
         let mut record = Record::default();
         if self.take("extends") {
             loop {
-                let parent = self.identifier()?;
-                if !self.interfaces.contains(parent.text) {
-                    return Err(parent.coded(
-                        "KSEM1506",
-                        format!("unknown parent interface '{}'", parent.text),
-                    ));
-                }
-                let id = self.interface_ref(parent, 0)?;
+                let parent = self.peek();
+                let Type::Record(id) = self.type_name()? else {
+                    return Err(parent.coded("KSEM1506", "expected an interface after extends"));
+                };
                 record.inherit(&self.interfaces.records[id], parent)?;
                 if !self.take(",") {
                     break;
@@ -169,6 +128,9 @@ impl<'s> Parser<'s> {
             }
         }
         self.expect("{")?;
+        // Without parents the record itself already tracks direct declarations.
+        let inherited = !record.fields.is_empty() || !record.methods.is_empty();
+        let mut declared = HashSet::new();
         while !self.take("}") {
             if self.peek().text == "(" {
                 let params = self.parameters()?.into_iter().map(|(_, t)| t).collect();
@@ -185,15 +147,26 @@ impl<'s> Parser<'s> {
                 self.expect("]")?;
                 self.expect(":")?;
                 let value = self.type_name()?;
+                if key != Type::Text {
+                    return Err(name.coded("KSEM1509", "object index keys must be str"));
+                }
+                if !record.indexes.is_empty() {
+                    return Err(name.coded("KSEM1509", "duplicate interface index signature"));
+                }
                 record.indexes.push((key, value));
                 self.expect(";")?;
                 continue;
             }
             let method = self.take("fn") || self.take("func");
             let member = self.identifier()?;
-            if record.fields.contains_key(member.text) || record.methods.contains_key(member.text) {
+            let duplicate = if inherited {
+                !declared.insert(member.text)
+            } else {
+                record.fields.contains_key(member.text) || record.methods.contains_key(member.text)
+            };
+            if duplicate {
                 return Err(member.coded(
-                    "KSEM1102",
+                    "KSEM1509",
                     format!("duplicate interface member '{}'", member.text),
                 ));
             }
@@ -202,33 +175,68 @@ impl<'s> Parser<'s> {
                 let params = self.parameters()?.into_iter().map(|(_, ty)| ty).collect();
                 self.expect(":")?;
                 let result = self.type_name()?;
-                record.methods.insert(
-                    member.text.to_owned(),
+                record.add_method(
+                    member.text,
                     self.contracts.signature(params, result),
-                );
+                    member,
+                )?;
             } else {
                 self.expect(":")?;
                 let ty = self.type_name()?;
-                record.fields.insert(member.text.to_owned(), (ty, optional));
+                record.add_field(member.text, (ty, optional), member)?;
             }
             self.expect(";")?;
-        }
-        if let Some(&(key, element)) = record.indexes.first() {
-            if key != Type::Text && key != Type::Any {
-                return Err(name.coded("KSEM2403", "object index signatures require str keys"));
-            }
-            if record.indexes.iter().any(|pair| *pair != (key, element)) {
-                return Err(name.coded("KSEM1506", "conflicting index signatures"));
-            }
-            record.indexes.truncate(1);
         }
         self.interfaces.substitutions = old;
         self.interfaces.visiting.remove(name.text);
         self.cursor = cursor;
-        let id = self.interfaces.records.len();
-        self.interfaces.records.push(record);
+        let id = self.interfaces.records.register(record);
         self.interfaces.instances.insert((name.text, args), id);
         Ok(id)
+    }
+    pub(super) fn record_fits(&self, actual: usize, expected: usize) -> bool {
+        self.record_literal_fits(actual, expected, None)
+    }
+
+    pub(super) fn record_literal_fits(
+        &self,
+        actual: usize,
+        expected: usize,
+        literal: Option<&Literal>,
+    ) -> bool {
+        let left = &self.interfaces.records[actual];
+        let right = &self.interfaces.records[expected];
+        let fits = |key: &str, actual: Type, expected: Type| {
+            if actual == expected || literal.is_some() && self.contracts.fits(actual, expected) {
+                return true;
+            }
+            let field = literal.and_then(|lit| lit.field(self, key));
+            match (actual, expected) {
+                (Type::Record(a), Type::Record(b)) => self.record_literal_fits(a, b, field),
+                (_, Type::List(_)) => field.is_some_and(|lit| lit.fits_array(self, expected)),
+                _ => false,
+            }
+        };
+        if let Some(&(_, value)) = right.indexes.first() {
+            if left.indexes.iter().any(|&(_, ty)| ty != value)
+                || !left
+                    .fields
+                    .iter()
+                    .all(|(key, &(ty, _))| fits(key, ty, value))
+            {
+                return false;
+            }
+        }
+        right.calls.iter().all(|sig| left.calls.contains(sig))
+            && right
+                .methods
+                .iter()
+                .all(|(k, v)| left.methods.get(k) == Some(v))
+            && right.fields.iter().all(|(k, (expected, optional))| {
+                left.fields.get(k).map_or(*optional, |(ty, maybe)| {
+                    (!*maybe || *optional) && fits(k, *ty, *expected)
+                })
+            })
     }
     pub(super) fn check_record(
         &self,

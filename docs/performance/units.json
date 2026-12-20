@@ -1,0 +1,206 @@
+{
+  "system": "Darwin",
+  "arch": "arm64",
+  "units": {
+    "index": {
+      "sha256": "d2f36266747ce51938e5e4c543f1abb8162dd7fec7593554664c2a5b91f45a86",
+      "contractSha256": "e1f5dbd70fd69a5a1cfdd5529d7c5c9d7a127e8f7d511e33ecc579f0f377fef2",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "mixed prefix": {
+          "iterations": 10000,
+          "samplesNs": [
+            512.8792,
+            422.3334,
+            377.8459,
+            357.1333,
+            331.1334,
+            331.1416,
+            329.8542,
+            327.5667,
+            383.175
+          ],
+          "medianNs": 357.1333
+        },
+        "mixed suffix": {
+          "iterations": 10000,
+          "samplesNs": [
+            947.7083,
+            820.5917,
+            749.7625,
+            716.6459,
+            670.65,
+            665.4709,
+            666.55,
+            670.1875,
+            675.5083
+          ],
+          "medianNs": 675.5083
+        },
+        "small range": {
+          "iterations": 100000,
+          "samplesNs": [
+            9.12333,
+            8.52416,
+            7.94834,
+            7.27583,
+            7.07833,
+            7.22209,
+            7.92166,
+            6.84833,
+            7.02417
+          ],
+          "medianNs": 7.27583
+        }
+      }
+    },
+    "origin": {
+      "sha256": "dc0467c8249659b42418d6b8e028beed773801dea4d2155b1327d8d0babd54d0",
+      "contractSha256": "869a0f62dda31c49f9c8935aea59e7a27d4e23292d9b01e4d3034524469630fb",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "single byte span": {
+          "iterations": 100000,
+          "samplesNs": [
+            16.55167,
+            14.17834,
+            12.55084,
+            11.42208,
+            10.30792,
+            9.53917,
+            9.39167,
+            9.13167,
+            8.54625
+          ],
+          "medianNs": 10.30792
+        },
+        "wide span": {
+          "iterations": 100000,
+          "samplesNs": [
+            16.23834,
+            13.62709,
+            11.7225,
+            10.64458,
+            10.07083,
+            9.46334,
+            8.90667,
+            8.7875,
+            8.36375
+          ],
+          "medianNs": 10.07083
+        }
+      }
+    },
+    "punctuation": {
+      "sha256": "51ba806779e351e19737c23ff8ca6c62d7fd737c466e419a7585db99385eedb5",
+      "contractSha256": "c26095feb5891a63b66194c6ac3c0b91a4e4206e975656e69bd0995e40d97872",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "longest match": {
+          "iterations": 500000,
+          "samplesNs": [
+            1.710082,
+            1.950916,
+            1.68225,
+            1.504666,
+            1.338166,
+            1.38525,
+            1.225,
+            1.222,
+            1.131418
+          ],
+          "medianNs": 1.38525
+        }
+      }
+    },
+    "arguments": {
+      "sha256": "a98075030fb1ef909d1a36284ba5ac5f0ff13818bbf00bc0d4a2ba4279bc73b1",
+      "contractSha256": "5f8ac21461105041c2de9afae98f817afe1afbcd4a5ae0f266685dd1312a78f8",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "move command": {
+          "iterations": 100000,
+          "samplesNs": [
+            33.28917,
+            29.7675,
+            24.4975,
+            22.75834,
+            20.11584,
+            20.71,
+            18.22042,
+            17.6375,
+            17.43333
+          ],
+          "medianNs": 20.71
+        }
+      }
+    },
+    "dimensions": {
+      "sha256": "57447674ad599865de9a95c2dc37bb2631a8eb1a785ff84d4eb6f88c9fafdd2d",
+      "contractSha256": "30fab1b3b28c2b2313bd8259222841755f92ed005430dca9616c42fe89a7e6f4",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "window size": {
+          "iterations": 500000,
+          "samplesNs": [
+            0.671166,
+            0.664834,
+            0.645332,
+            0.651082,
+            0.6305,
+            0.621582,
+            0.621168,
+            0.608332,
+            0.595668
+          ],
+          "medianNs": 0.6305
+        }
+      }
+    },
+    "observations": {
+      "sha256": "ea5730e939d3a540591b9be46861d11106c88c439a67b27dd0ed0b0b9c26e1ac",
+      "contractSha256": "a28f14ee143ee22f0862a1ef8063e559c2e22ce58e2f8954c19b0da10b7092c5",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "4096 feature values": {
+          "iterations": 5000,
+          "samplesNs": [
+            2333.6166,
+            1808.0418,
+            1556.8584,
+            1424.3584,
+            1342.8082,
+            1285.3084,
+            1227.6416,
+            1199.1416,
+            1143.225
+          ],
+          "medianNs": 1342.8082
+        }
+      }
+    },
+    "media_type": {
+      "sha256": "705b1d5b03b70f15deed017e41792a537238ada715b36424315e5a1e51f6da44",
+      "contractSha256": "6c5f380f6ad460ff44b56ac48f71dd58a49186f4e4ba45e19946d331ff3ddd82",
+      "harnessSha256": "839398aa673a32e81ded9627a842e7d803f79d3bac177a6d3b18a9906fb8a275",
+      "cases": {
+        "Wasm extension": {
+          "iterations": 100000,
+          "samplesNs": [
+            57.65375,
+            45.905,
+            36.16167,
+            34.25084,
+            32.25292,
+            30.47958,
+            27.97833,
+            28.15084,
+            25.81417
+          ],
+          "medianNs": 32.25292
+        }
+      }
+    }
+  },
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+}

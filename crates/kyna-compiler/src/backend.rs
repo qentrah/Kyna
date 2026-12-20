@@ -2,7 +2,6 @@
 use crate::frontend::{BinaryOp, Comparison, Expr, Function, PrivateBinding, Program, Stmt, Type};
 use std::fmt::Write;
 mod expressions;
-mod http;
 use expressions::{
     emit_array_index, emit_boxed, emit_expr, local_array_slot, scalar_without_mutation,
     without_site,
@@ -13,9 +12,11 @@ use statements::emit_statements;
 mod integers;
 mod literals;
 mod local_arrays;
+mod loop_arrays;
 use literals::{fold_literal, Literal};
 mod native;
-pub(crate) use native::{build, build_wasm, export_gui, mir};
+pub(crate) use native::wasm;
+pub(crate) use native::{build, export_gui, mir};
 
 #[derive(Clone, Copy)]
 enum CallWrapper {
@@ -25,6 +26,7 @@ enum CallWrapper {
 
 #[derive(Default)]
 struct Source {
+    linked: bool,
     code: String,
     referenced_sites: Vec<bool>,
     call_wrappers: Vec<Option<CallWrapper>>,
@@ -33,7 +35,6 @@ struct Source {
     gui: bool,
     science: bool,
     services: bool,
-    direct_replies: String,
     observes_heap: bool,
     uses_error_handlers: bool,
     futures: bool,
@@ -42,6 +43,7 @@ struct Source {
 }
 #[derive(Default)]
 struct Frame {
+    cached_arrays: std::collections::BTreeSet<usize>,
     cells: std::collections::BTreeSet<usize>,
     loops: Vec<usize>,
     local_arrays: std::collections::BTreeMap<usize, local_arrays::LocalArray>,
@@ -88,7 +90,13 @@ fn emit_closure(out: &mut Source, f: &Function, captures: &[(usize, usize)]) {
 }
 
 fn emit_function_body(out: &mut Source, f: &Function) {
-    writeln!(out, "let _frame=TRACE.then(|| rt::frame({:?}));", f.name).unwrap();
+    // Wasm export lookup still needs the exact linked symbol.
+    let name = if out.linked {
+        crate::frontend::display_name(&f.name)
+    } else {
+        &f.name
+    };
+    writeln!(out, "let _frame=TRACE.then(|| rt::frame({name:?}));").unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
         local_arrays: if out.observes_heap {
@@ -168,11 +176,15 @@ fn rust_type(ty: &Type) -> &'static str {
 }
 
 fn emit(program: &Program) -> Source {
-    emit_target(program, false)
+    emit_program(program, false)
 }
-fn emit_target(program: &Program, wasm: bool) -> Source {
+fn emit_library(program: &Program) -> Source {
+    emit_program(program, true)
+}
+fn emit_program(program: &Program, library: bool) -> Source {
     let mut out = Source {
-        wasm,
+        linked: program.linked,
+        wasm: library,
         referenced_sites: vec![false; program.sites.len()],
         call_wrappers: vec![None; program.functions.len()],
         observes_heap: local_arrays::observes_heap(program),
@@ -192,11 +204,17 @@ fn emit_target(program: &Program, wasm: bool) -> Source {
         emit_function_body(&mut out, function);
         out.push_str("}\n");
     }
-    // Select tracing once at process entry so plain-text execution pays no
-    // per-operation stack bookkeeping. Both paths use the same checked IR.
-    out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
-    out.push_str("fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n");
-    out.push_str("fn run<const TRACE: bool>() { initialize::<TRACE>(&rt::Globals::default()); }\nfn initialize<const TRACE: bool>(globals:&rt::Globals){\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;\n");
+    if library {
+        out.push_str("fn initialize<const TRACE: bool>(globals:&rt::Globals){let depth:usize=0;\n");
+    } else {
+        // Select tracing once at process entry so plain-text execution pays no
+        // per-operation stack bookkeeping. Both paths use the same checked IR.
+        out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
+        out.push_str(
+            "fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n",
+        );
+        out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+    }
     out.frame = Frame {
         cells: program.cells.clone(),
         local_arrays: if out.observes_heap {
@@ -226,11 +244,6 @@ fn emit_target(program: &Program, wasm: bool) -> Source {
         };
         let n = function.params.len();
         if matches!(wrapper, CallWrapper::Value) {
-            if out.services && !out.observes_heap {
-                if let Some(body) = http::direct_body(function) {
-                    writeln!(out.direct_replies, "{id} => Some({body}),").unwrap();
-                }
-            }
             writeln!(
                 out,
                 "fn func{id}<const TRACE: bool>() -> rt::Value {{ rt::Value::Function({id},{n},apply{id}::<TRACE>) }}"
@@ -281,17 +294,13 @@ impl Source {
             self.push_str(include_str!("backend/native/wasm/host.rs.in"));
         }
         if self.services {
-            self.push_str("const SERVICE_ENTRY: Option<fn()> = Some(super::main);\n");
-            self.push_str(kyna_runtime::SERVICES_ADAPTER_SOURCE);
-            self.push_str("\nfn direct_http_body(id: usize, _request: &mut kyna_services::server::Incoming) -> Option<ServiceBody> { match id {\n");
-            self.code.push_str(&self.direct_replies);
-            self.push_str("_ => None, } }\n");
+            self.push_str(kyna_runtime::SERVICES_SOURCE);
         }
         if self.science {
-            self.push_str(kyna_runtime::SCIENCE_ADAPTER_SOURCE);
+            self.push_str(kyna_runtime::SCIENCE_SOURCE);
         }
         if self.gui {
-            self.push_str(kyna_runtime::GUI_ADAPTER_SOURCE);
+            self.push_str(kyna_runtime::GUI_SOURCE);
         }
         self.push_str("\n}\n");
     }

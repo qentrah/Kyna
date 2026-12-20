@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Weak;
 
 enum WeakNode {
-    Array(Weak<RefCell<Vec<Value>>>),
+    Array(Weak<ArrayData>),
     Capture(Weak<dyn TraceCapture>),
     Closure(Weak<Closure>),
     Object(Weak<RefCell<BTreeMap<Text, Value>>>, bool),
@@ -219,6 +219,8 @@ mod heap_tests {
     #[cfg(feature = "interactive")]
     #[test]
     fn route_snapshots_keep_handlers_alive_across_registration() {
+        use super::dispatch::{ServiceHandler, ServiceRoute};
+
         let routes = Rc::new(RefCell::new(Rc::new(Vec::<ServiceRoute>::new())));
         let id = track_capture(&routes);
         let witness = Rc::downgrade(&routes);
@@ -227,7 +229,6 @@ mod heap_tests {
             Value::Int(owner.borrow().len() as i64)
         });
         Rc::make_mut(&mut *routes.borrow_mut()).push(ServiceRoute::Handler(ServiceHandler {
-            streaming: false,
             method: "GET",
             pattern: "/".into(),
             handler,

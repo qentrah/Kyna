@@ -147,21 +147,15 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                     out.push_str(";let item=");
                     emit_expr(out, v);
                     writeln!(out, ";rt::local_scalar_write(&mut v{slot},key,item);}}").unwrap();
-                } else if *ty == Type::Int {
-                    emit_array_index(
-                        out,
-                        "array_index_write_int",
-                        x,
-                        k,
-                        scalar_without_mutation(v),
-                    );
+                } else {
+                    let write = match ty {
+                        Type::Int => "array_index_write_int",
+                        Type::Float => "array_index_write_float",
+                        _ => unreachable!(),
+                    };
+                    emit_array_index(out, write, x, k, scalar_without_mutation(v));
                     out.push(',');
                     emit_expr(out, v);
-                    out.push_str(");\n");
-                } else {
-                    emit_array_index(out, "array_index_write", x, k, false);
-                    out.push(',');
-                    emit_boxed(out, v);
                     out.push_str(");\n");
                 }
                 continue;
@@ -200,10 +194,7 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 value
             }
             Stmt::Block(body) => {
-                local_arrays::emit_fast_path(out, body);
-                out.push_str("{\n");
-                emit_statements(out, body);
-                out.push_str("}\n");
+                local_arrays::emit_block(out, body);
                 continue;
             }
             Stmt::Loop {
@@ -212,6 +203,18 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                 step,
                 body,
             } => {
+                let cached = super::loop_arrays::stable(condition.as_ref(), step.as_deref(), body);
+                if !cached.is_empty() {
+                    out.push('{');
+                    for slot in &cached {
+                        writeln!(
+                            out,
+                            "let cached{slot}=std::cell::OnceCell::<rt::Array>::new();"
+                        )
+                        .unwrap();
+                    }
+                }
+                let outer = std::mem::replace(&mut out.frame.cached_arrays, cached);
                 writeln!(
                     out,
                     "'loop{id}: loop {{ if HAS_FUTURES {{ rt::loop_checkpoint(globals,depth); }}"
@@ -233,6 +236,10 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                     emit_statements(out, std::slice::from_ref(step.as_ref()));
                 }
                 out.push_str("}\n");
+                if !out.frame.cached_arrays.is_empty() {
+                    out.push_str("}\n");
+                }
+                out.frame.cached_arrays = outer;
                 continue;
             }
             Stmt::Break(id) => {

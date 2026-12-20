@@ -9,7 +9,7 @@ fn locations_follow_shadowing_captures_assignments_and_inferred_types() {
         fn first(letter: char): char {
             var outer = 42;
             if (true) { const outer = 3.5; print(outer); }
-            const get = (): int => { return outer; };
+            fn get():int { return outer; }
             outer = get();
             return letter;
         }
@@ -26,7 +26,7 @@ fn locations_follow_shadowing_captures_assignments_and_inferred_types() {
         ("outer);", "outer = 3.5", "float"),
         ("outer;", "outer = 42", "int"),
         ("outer = get", "outer = 42", "int"),
-        ("get();", "get =", "fn(): int"),
+        ("get();", "get():", "fn(): int"),
         ("option,", "option:", "int?"),
         ("either,", "either:", "int | null"),
         ("items,", "items =", "array<int>"),

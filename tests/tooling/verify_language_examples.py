@@ -9,9 +9,13 @@ import re
 import subprocess
 import sys
 import tempfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SAFE_FETCH = "examples/learning/05_errors_and_network/safe_fetch.kyna"
+SAFE_FETCH_URL = "KYNA_LEARNING_FETCH_URL"
 
 EXPECTED_OUTPUT = {
     "examples/hello.kyna": "Hello Kyna\nadult\n",
@@ -38,9 +42,7 @@ EXPECTED_OUTPUT = {
         "collections [1,2,3,3] [3,1,2]\n"
     ),
     "examples/learning/04_data/toml_and_xml.kyna": "formats Kyna 8080 project Kyna\n",
-    "examples/learning/05_errors_and_network/safe_fetch.kyna": (
-        "request error KNET2001 true\n"
-    ),
+    SAFE_FETCH: "transport error KNET2001\n",
     "examples/learning/05_errors_and_network/typed_errors.kyna": (
         "caught KRT2300 lesson failure\ncleanup true\n"
     ),
@@ -121,6 +123,7 @@ RUN_IN_TEMPORARY_DIRECTORY = {
 }
 
 EXAMPLE_ENVIRONMENTS = {
+    SAFE_FETCH: {SAFE_FETCH_URL: None},
     "examples/learning/06_system/environment.kyna": {
         "KYNA_LEARNING_VALUE": "lesson-value",
         "KYNA_LEARNING_MISSING_91F4": None,
@@ -240,6 +243,60 @@ def invoke(
     )
 
 
+def verify_safe_fetch(binary: pathlib.Path, root: pathlib.Path) -> list[str]:
+    responses = {
+        "/missing": (404, b"Not found"),
+        "/success": (200, b'{"name":"Kyna"}'),
+    }
+
+    class FixtureHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/disconnect":
+                # Close the connection before sending an HTTP response.
+                self.close_connection = True
+                return
+            status, body = responses[self.path]
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    failures = []
+    with HTTPServer(("127.0.0.1", 0), FixtureHandler) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            for path, expected in (
+                ("/disconnect", "transport error KNET2001\n"),
+                ("/missing", "HTTP error 404\n"),
+                ("/success", "request 200 Kyna\n"),
+            ):
+                result = invoke(
+                    binary,
+                    root,
+                    "run",
+                    root / SAFE_FETCH,
+                    environment={
+                        SAFE_FETCH_URL: f"http://127.0.0.1:{server.server_port}{path}",
+                        "NO_PROXY": "127.0.0.1",
+                        "no_proxy": "127.0.0.1",
+                    },
+                )
+                if result.returncode != 0 or result.stdout != expected or result.stderr:
+                    failures.append(
+                        f"{SAFE_FETCH} {path}: expected exit 0, stdout={expected!r}, "
+                        f"empty stderr; got exit {result.returncode}, "
+                        f"stdout={result.stdout!r}, stderr={result.stderr!r}"
+                    )
+        finally:
+            server.shutdown()
+            worker.join()
+    return failures
+
+
 def main() -> int:
     binary = pathlib.Path(sys.argv[1]).resolve()
     root = pathlib.Path(sys.argv[2]).resolve()
@@ -297,6 +354,7 @@ def main() -> int:
 
     missing = sorted(set(EXPECTED_OUTPUT) - {path.relative_to(root).as_posix() for path in examples})
     failures.extend(f"missing deterministic example: {relative}" for relative in missing)
+    failures.extend(verify_safe_fetch(binary, root))
 
     if failures:
         print("Kyna language example verification failed:", file=sys.stderr)
@@ -307,7 +365,7 @@ def main() -> int:
     print(
         f"checked {len(examples)} examples and {len(BUILTIN_COVERAGE)} builtins; "
         f"compiled {len(IR_EXAMPLES)} through MIR; "
-        f"ran {len(EXPECTED_OUTPUT)} deterministic examples"
+        f"ran {len(EXPECTED_OUTPUT)} deterministic examples and 3 loopback HTTP cases"
     )
     return 0
 

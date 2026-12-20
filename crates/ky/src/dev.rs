@@ -65,25 +65,16 @@ impl Drop for Application {
     }
 }
 
-fn compile(root: &Path, executable: &Path, no_color: bool, quiet: bool) -> Result<Command, String> {
+fn compile(root: &Path, executable: &Path) -> Result<Command, String> {
     let entry = project::entry(root)?;
     let text = fs::read_to_string(&entry).map_err(|e| e.to_string())?;
-    let options = ModuleOptions {
-        packages: dependencies::packages(&entry)?,
-        ..Default::default()
-    };
+    let packages = dependencies::packages(&entry)?;
     let config = project::server_options(&entry, None, None)?;
-    ModuleProgram::check(&entry, &text, &options)
+    ModuleProgram::check_with_package_roots(&entry, &text, &ModuleOptions::default(), &packages)
         .map_err(|e| e.to_string())?
         .build(executable)?;
     let mut command = Command::new(executable);
     command.current_dir(root).envs(config);
-    if quiet {
-        command.env("KYNA_QUIET", "1");
-    }
-    if no_color {
-        command.env("KYNA_COLOR", "never");
-    }
     Ok(command)
 }
 
@@ -96,7 +87,6 @@ pub fn run(args: &[OsString]) -> Result<ExitCode, String> {
     }) {
         return Err("ky dev accepts --quiet, --no-color, and --no-interactive".into());
     }
-    let no_color = args.iter().any(|s| s == "--no-color");
     let quiet = args.iter().any(|s| s == "--quiet");
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -111,12 +101,12 @@ pub fn run(args: &[OsString]) -> Result<ExitCode, String> {
     let mut snapshot = Snapshot::new();
     files(&root, &mut snapshot).map_err(|e| e.to_string())?;
     let mut server = Application(Some(
-        compile(&root, &app(version), no_color, quiet)?
+        compile(&root, &app(version))?
             .spawn()
             .map_err(|e| e.to_string())?,
     ));
     if !quiet {
-        eprintln!("Watching for changes");
+        eprintln!("Kyna dev · watching {}", root.display());
     }
     while !stop.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(150));
@@ -126,7 +116,7 @@ pub fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
         snapshot = next;
         let candidate = 1 - version;
-        match compile(&root, &app(candidate), no_color, quiet) {
+        match compile(&root, &app(candidate)) {
             Err(error) => {
                 eprintln!("{error}\nCheck failed · keeping the last good server running.")
             }

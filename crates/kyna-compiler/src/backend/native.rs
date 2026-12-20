@@ -2,9 +2,8 @@
 use super::{emit, Program};
 
 mod precompiled;
-mod wasm;
-pub(crate) use wasm::build_wasm;
 mod toolchain;
+pub(crate) mod wasm;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -63,7 +62,11 @@ impl Drop for BuildDir {
     }
 }
 
-pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
+pub(crate) fn build(
+    program: &Program,
+    output: &Path,
+    mut phase: impl FnMut(&str),
+) -> Result<(), String> {
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -78,7 +81,9 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
     let binary = work
         .0
         .join(format!("program{}", std::env::consts::EXE_SUFFIX));
+    phase("staging");
     let mut generated = emit(program);
+    phase("emission");
     if generated.gui || generated.science || generated.services {
         generated.append_runtime();
         crate::gui_project::build(
@@ -98,6 +103,7 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
     if handler_free {
         omit_error_handlers(&mut compiler);
     }
+    phase("toolchain");
     if let Some(library) = precompiled::select(&tools, handler_free)? {
         let mut dependency = std::ffi::OsString::from("kyna_precompiled_runtime=");
         dependency.push(library);
@@ -108,8 +114,10 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
     } else {
         generated.append_runtime();
     }
+    phase("runtime");
     fs::write(&source, generated.code)
         .map_err(|err| format!("cannot write generated code: {err}"))?;
+    phase("write_source");
     let result = compiler
         .arg("-o")
         .arg(&binary)
@@ -117,6 +125,7 @@ pub(crate) fn build(program: &Program, output: &Path) -> Result<(), String> {
         .arg(&source)
         .output()
         .map_err(|err| format!("cannot start rustc for the native build: {err}"))?;
+    phase("rustc_including_link");
     if !result.status.success() {
         return Err(format!(
             "native compilation failed ({}): {}",
@@ -159,17 +168,22 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
     let emit_arg = format!("--emit=mir={}", listing.display());
     generated.append_runtime();
     let output = if generated.gui || generated.science || generated.services {
-        crate::gui_project::write(
-            &work.0,
+        let target = crate::build_cache::target_dir()?;
+        let cache = target.join("kyna-mir");
+        let _lock = crate::gui_project::lock_target(&cache)?;
+        let project = BuildDir::create(&cache).map_err(|e| e.to_string())?;
+        crate::gui_project::write_project(
+            &project.0,
             &generated.code,
             generated.gui,
             generated.science,
             generated.services,
+            crate::gui_project::Dependencies::SharedParent,
         )
         .map_err(|e| e.to_string())?;
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         Command::new(cargo)
-            .current_dir(&work.0)
+            .current_dir(&project.0)
             .args([
                 "rustc",
                 "--locked",
@@ -180,7 +194,7 @@ pub(crate) fn mir(program: &Program) -> Result<String, String> {
                 "2",
                 "--target-dir",
             ])
-            .arg(crate::build_cache::target_dir()?)
+            .arg(target)
             .arg("--")
             .arg(emit_arg)
             .output()

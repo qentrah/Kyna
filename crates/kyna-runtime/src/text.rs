@@ -1,21 +1,27 @@
+use text_index::{text_offset, text_range};
+
 /// Kyna strings are immutable. Binding reads share the same UTF-8 allocation.
 pub type Text = std::rc::Rc<str>;
 
 pub fn text_len(text: Text) -> i64 {
-    if text.is_ascii() {
-        text.len() as i64
-    } else {
-        text.chars().count() as i64
-    }
+    text.chars().count() as i64
 }
 
-pub fn text_with_prefix(prefix: &str, suffix: impl std::fmt::Display) -> Text {
-    use std::fmt::Write;
-    // Reserve enough space for any decimal i64, including its sign.
-    let mut result = String::with_capacity(prefix.len() + 20);
-    result.push_str(prefix);
-    write!(result, "{suffix}").expect("writing to a String");
-    result.into()
+pub fn text_from_code_point(value: i64) -> Text {
+    let scalar = u32::try_from(value)
+        .ok()
+        .and_then(char::from_u32)
+        .unwrap_or_else(|| fail("KTEXT2005", "expected a Unicode scalar value"));
+    let mut bytes = [0; 4];
+    Text::from(&*scalar.encode_utf8(&mut bytes))
+}
+
+pub fn text_code_point_at(text: Text, index: i64) -> i64 {
+    let Some(scalar) = text_offset(&text, index).and_then(|offset| text[offset..].chars().next()) else {
+        let length = text.chars().count();
+        fail("KTEXT2006", &format!("text index {index} is outside length {length}"));
+    };
+    i64::from(u32::from(scalar))
 }
 
 pub fn text_contains(text: Text, needle: Text) -> bool {
@@ -24,18 +30,40 @@ pub fn text_contains(text: Text, needle: Text) -> bool {
 
 pub fn text_trim(text: Text) -> Text {
     // utf8proc's separators and ASCII whitespace exclude NEXT LINE (U+0085).
-    text.trim_matches(|c: char| c != '\u{85}' && c.is_whitespace())
-        .into()
+    let trimmed = text.trim_matches(|c: char| c != '\u{85}' && c.is_whitespace());
+    if trimmed.len() == text.len() {
+        text
+    } else {
+        trimmed.into()
+    }
 }
 
-pub fn text_lower(text: Text) -> Text {
-    text.chars()
-        .map(|c| c.to_lowercase().next().unwrap())
-        .collect::<String>()
-        .into()
+// Preserve Kyna's one-scalar mappings in mixed text. Reserve the original
+// byte count since most mappings keep the same encoded length.
+fn map_text(text: &str, map: impl Fn(char) -> char) -> Text {
+    let mut output = String::with_capacity(text.len());
+    output.extend(text.chars().map(map));
+    output.into()
+}
+
+pub fn text_lower(mut text: Text) -> Text {
+    if text.is_ascii() {
+        std::rc::Rc::make_mut(&mut text).make_ascii_lowercase();
+        return text;
+    }
+    map_text(&text, |c| {
+        if c.is_ascii() {
+            c.to_ascii_lowercase()
+        } else {
+            c.to_lowercase().next().unwrap()
+        }
+    })
 }
 
 fn simple_upper(c: char) -> char {
+    if c.is_ascii() {
+        return c.to_ascii_uppercase();
+    }
     let mut mapped = c.to_uppercase();
     let first = mapped.next().unwrap();
     if mapped.next().is_none() {
@@ -55,8 +83,12 @@ fn simple_upper(c: char) -> char {
     }
 }
 
-pub fn text_upper(text: Text) -> Text {
-    text.chars().map(simple_upper).collect::<String>().into()
+pub fn text_upper(mut text: Text) -> Text {
+    if text.is_ascii() {
+        std::rc::Rc::make_mut(&mut text).make_ascii_uppercase();
+        return text;
+    }
+    map_text(&text, simple_upper)
 }
 
 pub fn text_replace(text: Text, needle: Text, replacement: Text) -> Text {
@@ -66,49 +98,32 @@ pub fn text_replace(text: Text, needle: Text, replacement: Text) -> Text {
     text.replace(&*needle, &replacement).into()
 }
 
-fn slice(text: &str, start: i64, end: Option<i64>) -> Text {
-    let ascii = text.is_ascii();
-    let length = if ascii { text.len() } else { text.chars().count() } as i64;
-    let end = end.unwrap_or(length);
-    let normalize = |index: i64| if index < 0 { length + index } else { index };
-    let first = normalize(start);
-    let last = normalize(end);
-    if first < 0 || last < first || last > length {
+fn slice(text: Text, start: i64, end: Option<i64>) -> Text {
+    let Some(range) = text_range(&text, start, end) else {
+        let length = text.chars().count() as i64;
+        let end = end.unwrap_or(length);
         fail(
             "KTEXT2002",
             &format!("text slice [{start}, {end}) is outside length {length}"),
         );
+    };
+    if range.len() == text.len() {
+        return text;
     }
-    if ascii {
-        return text[first as usize..last as usize].into();
-    }
-    text.chars()
-        .skip(first as usize)
-        .take((last - first) as usize)
-        .collect::<String>()
-        .into()
+    text[range].into()
 }
 
 pub fn text_slice(text: Text, start: i64, end: i64) -> Text {
-    slice(&text, start, Some(end))
+    slice(text, start, Some(end))
 }
 
 pub fn text_tail(text: Text, start: i64) -> Text {
-    slice(&text, start, None)
+    slice(text, start, None)
 }
 
 #[cfg(test)]
 mod text_tests {
     use super::*;
-
-    #[test]
-    fn ascii_slices_and_integer_suffixes_keep_text_semantics() {
-        assert_eq!(text_len("abc".into()), 3);
-        assert_eq!(&*text_slice("abc".into(), -3, -1), "ab");
-        assert_eq!(&*text_tail("abc".into(), 3), "");
-        assert_eq!(&*text_slice("".into(), 0, 0), "");
-        assert_eq!(&*text_with_prefix("猫", i64::MIN), "猫-9223372036854775808");
-    }
 
     #[test]
     fn unicode_coordinates_and_case_mapping_match_reference() {

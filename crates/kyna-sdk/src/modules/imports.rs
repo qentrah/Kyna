@@ -2,7 +2,6 @@ use crate::SourceToken;
 
 #[derive(Debug)]
 pub(super) enum Imported<'a> {
-    Builtin(&'a str),
     Namespace(&'a str),
     Named(Vec<(&'a str, &'a str)>),
 }
@@ -11,8 +10,18 @@ pub(super) struct Import<'a> {
     pub start: usize,
     pub end: usize,
     pub types_only: bool,
-    pub path: &'a str,
+    pub path: SourceToken<'a>,
     pub names: Imported<'a>,
+}
+
+impl<'a> Import<'a> {
+    pub fn request(&self) -> &'a str {
+        if self.path.kind == "string" {
+            &self.path.text[1..self.path.text.len() - 1]
+        } else {
+            self.path.text
+        }
+    }
 }
 
 struct Cursor<'a, 's> {
@@ -43,13 +52,13 @@ impl<'s> Cursor<'_, 's> {
         self.i += 1;
         Ok(name.text)
     }
-    fn path(&mut self) -> Result<&'s str, String> {
+    fn path(&mut self) -> Result<SourceToken<'s>, String> {
         let token = self.peek();
         if token.kind != "string" {
             return Err("expected quoted module path".into());
         }
         self.i += 1;
-        Ok(&token.text[1..token.text.len() - 1])
+        Ok(token)
     }
 }
 
@@ -78,36 +87,32 @@ fn implicit_name(path: &str) -> Result<&str, String> {
     }
 }
 
-pub(super) fn parse<'s>(
-    tokens: &[SourceToken<'s>],
-    start: usize,
-    interactive: bool,
-) -> Result<Import<'s>, String> {
+pub(super) fn parse<'s>(tokens: &[SourceToken<'s>], start: usize) -> Result<Import<'s>, String> {
     let mut c = Cursor {
         tokens,
         i: start + 1,
     };
     if tokens[start].text == "include" {
-        let quoted = c.peek().kind == "string";
-        let path = if quoted { c.path()? } else { c.name()? };
-        let names = if !quoted && kyna_compiler::namespaces::members(path).is_some() {
-            Imported::Builtin(path)
+        let path = c.peek();
+        if path.kind == "string" {
+            c.path()?;
         } else {
-            Imported::Namespace(if c.take("as") {
-                c.name()?
-            } else {
-                implicit_name(path)?
-            })
-        };
-        if !c.take(";") && !(interactive && c.peek().text.is_empty()) {
-            return Err("expected ';' after include".into());
+            c.name()?;
         }
+        let alias = if c.take("as") {
+            c.name()?
+        } else if path.kind == "string" {
+            implicit_name(&path.text[1..path.text.len() - 1])?
+        } else {
+            path.text
+        };
+        c.expect(";")?;
         return Ok(Import {
             start,
             end: c.i,
             types_only: false,
             path,
-            names,
+            names: Imported::Namespace(alias),
         });
     }
     let types_only = c.take("type");
@@ -149,9 +154,7 @@ pub(super) fn parse<'s>(
         c.expect("from")?;
         (names, c.path()?)
     };
-    if !interactive || !c.peek().text.is_empty() {
-        c.expect(";")?;
-    }
+    c.expect(";")?;
     Ok(Import {
         start,
         types_only,

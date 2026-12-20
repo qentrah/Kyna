@@ -4,8 +4,12 @@ use crate::frontend::{Comparison, Expr, IntegerComparison, Program, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+mod binary;
 mod dot;
+mod integer;
+mod rows;
 mod scaled_add;
+mod slices;
 mod windows;
 
 pub(super) struct LocalArray {
@@ -237,6 +241,7 @@ impl Usage {
             }
             Expr::At(_, inner)
             | Expr::Member(inner, _)
+            | Expr::OptionalMember(inner, _)
             | Expr::BoxValue(inner)
             | Expr::CheckUnion(_, inner)
             | Expr::UnboxValue(_, inner)
@@ -278,9 +283,9 @@ struct CountedLoop<'a> {
     pub body: &'a [Stmt],
 }
 
-fn counted_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<CountedLoop<'a>> {
+fn indexed_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<(&'a Expr, CountedLoop<'a>)> {
     let arrays = &out.frame.local_arrays;
-    let [Stmt::Let(counter, Expr::Int(0)), Stmt::Loop {
+    let [Stmt::Let(counter, init), Stmt::Loop {
         condition: Some(condition),
         step: Some(step),
         body,
@@ -320,12 +325,15 @@ fn counted_loop<'a>(block: &'a [Stmt], out: &Source) -> Option<CountedLoop<'a>> 
     {
         return None;
     }
-    Some(CountedLoop {
-        counter: *counter,
-        limit,
-        length_source,
-        body,
-    })
+    Some((
+        init,
+        CountedLoop {
+            counter: *counter,
+            limit,
+            length_source,
+            body,
+        },
+    ))
 }
 
 fn float_read(expr: &Expr) -> Option<(usize, &Expr)> {
@@ -417,15 +425,36 @@ fn array_loop<'a>(
     })
 }
 
-// The caller always emits the original block for tracing and fallback.
-pub(super) fn emit_fast_path(out: &mut Source, body: &[Stmt]) {
-    let Some(counted) = counted_loop(body, out) else {
-        return;
-    };
-    if dot::emit(out, &counted).is_some() || scaled_add::emit(out, &counted).is_some() {
+// Keep the original block for tracing and failed guards. A search replaces
+// only the zero initializer, so its first possible match runs the original loop.
+pub(super) fn emit_block(out: &mut Source, body: &[Stmt]) {
+    if let Some((init, counted)) = indexed_loop(body, out) {
+        if slices::indexed(out, init, &counted).is_none() && matches!(init, Expr::Int(0)) {
+            if integer::search(out, &counted).is_some() {
+                super::emit_statements(out, &body[1..]);
+                out.push_str("}\n");
+                return;
+            }
+            emit_guard(out, &counted);
+        }
+    } else if slices::shift(out, body).is_none() && slices::fill_run(out, body).is_none() {
+        binary::emit(out, body);
+    }
+    out.push_str("{\n");
+    super::emit_statements(out, body);
+    out.push_str("}\n");
+}
+
+fn emit_guard(out: &mut Source, counted: &CountedLoop<'_>) {
+    if slices::histogram(out, counted).is_some()
+        || integer::reduction(out, counted).is_some()
+        || rows::emit(out, counted).is_some()
+        || dot::emit(out, counted).is_some()
+        || scaled_add::emit(out, counted).is_some()
+    {
         return;
     }
-    if let Some(array_loop) = array_loop(&counted, &out.frame.local_arrays) {
+    if let Some(array_loop) = array_loop(counted, &out.frame.local_arrays) {
         let array = array_loop.array;
         if let ArrayOperation::Fill(value) = array_loop.operation {
             out.push_str("if !TRACE {let limit=");
@@ -513,108 +542,4 @@ pub(super) fn single_statement(body: &[Stmt]) -> Option<&Stmt> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn specializes_only_arrays_with_supported_local_uses() {
-        let program = crate::frontend::parse(
-            r#"fn run(): int {
-                var isolated: array<int> = [];
-                push(isolated, 2);
-                isolated[0] = 3;
-                var aliased: array<int> = [];
-                var alias = aliased;
-                var captured: array<int> = [];
-                fn get(): int { return captured[0]; }
-                var reassigned: array<int> = [];
-                reassigned = [4];
-                return isolated[0];
-            }"#,
-        )
-        .unwrap();
-        let function = &program.functions[0];
-        let isolated = function
-            .body
-            .iter()
-            .find_map(|statement| match statement {
-                Stmt::LetScalarArray(slot, _, _) => Some(*slot),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(
-            analyze(&function.body, &function.cells)
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [isolated]
-        );
-    }
-
-    #[test]
-    fn distinguishes_fixed_resizable_and_shared_float_arrays() {
-        let program = crate::frontend::parse(
-            r#"fn run(): float {
-                var fixed: array<float> = [1.0, 2.0];
-                fixed[0] = 3.0;
-                var shrinking: array<float> = [2.5];
-                var discarded = shrinking.pop();
-                var shared: array<float> = [4.0];
-                var alias = shared;
-                alias[0] = 5.0;
-                if (len(fixed) > 0) { return fixed[0] + shared[0]; }
-                return 0.0;
-            }"#,
-        )
-        .unwrap();
-        let function = &program.functions[0];
-        let arrays = analyze(&function.body, &function.cells);
-        assert_eq!(
-            arrays
-                .values()
-                .map(|array| (&array.element, array.can_resize))
-                .collect::<Vec<_>>(),
-            [(&Type::Float, false), (&Type::Float, true)]
-        );
-    }
-
-    #[test]
-    fn bulk_loops_only_hoist_stable_bounds() {
-        let program = crate::frontend::parse(
-            r#"fn run(): void {
-                var source: array<int> = [1, 2, 3];
-                var destination: array<int> = [0, 0, 0];
-                loop (var i = 0; i < len(source); i = i + 1) { destination[i] = source[i]; }
-                loop (var i = 0; i < 1 + 2; i = i + 1) { destination[i] = 4; }
-                var growing: array<int> = [1];
-                loop (var i = 0; i < len(growing); i = i + 1) { push(growing, 0); }
-                loop (var i = 0; i < len(source); i = i + 1) { push(growing, 0); }
-                loop (var i = 0; i < len(source); i = i + 1) { push(growing, i); }
-                loop (var i = 0; i < len(growing); i = i + 1) { push(growing, i); }
-            }"#,
-        )
-        .unwrap();
-        let code = super::super::emit(&program).code;
-        assert_eq!(code.matches("rt::local_scalar_copy(").count(), 1);
-        assert_eq!(code.matches("rt::local_int_fill(").count(), 1);
-        assert_eq!(code.matches("rt::local_int_append(").count(), 1);
-        assert_eq!(code.matches("rt::local_int_append_range(").count(), 1);
-    }
-
-    #[test]
-    fn heap_statistics_in_nested_functions_preserve_array_allocations() {
-        let program = crate::frontend::parse(
-            r#"fn run(): void {
-                var values: array<int> = [];
-                push(values, 1);
-                fn stats(): void { print(gcStats()); }
-                stats();
-            }
-            run();"#,
-        )
-        .unwrap();
-        assert!(observes_heap(&program));
-        assert!(!super::super::emit(&program)
-            .code
-            .contains("Vec<i64> = vec!"));
-    }
-}
+mod tests;

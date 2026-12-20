@@ -6,11 +6,28 @@ mod frontend;
 pub use evaluator::{Session, SubmissionError};
 mod gui_project;
 pub mod host;
-pub mod namespaces;
 pub mod source;
 
-pub use frontend::{Declaration, Diagnostic, IdentifierType, SourceLocation};
-use std::path::Path;
+pub use frontend::{Declaration, Diagnostic as DiagnosticReport, IdentifierType, SourceLocation};
+use std::{fmt, path::Path};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub message: String,
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl std::error::Error for Diagnostic {}
 
 pub fn check(source: &str) -> Result<(), String> {
     check_detailed(source).map_err(|error| error.to_string())
@@ -21,40 +38,69 @@ pub fn check_detailed(source: &str) -> Result<(), Diagnostic> {
     compile(source).map(|_| ())
 }
 
-pub struct CheckedProgram(frontend::Program, Vec<IdentifierType>);
+pub struct CheckedProgram(frontend::Program);
 
 pub fn compile(source: &str) -> Result<CheckedProgram, Diagnostic> {
-    frontend::parse(source).map(|program| CheckedProgram(program, Vec::new()))
+    compile_report(source).map_err(DiagnosticReport::into_primary)
 }
 
-/// Check a source unit and retain the types and declarations of resolved identifiers.
-pub fn compile_with_types(source: &str) -> Result<CheckedProgram, Diagnostic> {
-    let mut types = Vec::new();
-    let program = frontend::inspect(source, &mut types)?;
-    Ok(CheckedProgram(program, types))
+#[doc(hidden)]
+pub fn compile_report(source: &str) -> Result<CheckedProgram, DiagnosticReport> {
+    frontend::parse(source).map(CheckedProgram)
 }
 
+/// Compile SDK-linked source with file-local bundled imports.
+/// `file_starts` contains the sorted byte offsets of the linked source files.
+#[doc(hidden)]
+pub fn compile_linked(
+    source: &str,
+    file_starts: &[usize],
+) -> Result<CheckedProgram, DiagnosticReport> {
+    frontend::parse_linked(source, file_starts).map(CheckedProgram)
+}
+
+pub use backend::wasm::WasmError;
+#[doc(hidden)]
+pub fn compile_with_types(
+    source: &str,
+    starts: &[usize],
+) -> Result<CheckedProgram, DiagnosticReport> {
+    frontend::inspect(source, starts).map(CheckedProgram)
+}
 impl CheckedProgram {
+    pub fn identifier_types(&self) -> &[IdentifierType] {
+        &self.0.identifiers
+    }
+
+    /// Build a standalone WebAssembly library with explicit scalar and float snapshot exports.
+    pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), WasmError> {
+        self.build_linked_wasm(output, exports, None)
+    }
+
+    #[doc(hidden)]
+    pub fn build_linked_wasm(
+        &self,
+        output: &Path,
+        exports: &[&str],
+        entry: Option<(&[Declaration], &str)>,
+    ) -> Result<(), WasmError> {
+        backend::wasm::build(&self.0, output, exports, entry)
+    }
+
     pub fn map_source_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
+        for item in &mut self.0.identifiers {
+            map(&mut item.location);
+            map(&mut item.declaration);
+        }
+        self.0.identifiers.sort_by(|a, b| {
+            a.location
+                .file
+                .cmp(&b.location.file)
+                .then(a.location.start.cmp(&b.location.start))
+        });
         for site in &mut self.0.sites {
             map(site);
         }
-    }
-
-    pub fn map_identifier_locations(&mut self, mut map: impl FnMut(&mut SourceLocation)) {
-        for identifier in &mut self.1 {
-            map(&mut identifier.location);
-            map(&mut identifier.declaration);
-        }
-        // Linked input order can differ from a file's original source order.
-        self.1.sort_unstable_by(|left, right| {
-            let (a, b) = (&left.location, &right.location);
-            (&a.file, a.start).cmp(&(&b.file, b.start))
-        });
-    }
-
-    pub fn identifier_types(&self) -> &[IdentifierType] {
-        &self.1
     }
 
     /// Keep executable top-level statements from the modules loaded at runtime.
@@ -93,12 +139,12 @@ impl CheckedProgram {
         backend::export_gui(&self.0, directory)
     }
 
-    pub fn build_wasm(&self, output: &Path, exports: &[&str]) -> Result<(), String> {
-        backend::build_wasm(&self.0, output, exports)
-    }
-
     pub fn build(&self, output: &Path) -> Result<(), String> {
-        backend::build(&self.0, output)
+        self.build_with_phases(output, |_| {})
+    }
+    /// Notify a caller when a native build stage completes.
+    pub fn build_with_phases(&self, output: &Path, phase: impl FnMut(&str)) -> Result<(), String> {
+        backend::build(&self.0, output, phase)
     }
 }
 

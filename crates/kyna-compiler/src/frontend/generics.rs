@@ -72,7 +72,7 @@ impl<'s> Parser<'s> {
                 let arms = &self.contracts.unions[id];
                 if arms.contains(&Type::Null) && actual != Type::Null {
                     let inner = match actual {
-                        Type::Optional(s) => s.base(),
+                        Type::Optional(s) => s.ty(),
                         Type::Union(i) if self.contracts.unions[i].contains(&Type::Null) => {
                             *self.contracts.unions[i]
                                 .iter()

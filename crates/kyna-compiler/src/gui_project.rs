@@ -22,6 +22,28 @@ pub(crate) fn write(
     science: bool,
     services: bool,
 ) -> io::Result<()> {
+    write_project(project, code, gui, science, services, Dependencies::Local)
+}
+
+pub(crate) enum Dependencies {
+    Local,
+    SharedParent,
+}
+
+/// Inspection directories are private children of a locked cache directory.
+/// Only bundled source files are shared across those inspections.
+pub(crate) fn write_project(
+    project: &Path,
+    code: &str,
+    gui: bool,
+    science: bool,
+    services: bool,
+    dependencies: Dependencies,
+) -> io::Result<()> {
+    let prefix = match dependencies {
+        Dependencies::Local => "",
+        Dependencies::SharedParent => "../",
+    };
     fs::create_dir_all(project.join("src"))?;
     write_if_changed(project.join("src/main.rs"), code)?;
     let mut manifest=String::from("[package]\nname = \"kyna-app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"kyna_app\"\npath = \"src/main.rs\"\n\n[workspace]\n\n[dependencies]\n");
@@ -35,10 +57,10 @@ pub(crate) fn write(
             features.push(format!("\"dep:{name}\""));
         }
         manifest.push_str(&format!(
-            "{name} = {{ path = \"{name}\", optional = true }}\n"
+            "{name} = {{ path = \"{prefix}{name}\", optional = true }}\n"
         ));
         for (relative, bytes) in files {
-            let dst = project.join(name).join(relative);
+            let dst = project.join(prefix).join(name).join(relative);
             fs::create_dir_all(dst.parent().unwrap())?;
             write_if_changed(dst, bytes)?;
         }
@@ -78,24 +100,8 @@ fn android_main(app:kyna_gui::AndroidApp) { kyna_gui::android_entry(app,main); }
     write_if_changed(project.join("Cargo.lock"), lock)
 }
 
-pub(crate) fn build(
-    project: &Path,
-    code: &str,
-    destination: &Path,
-    gui: bool,
-    science: bool,
-    services: bool,
-) -> Result<(), String> {
-    // rustc writes directly into this invocation's build directory. A shared
-    // Cargo target caches dependencies but never selects the executable to publish.
-    let name = project
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or("invalid build directory")?;
-    let staging = format!("native{name}{}", std::env::consts::EXE_SUFFIX);
-    let target = crate::build_cache::target_dir()?;
-    // Older compilers and raw Cargo commands may also use this cache.
-    fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+pub(crate) fn lock_target(target: &Path) -> Result<fs::File, String> {
+    fs::create_dir_all(target).map_err(|e| e.to_string())?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -104,16 +110,41 @@ pub(crate) fn build(
         .open(target.join(".kyna-build.lock"))
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
+    Ok(lock)
+}
+
+pub(crate) fn build(
+    project: &Path,
+    code: &str,
+    destination: &Path,
+    gui: bool,
+    science: bool,
+    services: bool,
+) -> Result<(), String> {
+    let name = project
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("invalid build directory")?;
+    let staging = format!("native{name}{}", std::env::consts::EXE_SUFFIX);
+    let target = crate::build_cache::target_dir()?;
+    // Older compilers and raw Cargo commands may also use this cache.
+    let _lock = lock_target(&target)?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     if services && !gui && !science {
         // A stable source path lets Cargo reuse both the services crate and the
         // linked application. Hold the target lock until our private copy exists.
+        // Older compilers build different path dependencies with the same
+        // Cargo package identities. Keep their artifacts out of this target.
         let server = target.join("kyna-server-project");
         write(&server, code, false, false, true).map_err(|e| e.to_string())?;
-        let output = Command::new(cargo)
+        // Match standalone optimization for the generated application only.
+        // Keep Cargo's local ThinLTO for calls into the embedded runtime and
+        // leave the release profile of the cached dependencies unchanged.
+        let mut command = Command::new(cargo);
+        command
             .current_dir(&server)
             .args([
-                "build",
+                "rustc",
                 "--release",
                 "--locked",
                 "--bin",
@@ -121,7 +152,14 @@ pub(crate) fn build(
                 "--message-format=json-render-diagnostics",
                 "--target-dir",
             ])
-            .arg(&target)
+            .arg(server.join("target"))
+            .args(["--", "-C", "opt-level=2"]);
+        // Cargo runs rustc from the package root. Keep a single cache under
+        // the locked server target, scoped to the generated binary only.
+        if std::env::var_os("KYNA_INCREMENTAL").is_some_and(|mode| mode == "1") {
+            command.args(["-C", "incremental=target/kyna-incremental"]);
+        }
+        let output = command
             .output()
             .map_err(|e| format!("cannot start Cargo for native build: {e}"))?;
         if !output.status.success() {

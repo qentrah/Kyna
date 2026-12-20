@@ -1,109 +1,105 @@
 # Modules
 
-## Include a namespace
-
-Use `include` at the top level when you want to access a library by name.
+Use a default export for a file’s main entry point. In the backend starter, the application factory is that entry point.
 
 ```kyna
-include os;
-include terminal;
-
-print(os.name(), os.architecture());
-print(terminal.interactive());
+# app.kyna
+export default fn createApp(): any { return http.server(); }
 ```
-
-Run [the example](../examples/language/include.kyna) with
-`ky run examples/language/include.kyna`. Standard namespaces are available
-implicitly for compatibility. A bare name such as `os` selects the standard
-namespace even when a local file has the same name. The compiler checks the
-namespace and its members against the same catalog. The existing Rust host
-provides operating system and terminal information to both native Kyna programs
-and interactive sessions.
-
-For a local library or installed SDK, use its module name or quote its path.
-These are alternative ways to include a file that exports `twice`.
 
 ```kyna
-// numbers.kyna
-export fn twice(n: int): int { return n * 2; }
+# main.kyna
+import createApp from "./app.kyna";
 
-// main.kyna
-include numbers;
-print(numbers.twice(21));
+const app = createApp();
+app.listen();
 ```
 
-Writing `include "./numbers.kyna";` gives the same namespace.
-Use `include "./my-library.kyna" as lib;` for a filename that cannot serve
-as an identifier, or `include "./os.kyna" as localOS;` to select a local
-file explicitly. A bare local name can also take an alias. The CLI and
-`ModuleProgram` use the same resolver, visibility checks, and initialization
-order for includes and imports.
+The path selects the module. The name before `from` is local to the importing file, so `import makeServer from "./app.kyna";` lets you call `makeServer()`.
 
-## Use a project in the REPL
-
-Start `ky repl` beside the `numbers.kyna` example or in a project whose entry
-directory contains that file. Submit the two lines separately.
-
-```kyna
-include numbers;
-print(numbers.twice(21));
-```
-
-The second line prints `42`. The CLI reads project dependency aliases and
-uses the installed revisions in `kyna.lock`. Run `ky install` first for Git
-dependencies. For other local modules, the resolver searches the current
-directory, any `--module-path DIRECTORY` arguments in order, then the project
-entry directory. Starting the REPL does not run the project entry point.
-
-The evaluator keeps one module instance per resolved path, including when
-different aliases reach the same file. Type-only imports defer initialization
-until a runtime import needs the module. A failed check leaves earlier bindings
-and imports intact. Use `:reset` to clear session state and pick up source file
-edits, or restart the CLI to refresh the project manifest and lockfile.
-
-Rust embedders can use `kyna_sdk::modules::ModuleSession::new` with a virtual
-entry path and `ModuleOptions`. Pass each snippet to `submit`. A
-`ModuleSessionError::Check` carries the original file and diagnostic span.
-The filesystem-independent `kyna_sdk::Session` still supports standard
-namespaces without a project. [Project-aware session requirements](https://github.com/qentrah/Kyna/issues/77)
-
-## Import selected names
-
-Use `import` for individual names, default exports, or type-only dependencies.
-Existing namespace imports continue to work.
-
-```kyna
-// legacy namespace import (still supported)
-import "./math.kyna" as math;
-
-// JavaScript-style named imports
-import { add, sub } from "./math.kyna";
-
-// default export import
-import greet from "./math.kyna";
-
-// namespace import
-import * as math from "./math.kyna";
-
-export fn add(a: int, b: int): int { return a + b; }
-export default fn greet(name: str): str { return "hi " + name; }
-export { sub, someValue };
-```
+Use a named export when callers select a declaration by name. For example, `export fn register(app: any): void` in the routes module pairs with `import { register } from "./routes/index.kyna";`. Use `import "./routes/index.kyna" as routes;` to group multiple exports under one name and call `routes.register(app)`.
 
 - one source file defines a module identity;
 - `export` adds a declaration to the module's public table; `export default` marks the default export; `export { a, b }` re-exports named declarations;
 - `import "path" as name` loads and caches a module, analyzes it once, then exposes only exports;
 - successful checks can reuse resolution edits for dependency modules. Set `KYNA_DISABLE_EXPORT_CACHE` to disable the local cache or set `KYNA_EXPORT_CACHE_DIR` to an absolute cache directory;
 - JavaScript-style imports bind each imported name (or the whole namespace for `import * as`) to the module's exported symbols;
-- resolution uses the importing file's directory first, followed by configured library roots;
 - cycles are diagnosed with an import stack;
 - module initialization runs once and in dependency order.
 
-Imports must precede other top-level declarations. Only named top-level declarations can be exported. Namespace reads are live, namespace writes are forbidden, and private declarations are not visible. Resolution canonicalizes the importer-relative candidate before checking repeated `--module-path` roots. Cycles report the full filename chain. Dependencies initialize once in postorder.
+Imports must precede other top-level declarations. Only named top-level declarations can be exported. Namespace reads are live, namespace writes are forbidden, and private declarations are not visible. Cycles report the full filename chain. Dependencies initialize once in postorder.
+
+## Resolving imports
+
+| Spelling | Candidates |
+| --- | --- |
+| `"shared"` for a declared dependency | The dependency's `[project].entry` in its installed package. |
+| `"shared/helpers.ky"` for a declared dependency | The specified file under that dependency's root. An extensionless member or entry also checks `.kyna` and `.ky`. |
+| `"./shared.ky"`, `"../lib/shared.ky"`, or an absolute path | The specified filesystem path. Relative paths start at the importing file's directory. |
+| `"shared.ky"` or any other filesystem spelling without an explicit path prefix | The importing file's directory and each `--module-path` root, including subpaths in the request. The SDK uses `ModuleOptions::paths` for the same roots. |
+
+An extensionless filesystem spelling also checks `.kyna.d`, `.kyna`, `.d.ky`, `.ky.d`, and `.ky`. A matching directory can supply a package namespace. Canonically identical paths count as one candidate, including paths reached through repeated roots or symlinks. Multiple distinct matches produce `K4006` regardless of root order.
+
+For example, if the importing directory and two search roots each contain `shared.ky`, then `"shared.ky"` reports all three matches. A declared `"shared"` still selects the dependency's entry. Use `"./shared.ky"` for the local file or a parent-relative or absolute path to choose a specific search-root file. Include the extension to choose among files with the same stem in one directory.
+
+Unresolved imports report `K4001` with the requested name and attempted paths, or the package manifest when its entry is missing. `K4005` indicates a declared dependency with a missing installation. These diagnostics and `K4006` mark the quoted module path. The CLI exposes the range in `ky check --json` and `ky run --json`. See [Importing a project dependency](./package-imports.md) for installation examples.
 
 A directory passed to `ky check` or `ky run` is a **package**: every `*.kyna` file in that folder (except `*_test.kyna`) shares one namespace without sibling imports. Packages nested under an `internal/` directory may only be imported from the parent tree of that `internal` folder (diagnostic `KSEM1042`).
 
 Source files may use the `.kyna`/`.ky` extension for program modules and `.kyna.d`/`.d.ky`/`.ky.d` for ambient type-definition files. Type-definition files contribute compile-time interfaces only and are never executed.
+
+## Bundled libraries and colliding names
+
+Use `use std::http;` for the [bundled HTTP namespace](./stdlib.md#bundled-libraries).
+Project files and installed dependencies keep using `import`. If the project
+has a file called `http.kyna` and an installed dependency declared as `http`
+in `kyna.toml`, give each a distinct binding.
+
+```kyna
+use std::http;
+import "./http.kyna" as localHttp;
+import "http" as packageHttp;
+```
+
+`http` refers to the bundled library, `localHttp` to the file next to the
+importing file, and `packageHttp` to the dependency's entry module. To keep
+`http` for the local module, use `use std::http as bundledHttp;` and
+`import "./http.kyna" as http;`.
+
+Give each explicit import in a file a distinct binding. Bundled bindings are
+file-local, including in directory packages. A bundled binding can take the
+name of an injected namespace. See [Importing a project dependency](./package-imports.md) for setup.
+
+## Exporting classes
+
+`export class Item` makes the name `Item` available to importing modules.
+A class omitted from the module's exports stays local, even if it has public
+members. `public class Item {}` is a syntax error. Existing `class` and
+`export class` declarations keep their meaning.
+
+Member visibility applies independently to fields, constructors, and methods.
+`public` allows access from outside the class, `protected` allows access
+from the class and its subclasses, and `private` restricts access to the
+class itself. Members default to `private`.
+
+In the two-file example, `item.kyna` exports `Item` with a public constructor
+and a public `label()` method that reads a private field. `main.kyna` imports
+and constructs `Item`, then prints its label.
+[item.kyna](../examples/modules/classes/item.kyna) · [main.kyna](../examples/modules/classes/main.kyna)
+
+Run these commands from the repository root. The second command prints `Notebook`.
+
+```sh
+ky check examples/modules/classes/main.kyna
+ky run examples/modules/classes/main.kyna
+```
+
+Change `export class Item` to `class Item` in `item.kyna` and run the check
+again. The import fails with diagnostic `K4004`.
+
+```text
+<repo>/examples/modules/classes/main.kyna:1:1: module does not export 'Item'
+```
 
 ## Type imports and exports
 
@@ -127,7 +123,30 @@ Type-only imports do not initialize their module or its runtime dependencies.
 A normal import of an interface or alias also contributes no runtime value.
 Using either as a value is an error. Imported function parameters, inferred
 results, and generic interface contracts remain checked across module boundaries.
-Type re-export lists name existing bindings; direct `export ... from` syntax is
-not supported.
+To forward a type and a value through a module, import each binding and then
+list it in an export declaration.
+
+```kyna
+// facade.ky
+import type { Count } from "./types.ky";
+import { add } from "./math.ky";
+
+export type { Count };
+export { add };
+```
+
+Direct `export ... from` syntax is unsupported.
 
 For Rust module loading, use `kyna_sdk::modules::ModuleProgram`. The SDK stores successful name-resolution edits under a versioned cache header. It fingerprints module paths, source bytes and dependency stamps with SHA-256. Editor overlays bypass disk cache entries.
+
+### Short type filenames
+
+Use `user.t.ky` for a declaration module. For example, `import type { UserSummary } from "../types/user.t.ky";` imports the interface for checking. Keep function bodies in a separate `.ky` or `.kyna` implementation module.
+
+### Local includes and interactive projects
+
+`include numbers;` resolves a local file or installed package as a namespace. For a specific file use `include "./numbers.ky" as numbers;`. A bundled name like `include os;` selects the standard namespace. Quote the path for a local file with the same name. Existing named and type-only imports still work.
+
+In `ky repl` submit the include and then call `print(numbers.twice(21))` on the next line. The project entry directory and extra `--module-path DIRECTORY` locations participate in lookup. Initializers run once per session, including across aliases. Use `:reset` to reload edited dependencies. Failed checks leave the last working bindings intact. SDK callers can use `modules::ModuleSession` with a virtual entry path and module options. The original `Session` remains filesystem-free. See [#77](https://github.com/qentrah/Kyna/issues/77).
+
+Function argument mismatches now highlight the supplied expression, including in a module-qualified call ([#108](https://github.com/qentrah/Kyna/issues/108)).

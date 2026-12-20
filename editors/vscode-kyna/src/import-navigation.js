@@ -3,8 +3,6 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const { moduleSearchPaths } = require('./module-search-paths');
-const { maskSource } = require('./member-index');
-const { namespaceMembers } = require('./language-catalog');
 function bindings(list) {
   return list.split(',').map(value => value.trim().replace(/^type\s+/, ''))
     .map(value => value.match(/^([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?$/))
@@ -13,56 +11,12 @@ function bindings(list) {
 function source(document) {
   return document.getText().replace(/^\s*#.*$/gm, line => ' '.repeat(line.length));
 }
-
-// Share include parsing across navigation, member completion and route discovery.
-function* includedModules(text, masked = maskSource(text)) {
-  const includes = /\binclude\s+(?:"([^"\n]+)"|([A-Za-z_]\w*))(?:\s+as\s+([A-Za-z_]\w*))?\s*;/g;
-  for (const match of text.matchAll(includes)) {
-    if (masked[match.index] !== 'i' || (match[2] && Object.hasOwn(namespaceMembers, match[2]))) continue;
-    const specifier = match[1] || match[2];
-    const alias = match[3] || path.basename(specifier).replace(/\.(?:kyna\.d|d\.ky|ky\.d|t\.ky|t\.kyna|kyna|ky)$/, '');
-    yield { alias, specifier, start: match.index, end: match.index + match[0].length };
-  }
-}
-
-function namespacePath(text, receiver) {
-  for (const entry of includedModules(text)) if (entry.alias === receiver) return entry.specifier;
-  for (const match of text.matchAll(/\bimport\s+(?:type\s+)?"([^"]+)"\s+as\s+([A-Za-z_]\w*)\s*;/g))
-    if (match[2] === receiver) return match[1];
-  for (const match of text.matchAll(/\bimport\s+(?:type\s+)?\*\s+as\s+([A-Za-z_]\w*)\s+from\s*"([^"]+)"\s*;/g))
-    if (match[1] === receiver) return match[2];
-}
-
-// Use the literal's offsets so punctuation and suffixes are clickable too.
-function moduleReference(document, position) {
-  const text = document.getText();
-  const masked = maskSource(text);
-  const cursor = document.offsetAt(position);
-  const range = document.getWordRangeAtPosition(position);
-  const word = range && document.getText(range);
-  const prefix = range && document.lineAt(position.line).text.slice(0, range.start.character);
-  for (const { alias, specifier, start, end } of includedModules(text, masked)) {
-    if ((cursor >= start && cursor < end) ||
-        (alias === word && !/\.\s*$/.test(prefix) && masked[cursor] !== ' ')) return specifier;
-  }
-  const statements = /\b(?:import\s+(?:type\s+)?(?:(?:\{[^}]*\}|\*\s+as\s+\w+)\s+from\s+)?|export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\s+)"([^"\n]+)"(?:\s+as\s+(\w+))?/g;
-  for (const match of text.matchAll(statements)) {
-    if (masked[match.index] !== match[0][0]) continue;
-    const start = match.index + match[0].indexOf('"');
-    const alias = match[2] || match[0].match(/\*\s+as\s+(\w+)\s+from/)?.[1];
-    if ((match[0].startsWith('import') && cursor >= match.index && cursor < match.index + 6) ||
-        (cursor >= start && cursor <= start + match[1].length + 1) ||
-        (alias && alias === word && !/\.\s*$/.test(prefix) &&
-          masked.slice(document.offsetAt(range.start), document.offsetAt(range.end)) === word))
-      return match[1];
-  }
-}
 async function openModule(document, specifier) {
   const roots = [path.dirname(document.fileName), ...await moduleSearchPaths(document)];
   for (const root of roots) {
     const base = path.resolve(root, specifier);
     const candidates = path.extname(specifier) ? [base] :
-      [base, ...['.kyna.d', '.kyna', '.d.ky', '.ky.d', '.ky', '.t.kyna', '.t.ky'].map(suffix => base + suffix)];
+      [base, ...['.kyna.d', '.kyna', '.d.ky', '.ky.d', '.ky', '.t.ky'].map(suffix => base + suffix)];
     for (const file of candidates) {
       try { return await vscode.workspace.openTextDocument(vscode.Uri.file(file)); } catch (_) {}
       try {
@@ -120,11 +74,29 @@ async function resolveImportedDeclaration(document, name, receiver, seen = new S
     const target = await openModule(document, match[2]);
     return target ? resolveExport(target, binding.original, seen) : undefined;
   }
-  if (!receiver) return undefined;
-  const specifier = namespacePath(text, receiver);
-  if (!specifier) return undefined;
-  const target = await openModule(document, specifier);
-  return target ? resolveExport(target, name, seen) : undefined;
+  if (!receiver) {
+    for (const binding of text.matchAll(/\bimport\s+([A-Za-z_]\w*)\s+from\s*"([^"]+)"\s*;/g)) {
+      if (binding[1] !== name) continue;
+      const target = await openModule(document, binding[2]);
+      if (!target) return undefined;
+      for (const member of target.packageDocuments || [target]) {
+        const declaration = source(member).match(/^\s*export\s+default\s+(?:fn|func|class|var|let|const|set)\s+([A-Za-z_]\w*)/m);
+        if (declaration) return { document: member, name: declaration[1] };
+      }
+    }
+    return undefined;
+  }
+  const patterns = [/\bimport\s+(?:type\s+)?"([^"]+)"\s+as\s+([A-Za-z_]\w*)\s*;/g,
+    /\bimport\s+(?:type\s+)?\*\s+as\s+([A-Za-z_]\w*)\s+from\s*"([^"]+)"\s*;/g];
+  for (let index = 0; index < patterns.length; index++) {
+    for (const match of text.matchAll(patterns[index])) {
+      const alias = match[index === 0 ? 2 : 1], specifier = match[index === 0 ? 1 : 2];
+      if (alias !== receiver) continue;
+      const target = await openModule(document, specifier);
+      return target ? resolveExport(target, name, seen) : undefined;
+    }
+  }
+  return undefined;
 }
 async function exportedSymbols(document, seen = new Set()) {
   if (document.packageDocuments) {
@@ -147,4 +119,4 @@ async function exportedSymbols(document, seen = new Set()) {
   }
   return [...entries.values()];
 }
-module.exports = { includedModules, namespacePath, moduleReference, resolveImportedDeclaration, openModule, exportedSymbols };
+module.exports = { resolveImportedDeclaration, openModule, exportedSymbols };

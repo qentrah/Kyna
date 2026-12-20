@@ -1,0 +1,20 @@
+const app = http.server({host:"127.0.0.1", port:0, streamBody:true});
+
+fn upload(req:any):any {
+    var count = 0;
+    var checksum = 0;
+    while (true) {
+        const bytes:array<int> = req.read(4096);
+        if (len(bytes) == 0) { break; }
+        if (count == 0) { print("reading"); }
+        for (var i = 0; i < len(bytes); i = i + 1) {
+            checksum = (checksum * 31 + bytes[i]) % 1000000007;
+        }
+        count = count + len(bytes);
+    }
+    return json.stringify([count,checksum]);
+}
+fn stop(req:any):any { req.cancel(); return "cancelled"; }
+app.post("/upload", upload);
+app.post("/stop", stop);
+app.listen();

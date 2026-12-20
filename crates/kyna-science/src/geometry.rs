@@ -1,8 +1,7 @@
 use robust::{orient2d, Coord};
 pub type Point = [f64; 2];
 pub fn orientation(a: Point, b: Point, c: Point) -> i64 {
-    let p = |[x, y]: Point| Coord { x, y };
-    let det = orient2d(p(a), p(b), p(c));
+    let det = signed_area2(a, b, c);
     if det > 0.0 {
         1
     } else if det < 0.0 {
@@ -10,6 +9,10 @@ pub fn orientation(a: Point, b: Point, c: Point) -> i64 {
     } else {
         0
     }
+}
+fn signed_area2(a: Point, b: Point, c: Point) -> f64 {
+    let p = |[x, y]: Point| Coord { x, y };
+    orient2d(p(a), p(b), p(c))
 }
 pub fn distance(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
@@ -44,23 +47,47 @@ pub fn intersection(a: Point, b: Point, c: Point, d: Point) -> Vec<Point> {
     let (ac, ad, ca, cb) = (
         orientation(a, b, c),
         orientation(a, b, d),
-        orientation(c, d, a),
-        orientation(c, d, b),
+        signed_area2(c, d, a),
+        signed_area2(c, d, b),
     );
     let mut ends = Vec::new();
-    for (sign, p, s, t) in [(ac, c, a, b), (ad, d, a, b), (ca, a, c, d), (cb, b, c, d)] {
-        if sign == 0 && within(p, s, t) && !ends.contains(&p) {
+    for (sign, p, s, t) in [
+        (ac as f64, c, a, b),
+        (ad as f64, d, a, b),
+        (ca, a, c, d),
+        (cb, b, c, d),
+    ] {
+        if sign == 0.0 && within(p, s, t) && !ends.contains(&p) {
             ends.push(p);
         }
     }
     if !ends.is_empty() {
         return ends;
     }
-    if ac * ad >= 0 || ca * cb >= 0 {
+    if ac * ad >= 0 || ca == 0.0 || cb == 0.0 || ca.is_sign_positive() == cb.is_sign_positive() {
         return vec![];
     }
-    let (x, y) = (b[0] - a[0], b[1] - a[1]);
-    let (u, v) = (d[0] - c[0], d[1] - c[1]);
-    let t = ((c[0] - a[0]) * v - (c[1] - a[1]) * u) / (x * v - y * u);
-    vec![[a[0] + t * x, a[1] + t * y]]
+    // Opposite signed distances to CD give the fraction along AB. Reusing
+    // the adaptive determinants avoids cancellation for near-parallel lines.
+    let (left, right) = (ca.abs(), cb.abs());
+    let scale = left.max(right);
+    let t = (left / scale) / ((left / scale) + (right / scale));
+    vec![std::array::from_fn(|i| (1.0 - t) * a[i] + t * b[i])]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn near_parallel_crossing_has_finite_midpoint() {
+        let a = [0., 0.];
+        let b = [134217728., 134217727.];
+        let c = [-0.5, -0.5];
+        let d = [134217728.5, 134217727.5];
+        for (p, q, r, s) in [(a, b, c, d), (b, a, c, d), (c, d, a, b), (d, c, b, a)] {
+            assert_eq!(intersection(p, q, r, s), [[67108864., 67108863.5]]);
+        }
+        assert!(intersection(a, b, [0., 1.], [134217728., 134217728.]).is_empty());
+        assert_eq!(intersection(a, b, a, b), [a, b]);
+    }
 }

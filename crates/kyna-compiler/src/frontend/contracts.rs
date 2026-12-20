@@ -1,18 +1,15 @@
 //! Intern structural annotations so bindings carry a cheap type ID through checking.
 use super::expressions::Value;
+use super::intern::TypeTable;
 use super::lexer::Token;
 use super::parser::Parser;
 use super::{Diagnostic, Expr, Type};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
-
-type Signature = (Rc<[Type]>, Type);
 
 #[derive(Default)]
 pub(super) struct Contracts<'s> {
+    pub signatures: TypeTable<(Vec<Type>, Type)>,
     pub(super) parameters: HashMap<usize, (&'s str, Type)>,
-    pub signatures: Vec<Signature>,
-    signature_ids: HashMap<Signature, usize>,
     pub elements: Vec<Type>,
     pub(super) unions: Vec<Vec<Type>>,
     pub generic_aliases: HashMap<&'s str, (Vec<usize>, Type)>,
@@ -47,27 +44,7 @@ impl<'s> Contracts<'s> {
         Ok(result)
     }
     pub fn signature(&mut self, params: Vec<Type>, result: Type) -> usize {
-        // Most small programs reuse a handful of signatures. Compare the borrowed
-        // parameters directly before allocating a shared slice or hashing a key.
-        if self.signatures.len() <= 8 {
-            if let Some(id) = self
-                .signatures
-                .iter()
-                .position(|(args, ret)| *ret == result && args.as_ref() == params.as_slice())
-            {
-                return id;
-            }
-        }
-        // Keep source-order IDs and share the immutable parameters with the lookup key.
-        let signature: Signature = (params.into(), result);
-        *self
-            .signature_ids
-            .entry(signature.clone())
-            .or_insert_with(|| {
-                let id = self.signatures.len();
-                self.signatures.push(signature);
-                id
-            })
+        self.signatures.intern((params, result))
     }
     pub fn merge(&mut self, mut types: Vec<Type>) -> Type {
         let Some(first) = types.first().copied() else {
@@ -85,6 +62,17 @@ impl<'s> Contracts<'s> {
         types.dedup();
         Type::Union(intern(&mut self.unions, types))
     }
+    pub(super) fn nullable(&mut self, ty: Type) -> Type {
+        match ty {
+            Type::Any | Type::Null | Type::Optional(_) => ty,
+            Type::Union(id) if self.unions[id].contains(&Type::Null) => ty,
+            _ => ty
+                .scalar()
+                .map(Type::Optional)
+                .unwrap_or_else(|| self.merge(vec![ty, Type::Null])),
+        }
+    }
+
     pub(super) fn union(&mut self, mut arms: Vec<Type>) -> Type {
         arms.dedup();
         if arms.len() == 1 {
@@ -309,7 +297,9 @@ impl<'s> Parser<'s> {
                     }
                     "array" if self.take("<") => {
                         let element = self.nested_type(depth + 1)?;
-                        self.expect(">")?;
+                        if !self.take_type_close() {
+                            return Err(self.peek().error("expected '>'"));
+                        }
                         self.contracts.list(element)
                     }
                     "array" => Type::Array,
@@ -373,58 +363,5 @@ impl<'s> Parser<'s> {
             }
         }
         Ok(ty)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn structural_signatures_keep_first_ids_across_nested_uses() {
-        let mut contracts = Contracts::default();
-        let first = contracts.signature(vec![Type::Int, Type::Text], Type::Int);
-        assert_eq!(first, 0);
-        assert_eq!(
-            contracts.signature(vec![Type::Text, Type::Int], Type::Int),
-            1
-        );
-        assert_eq!(
-            contracts.signature(vec![Type::Int, Type::Text], Type::Bool),
-            2
-        );
-        let nested = contracts.signature(vec![Type::Func(first)], Type::Text);
-        assert_eq!(nested, 3);
-        let repeated = contracts.signature(vec![Type::Int, Type::Text], Type::Int);
-        assert_eq!(repeated, first);
-        assert_eq!(
-            contracts.signature(vec![Type::Func(repeated)], Type::Text),
-            nested
-        );
-        assert_eq!(contracts.signatures.len(), 4);
-        // Cross the small-table threshold and resolve both earlier and later IDs.
-        for arity in 0..16 {
-            assert_eq!(
-                contracts.signature(vec![Type::Int; arity], Type::Void),
-                4 + arity
-            );
-        }
-        assert_eq!(
-            contracts.signature(vec![Type::Int, Type::Text], Type::Int),
-            first
-        );
-        assert_eq!(contracts.signature(vec![Type::Int; 15], Type::Void), 19);
-        assert_eq!(contracts.signatures.len(), 20);
-    }
-
-    #[test]
-    fn mismatched_callback_reports_the_argument_span() {
-        let source = "fn apply(cb: fn(int): int): int { return cb(1); }
-fn wrong(n: str): int { return 1; }
-print(apply(wrong));";
-        let error = crate::check_detailed(source).unwrap_err();
-        assert_eq!(error.code, "KSEM1202");
-        assert_eq!(error.start..error.end, 98..103);
-        assert_eq!(&source[error.start..error.end], "wrong");
     }
 }

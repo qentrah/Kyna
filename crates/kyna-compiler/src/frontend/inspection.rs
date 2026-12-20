@@ -21,8 +21,8 @@ pub(super) struct Index<'s> {
 fn location(token: Token<'_>) -> SourceLocation {
     SourceLocation {
         file: "<source>".into(),
-        start: token.start,
-        end: token.start + token.text.len(),
+        start: token.offset,
+        end: token.offset + token.text.len(),
         line: token.line,
         column: token.column,
     }
@@ -31,14 +31,14 @@ fn location(token: Token<'_>) -> SourceLocation {
 impl<'s> Parser<'s> {
     pub(super) fn declare_type(&mut self, name: Token<'s>, ty: Type, kind: &'static str) {
         if let Some(index) = &mut self.index {
-            index.declarations.insert(name.start, (name, ty, kind));
-            index.references.insert(name.start, (name, name.start));
+            index.declarations.insert(name.offset, (name, ty, kind));
+            index.references.insert(name.offset, (name, name.offset));
         }
     }
 
     pub(super) fn reference_type(&mut self, name: Token<'s>, declaration: usize) {
         if let Some(index) = &mut self.index {
-            index.references.insert(name.start, (name, declaration));
+            index.references.insert(name.offset, (name, declaration));
         }
     }
 
@@ -130,7 +130,7 @@ impl<'s> Parser<'s> {
     }
 }
 
-fn display_name(name: &str) -> &str {
+pub(crate) fn display_name(name: &str) -> &str {
     name.strip_prefix("__ky_module_")
         .and_then(|s| s.split_once('_'))
         .map_or(name, |(_, name)| name)

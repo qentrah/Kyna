@@ -88,7 +88,7 @@ MIT © Ahmed Mansour
 
 ## Prepared upgrade
 
-This checkout prepares version `1.0.16` for the matching GitHub tag `v1.0.16`.
+This checkout prepares version `1.0.18` for the matching GitHub tag `v1.0.18`.
 The release workflow tests the native archive, packages the npm adapter, and
 uploads its `.tgz` for the owner to publish from their account. It does not
 publish npm automatically. An npm installation of this version requires the

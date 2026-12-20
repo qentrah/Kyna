@@ -1,7 +1,8 @@
 #![cfg(feature = "interactive")]
 
 use kyna_runtime::{
-    array_index_value, closure, invoke, member, service_server, value_len, Globals, Value,
+    array_index_value, closure, invoke, member, object, service_server_options, value_len, Globals,
+    Value,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{Read, Write};
@@ -39,11 +40,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
 fn serve() {
     let globals = Globals::default();
-    let app = Value::Object(service_server());
+    let app = Value::Object(service_server_options(object(vec![(
+        "streamBody".into(),
+        true.into(),
+    )])));
     for path in ["/array", "/summary"] {
         let handler = closure(1, vec![], move |_, globals, depth, mut args| {
             let request = args.pop().unwrap();
-            let chunk = member(request.clone(), "readChunk");
+            let chunk = member(request.clone(), "read");
             let summary = member(request, "readSummary");
             let start = LIVE.load(Relaxed);
             PEAK.store(start, Relaxed);
@@ -60,7 +64,7 @@ fn serve() {
                 (bytes, sum) = (count, checksum);
             } else {
                 loop {
-                    let result = invoke(globals, chunk.clone(), depth, vec![]);
+                    let result = invoke(globals, chunk.clone(), depth, vec![Value::Int(8192)]);
                     let n = value_len(result.clone());
                     if n == 0 {
                         break;
@@ -79,7 +83,10 @@ fn serve() {
             }
             let total = ALLOCATED.load(Relaxed);
             let peak = PEAK.load(Relaxed) - start;
-            assert_eq!(value_len(invoke(globals, chunk, depth, vec![])), 0);
+            assert_eq!(
+                value_len(invoke(globals, chunk, depth, vec![Value::Int(8192)])),
+                0
+            );
             let eof = invoke(globals, summary, depth, vec![]);
             assert!(matches!(member(eof.clone(), "bytes"), Value::Int(0)));
             assert!(matches!(member(eof, "checksum"), Value::Int(0)));
@@ -87,7 +94,7 @@ fn serve() {
         });
         invoke(
             &globals,
-            member(app.clone(), "postStream"),
+            member(app.clone(), "post"),
             0,
             vec![Value::Text(path.into()), handler],
         );

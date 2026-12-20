@@ -1,0 +1,14 @@
+{"Route":"health","Clients":1024,"Seconds":10,"IntervalMS":1000,"Ready":1024,"Active":1024,"Errors":0,"Closed":0,"Responses":10240,"RPS":1024,"P95us":318,"P99us":1567}
+{"Route":"health","Clients":1800,"Seconds":10,"IntervalMS":1000,"Ready":1800,"Active":1800,"Errors":0,"Closed":0,"Responses":18000,"RPS":1800,"P95us":145,"P99us":417}
+{"Route":"health","Clients":2048,"Seconds":10,"IntervalMS":1000,"Ready":2048,"Active":2048,"Errors":0,"Closed":0,"Responses":20480,"RPS":2048,"P95us":154,"P99us":943}
+{"Route":"health","Clients":2304,"Seconds":10,"IntervalMS":1000,"Ready":2048,"Active":2048,"Errors":254,"Closed":2,"Responses":20480,"RPS":2048,"P95us":124,"P99us":472}
+{"Route":"health","Clients":32,"Seconds":4,"IntervalMS":0,"Ready":32,"Active":32,"Errors":0,"Closed":0,"Responses":764010,"RPS":190873.25895286998,"P95us":409,"P99us":978}
+{"Route":"health","Clients":128,"Seconds":4,"IntervalMS":0,"Ready":128,"Active":128,"Errors":0,"Closed":0,"Responses":706388,"RPS":176392.02695243043,"P95us":2381,"P99us":8276}
+{"Route":"health","Clients":512,"Seconds":4,"IntervalMS":0,"Ready":512,"Active":512,"Errors":0,"Closed":0,"Responses":859393,"RPS":214629.22758041756,"P95us":6308,"P99us":10879}
+{"Route":"health","Clients":1024,"Seconds":4,"IntervalMS":0,"Ready":1024,"Active":1024,"Errors":0,"Closed":0,"Responses":803439,"RPS":200569.35901308965,"P95us":13168,"P99us":25188}
+{"Route":"health","Clients":1800,"Seconds":4,"IntervalMS":0,"Ready":1800,"Active":1800,"Errors":0,"Closed":0,"Responses":622227,"RPS":153386.46413508675,"P95us":38147,"P99us":92770}
+{"Route":"echo","Clients":32,"Seconds":4,"IntervalMS":0,"Ready":32,"Active":32,"Errors":0,"Closed":0,"Responses":139740,"RPS":34925.46498134271,"P95us":2540,"P99us":3914}
+{"Route":"echo","Clients":128,"Seconds":4,"IntervalMS":0,"Ready":128,"Active":128,"Errors":0,"Closed":0,"Responses":204543,"RPS":51026.792388159985,"P95us":9767,"P99us":15918}
+{"Route":"echo","Clients":512,"Seconds":4,"IntervalMS":0,"Ready":512,"Active":512,"Errors":0,"Closed":0,"Responses":207069,"RPS":51692.8338622269,"P95us":46479,"P99us":76145}
+{"Route":"echo","Clients":1024,"Seconds":4,"IntervalMS":0,"Ready":1024,"Active":1024,"Errors":0,"Closed":0,"Responses":212364,"RPS":52925.00897887042,"P95us":88040,"P99us":151341}
+{"Route":"echo","Clients":1800,"Seconds":4,"IntervalMS":0,"Ready":1800,"Active":1800,"Errors":0,"Closed":0,"Responses":162871,"RPS":38381.42395091341,"P95us":221934,"P99us":470265}

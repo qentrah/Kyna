@@ -25,7 +25,18 @@ function executable(document) {
       directory = parent;
     }
   }
-  return candidates.find(candidate => fs.existsSync(candidate)) || 'ky';
+  const local = candidates.find(candidate => fs.existsSync(candidate));
+  if (local) return local;
+  // A window opened from the Dock may not inherit the user's shell PATH.
+  const directories = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  directories.push(path.join(require('os').homedir(), '.local', 'bin'));
+  for (const directory of directories) {
+    for (const name of executableNames) {
+      const candidate = path.join(directory, name);
+      try { fs.accessSync(candidate, fs.constants.X_OK); return candidate; } catch { /* Try next. */ }
+    }
+  }
+  return 'ky';
 }
 
 

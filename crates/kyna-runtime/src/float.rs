@@ -94,6 +94,59 @@ pub fn float_sqrt(value: Float) -> Float {
 }
 
 #[inline]
+pub fn float_sin(value: Float) -> Float {
+    Float(value.0.sin())
+}
+
+#[inline]
+pub fn float_cos(value: Float) -> Float {
+    Float(value.0.cos())
+}
+
+#[inline]
+pub fn float_atan2(y: Float, x: Float) -> Float {
+    Float(y.0.atan2(x.0))
+}
+
+#[inline]
+pub fn float_exp(value: Float) -> Float {
+    Float(value.0.exp())
+}
+
+#[inline]
+pub fn float_acos(value: Float) -> Float {
+    Float(value.0.acos())
+}
+
+#[inline]
+pub fn float_floor(value: Float) -> Float {
+    Float(value.0.floor())
+}
+
+#[inline]
+pub fn float_abs(value: Float) -> Float {
+    Float(value.0.abs())
+}
+
+#[inline]
+pub fn float_max(a: Float, b: Float) -> Float {
+    // Propagate NaNs and prefer +0 over -0 regardless of argument order.
+    if a.0.is_nan() || a > b || (a == b && a.0.is_sign_positive()) {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline]
+pub fn float_clamp(value: Float, low: Float, high: Float) -> Float {
+    if low.0.is_nan() || high.0.is_nan() || low.0 > high.0 {
+        fail("KRT2205", "clamp requires ordered, non-NaN bounds");
+    }
+    Float(value.0.clamp(low.0, high.0))
+}
+
+#[inline]
 pub fn divide(a: Float, b: Float) -> Float {
     if b.0 == 0.0 {
         fail("KRT2201", "division by zero");

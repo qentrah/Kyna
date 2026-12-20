@@ -1,0 +1,27 @@
+var h: array<float> = [];
+var v: array<float> = [];
+
+fn reset(): void {
+    h = [];
+    v = [];
+    for (var i = 0; i < 9801; i = i + 1) {
+        push(h, 0.0);
+        push(v, 0.0);
+    }
+    h[4900] = 1.0;
+}
+
+fn height(i: int): float { return h[i]; }
+fn velocity(i: int): float { return v[i]; }
+
+fn step(): void {
+    for (var p = 100; p < 9701; p = p + 1) {
+        const lap = h[p-1] + h[p+1] + h[p-99] + h[p+99] - 4.0 * h[p];
+        v[p] = (v[p] + 0.2 * lap) * 0.978;
+    }
+    for (var k = 100; k < 9701; k = k + 1) {
+        h[k] = h[k] + v[k];
+    }
+}
+
+fn snapshot(): array<float> { return h; }

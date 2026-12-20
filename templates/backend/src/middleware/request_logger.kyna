@@ -1,6 +1,4 @@
-include console;
-
-export fn handle(request: object): any {
+export fn handle(request: any): any {
     console.log(request.method, request.path);
     return null;
 }

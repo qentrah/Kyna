@@ -69,42 +69,8 @@ fn keyword(word: &str) -> &'static str {
     }
 }
 
-fn punctuation(s: &str) -> Option<(&'static str, usize)> {
-    let (symbol, name) = [
-        ("==", "'=='"),
-        ("!=", "'!='"),
-        ("<=", "'<='"),
-        (">=", "'>='"),
-        ("&&", "'&&'"),
-        ("||", "'||'"),
-        ("->", "'->'"),
-        ("=>", "'=>'"),
-        ("+", "'+'"),
-        ("-", "'-'"),
-        ("*", "'*'"),
-        ("/", "'/'"),
-        ("%", "'%'"),
-        ("!", "'!'"),
-        ("=", "'='"),
-        ("<", "'<'"),
-        (">", "'>'"),
-        ("|", "'|'"),
-        ("?", "'?'"),
-        (".", "'.'"),
-        (",", "','"),
-        (":", "':'"),
-        (";", "';'"),
-        ("(", "'('"),
-        (")", "')'"),
-        ("{", "'{'"),
-        ("}", "'}'"),
-        ("[", "'['"),
-        ("]", "']'"),
-    ]
-    .into_iter()
-    .find(|(symbol, _)| s.starts_with(symbol))?;
-    Some((name, symbol.len()))
-}
+mod punctuation;
+use punctuation::punctuation;
 
 type Classification = (&'static str, usize, Option<(&'static str, &'static str)>);
 
@@ -291,5 +257,133 @@ fn mark_for_headers(tokens: &mut [SourceToken<'_>]) {
             }
             _ => {}
         }
+    }
+}
+
+pub fn bundled_namespace(name: &str) -> bool {
+    crate::frontend::bundled_namespace(name)
+}
+
+/// A file-local binding of a compiler-provided namespace.
+#[doc(hidden)]
+pub struct BundledImport<'s> {
+    pub namespace: &'s str,
+    pub alias: SourceToken<'s>,
+    pub end: usize,
+}
+
+/// Recognize a contextual `use` declaration while keeping `use` available as an identifier.
+/// The token stream must include the end-of-file token produced by `tokenize`.
+#[doc(hidden)]
+pub fn bundled_import<'s>(
+    tokens: &[SourceToken<'s>],
+    start: usize,
+) -> Result<Option<BundledImport<'s>>, crate::DiagnosticReport> {
+    if tokens[start].text != "use"
+        || !tokens
+            .get(start + 1)
+            .is_some_and(|t| t.kind == "identifier")
+    {
+        return Ok(None);
+    }
+    let mut i = start + 1;
+    let mut expect = |kind: &str, message: &str| {
+        let token = tokens[i];
+        if token.kind == kind {
+            i += 1;
+            Ok(token)
+        } else {
+            Err(token.coded("K2000", message))
+        }
+    };
+    let root = expect("identifier", "expected 'std' in bundled import")?;
+    if root.text != "std" {
+        return Err(root.coded("K2000", "expected 'std' in bundled import"));
+    }
+    expect("'::'", "expected '::'")?;
+    let name = expect("identifier", "expected bundled library name")?;
+    let alias = if tokens[i].text == "as" {
+        i += 1;
+        let alias = tokens[i];
+        if alias.kind != "identifier" {
+            return Err(alias.coded("K2000", "expected bundled import alias"));
+        }
+        i += 1;
+        alias
+    } else {
+        name
+    };
+    if tokens[i].text != ";" {
+        return Err(tokens[i].coded("K2000", "expected ';'"));
+    }
+    if !crate::frontend::bundled_namespace(name.text) {
+        return Err(name.coded(
+            "K4004",
+            format!("unknown bundled library 'std::{}'", name.text),
+        ));
+    }
+    Ok(Some(BundledImport {
+        namespace: name.text,
+        alias,
+        end: i + 1,
+    }))
+}
+
+impl SourceToken<'_> {
+    pub(crate) fn location(self) -> crate::SourceLocation {
+        crate::SourceLocation {
+            file: String::new(),
+            start: self.offset,
+            end: self.offset + self.text.len(),
+            line: self.line,
+            column: self.column,
+        }
+    }
+
+    pub(crate) fn error(self, message: impl Into<String>) -> crate::DiagnosticReport {
+        self.coded("K0000", message)
+    }
+
+    pub(crate) fn coded(
+        self,
+        code: &'static str,
+        message: impl Into<String>,
+    ) -> crate::DiagnosticReport {
+        let (code, message) = match self.error {
+            Some((code, message)) => (code, message.to_owned()),
+            None => (code, message.into()),
+        };
+        crate::Diagnostic {
+            code,
+            message,
+            start: self.offset,
+            end: self.offset + self.text.len(),
+            line: self.line,
+            column: self.column,
+        }
+        .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn operators_match_longest_spelling_and_recover_at_a_byte_boundary() {
+        let source = "== != <= >= && || -> => :: + - * / % ! = < > | ? . , : ; ( ) { } [ ]";
+        let tokens = super::tokenize(source);
+        assert_eq!(tokens.len(), source.split_whitespace().count() + 1);
+        for (token, spelling) in tokens.iter().zip(source.split_whitespace()) {
+            assert_eq!(token.kind, format!("'{spelling}'"));
+            assert_eq!(token.text, spelling);
+            assert_eq!(token.column, token.offset + 1);
+        }
+        let tokens = super::tokenize("/*π*/\r\n===&&&λ->");
+        assert_eq!(
+            tokens.iter().map(|t| t.text).collect::<Vec<_>>(),
+            ["==", "=", "&&", "&", "λ", "->", ""]
+        );
+        assert_eq!(tokens[3].error.unwrap().0, "K1006");
+        assert_eq!(tokens[4].error.unwrap().0, "K1000");
+        assert_eq!((tokens[5].line, tokens[5].column), (2, 9));
     }
 }

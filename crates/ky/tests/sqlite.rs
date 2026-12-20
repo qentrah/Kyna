@@ -42,7 +42,7 @@ print(db.query(file, "SELECT count(*) AS n FROM docks").rows[0].n);
     let literal = serde_json::to_string(&url).unwrap();
     let mut session = kyna_sdk::Session::default();
     session
-        .submit(&format!(r#"include db; const file = {literal};"#))
+        .submit(&format!(r#"const file = {literal};"#))
         .unwrap();
     session.submit(r#"const r = db.transaction(file, [ {sql:"SELECT name FROM docks WHERE id = ?1", params:[1]} ]); if (r.results[0].rows[0].name != "O'Brien") { throw 1; }"#).unwrap();
     std::thread::scope(|scope| {

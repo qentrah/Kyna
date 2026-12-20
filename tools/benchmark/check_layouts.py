@@ -27,7 +27,7 @@ def generate(work, language, split, invalid=False):
                 functions.append(f"{prefix}fn {fn}(v:int):int {{ return v + {i}; }}")
         if split:
             (work / f"{name}.{ext}").write_text("\n".join(functions))
-            declarations.append(f"mod {name};" if rust else f"include {name};")
+            declarations.append(f"mod {name};" if rust else f'import "./{name}.ky" as {name};')
         else:
             declarations.extend(functions)
         arg = "false" if invalid and group == 0 else str(group + 1)

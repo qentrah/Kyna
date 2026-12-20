@@ -6,53 +6,6 @@ use postgres::{
     types::{Format, IsNull, ToSql, Type},
 };
 use rustls::{ClientConfig, RootCertStore};
-use std::cell::{Cell, RefCell};
-use std::sync::OnceLock;
-use tokio_postgres_rustls::MakeRustlsConnect;
-
-thread_local! {
-    // Client::drop drives Tokio. Register the client's thread-local destructor
-    // only after the first connection has initialized Tokio on this thread,
-    // so the client shuts down first. Cell<bool> needs no destructor.
-    static INITIALIZED: Cell<bool> = const { Cell::new(false) };
-    // At most one idle backend per worker, including interactive sessions.
-    static IDLE: RefCell<Option<(String, postgres::Client)>> = const { RefCell::new(None) };
-}
-
-fn tls_connector() -> Result<MakeRustlsConnect> {
-    static TLS: OnceLock<Result<MakeRustlsConnect>> = OnceLock::new();
-    TLS.get_or_init(|| {
-        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = ClientConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| ("KDB2001", e.to_string()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-        Ok(MakeRustlsConnect::new(config))
-    })
-    .clone()
-}
-
-fn checkout(connection: &str) -> Result<(String, postgres::Client)> {
-    if let Some((key, mut client)) = INITIALIZED.get().then(|| IDLE.take()).flatten() {
-        // Probe before submitting SQL. Never replay a potentially committed write.
-        if key == connection && client.check_connection().is_ok() {
-            return Ok((key, client));
-        }
-    }
-    let config = connection
-        .parse::<postgres::Config>()
-        .map_err(|e| ("KDB2001", format!("database configuration error: {e}")))?;
-    let client = if config.get_ssl_mode() == SslMode::Disable {
-        config.connect(postgres::NoTls)
-    } else {
-        config.connect(tls_connector()?)
-    }
-    .map_err(|e| ("KDB2001", format!("database connect error: {e}")))?;
-    Ok((connection.to_owned(), client))
-}
 
 #[derive(Debug)]
 struct Parameter(Option<String>);
@@ -107,20 +60,24 @@ pub fn query(connection: &str, sql: &str, values: &Data) -> Result<Data> {
             )),
         })
         .collect::<Result<Vec<_>>>()?;
-    let (key, mut client) = checkout(connection)?;
-    let data = execute(&mut client, sql, &params)?;
-    // DISCARD ALL clears temporary objects, settings, locks and prepared
-    // statements. It fails in an open transaction, so drop that connection
-    // (rolling back) as well as any connection that cannot be reset.
-    if client.batch_execute("DISCARD ALL").is_ok() {
-        client.clear_type_cache();
-        IDLE.set(Some((key, client)));
-        INITIALIZED.set(true);
-    }
-    Ok(data)
-}
-
-fn execute(client: &mut postgres::Client, sql: &str, params: &[Parameter]) -> Result<Data> {
+    let db_config = connection
+        .parse::<postgres::Config>()
+        .map_err(|e| ("KDB2001", format!("database configuration error: {e}")))?;
+    let client = if db_config.get_ssl_mode() == SslMode::Disable {
+        db_config.connect(postgres::NoTls)
+    } else {
+        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let config = ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| ("KDB2001", e.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        let tls = tokio_postgres_rustls::MakeRustlsConnect::new(config);
+        db_config.connect(tls)
+    };
+    let mut client = client.map_err(|e| ("KDB2001", format!("database connect error: {e}")))?;
     let mut result = client
         .query_raw(sql, params.iter())
         .map_err(execute_error)?;

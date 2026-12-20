@@ -3,14 +3,15 @@
 Notation: `*` zero or more, `?` optional.
 
 ```ebnf
-program       ::= (include | import | import-list | import-default | import-namespace)* declaration* EOF ;
-include       ::= "include" (IDENT | STRING) ("as" IDENT)? ";" ;
+program       ::= (import | import-list | import-default | import-namespace)* declaration* EOF ;
 import        ::= "import" STRING "as" IDENT ";" ;
 import-list   ::= "import" "{" import-specifier ("," import-specifier)* "}" "from" STRING ";" ;
 import-specifier ::= IDENT ("as" IDENT)? ;
 import-default   ::= "import" IDENT "from" STRING ";" ;
 import-namespace ::= "import" "*" "as" IDENT "from" STRING ";" ;
-declaration   ::= "export"? modifiers* ( variable | function | class | interface ) | enum | alias | statement ;
+declaration   ::= "export"? ( variable | function | class | interface | enum | alias )
+                | ("abstract" | "final") class | name-assignment | statement ;
+name-assignment ::= IDENT (":" type)? "=" expression ";" ;
 export-list   ::= "export" "{" IDENT ("," IDENT)* "}" ";" ;
 export-default-var ::= "export" "default" (variable | function | class | interface) ;
 variable      ::= ("var" | "const") IDENT (":" type)? ("=" expression)? ";" ;
@@ -26,10 +27,10 @@ arrow-expr    ::= "(" parameters? ")" (":" type)? "=>" block ;
 parameters    ::= IDENT ":" type ("," IDENT ":" type)* ;
 class         ::= "class" IDENT generics? ("extends" IDENT)? ("implements" type-arg ("," type-arg)*)? "{" class-member* "}" ;
 class-member  ::= modifiers* ("init" | ("fn" | "func") IDENT) "(" parameters? ")" (":" type)? (block | ";")
-                | modifiers* IDENT ":" type ("=" expression)? ";" ;
+                | modifiers* IDENT (":" type ("=" expression)? | "=" expression) ";" ;
 interface     ::= "intf" IDENT ("<" type-param ("," type-param)* ">")?
                   ("extends" type-arg ("," type-arg)*)? "{" interface-member* "}" ;
-interface-member ::= ("fn" | "func") IDENT "(" parameters? ")" ":" type ";"
+interface-member ::= "fn" IDENT "(" parameters? ")" ":" type ";"
                    | IDENT ":" type ";" | IDENT "?" ":" type ";"
                    | "[" IDENT ":" type "]" ":" type ";"        (* index signature *)
                    | "(" parameters? ")" ":" type ";"          (* call signature *)
@@ -41,10 +42,31 @@ loop-statement ::= (IDENT ":")? ( "while" "(" expression ")" block | "loop" bloc
 loop-init     ::= ("var" | "const" | "let" | "set") IDENT (":" type)? "=" expression | loop-clause ;
 loop-clause   ::= IDENT "=" expression | expression ;
 switch        ::= "switch" "(" expression ")" "{" ( "case" expression ":" block | "default" ":" block )+ "}" ;
+void-arrow    ::= "(" ")" "=>" block ;
+match-expr    ::= "match" "(" expression ")" "{" match-arm+ "}" ;
+match-arm     ::= ("_" | expression) "=>" expression ";" ;
 await-expr    ::= "await" unary ;
 ```
 
-For standard namespaces use the bare name, as in `include os;`. See [module resolution](modules.md) for local aliases and installed packages.
+Use `export class` to make a class available to other modules. A declaration
+such as `public class Item {}` is a syntax error. The visibility modifiers
+`public`, `protected`, and `private` apply to class members. See
+[Exporting classes](modules.md#exporting-classes).
+
+A `name-assignment` is also valid inside a block. With an annotation it
+declares a mutable binding in the current scope. Without one it assigns to
+the nearest visible binding or introduces a mutable binding if the name is
+new. A loop label can precede `loop`, `for`, or `while`.
+
+In the `variable` production, both `var` and `const` may omit the
+initializer only with the explicit annotation `: any`.
+The compiler accepts `var value: any;` and rejects `var value: int;`.
+An unannotated declaration such as `var value;` needs an initializer to
+infer its type. See [Bindings and types](language-spec.md#bindings-and-types).
+
+In a `match` arm, `0`, `1 + 1`, and `candidate()` are all expression
+patterns. The checker requires a compatible subject and pattern type and
+applies the [match exhaustiveness rules](language-spec.md#match-expressions).
 
 The legacy spellings `let` (§ mutability), `set` (immutability), and `func`
 (function) are accepted as aliases of `var`, `const`, and `fn`. See

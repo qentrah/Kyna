@@ -1,8 +1,8 @@
 {
   "name": "kyna-language-support",
-  "displayName": "Kyna Language Support",
+  "displayName": "Kyna by Qentrah",
   "description": "Kyna syntax, completions, live diagnostics, imports, comments, and run/check tools.",
-  "version": "1.0.22",
+  "version": "1.0.18",
   "publisher": "kyna-lang",
   "license": "MIT",
   "icon": "assets/kyna-k.png",
@@ -19,12 +19,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Up-to-code/Kyna.git"
+    "url": "https://github.com/qentrah/Kyna.git"
   },
   "bugs": {
-    "url": "https://github.com/Up-to-code/Kyna/issues"
+    "url": "https://github.com/qentrah/Kyna/issues"
   },
-  "homepage": "https://github.com/Up-to-code/Kyna",
+  "homepage": "https://github.com/qentrah/Kyna",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -34,8 +34,7 @@
   "activationEvents": [
     "onLanguage:kyna",
     "onLanguage:kyna-manifest",
-    "workspaceContains:kyna.toml",
-    "workspaceContains:**/kyna.toml"
+    "workspaceContains:kyna.toml"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -112,17 +111,18 @@
     ],
     "commands": [
       {
-        "command": "kyna.run",
-        "title": "Kyna: Run",
-        "icon": {
-          "light": "./assets/run-light.svg",
-          "dark": "./assets/run-dark.svg"
-        }
+        "command": "kyna.stopProject",
+        "title": "Kyna: Stop Project",
+        "icon": "$(debug-stop)",
+        "enablement": "kyna.projectActive"
       },
       {
         "command": "kyna.runFile",
         "title": "Kyna: Run File",
-        "icon": "$(file-code)"
+        "icon": {
+          "light": "./assets/run-light.svg",
+          "dark": "./assets/run-dark.svg"
+        }
       },
       {
         "command": "kyna.checkFile",
@@ -154,19 +154,16 @@
       },
       {
         "command": "kyna.runProject",
-        "title": "Kyna: Run Project (Port from kyna.toml)",
+        "title": "Kyna: Run or Restart Project",
         "icon": {
-          "light": "./assets/project-run-light.svg",
-          "dark": "./assets/project-run-dark.svg"
+          "light": "./assets/run-light.svg",
+          "dark": "./assets/run-dark.svg"
         }
       },
       {
         "command": "kyna.devProject",
-        "title": "Kyna: Watch & Restart Development Server",
-        "icon": {
-          "light": "./assets/dev-light.svg",
-          "dark": "./assets/dev-dark.svg"
-        }
+        "title": "Kyna: Toggle Restart on Save",
+        "icon": "$(eye)"
       },
       {
         "command": "kyna.installDependencies",
@@ -205,13 +202,17 @@
         "title": "Kyna: Open Project File"
       },
       {
-        "command": "kyna.openRequest",
-        "title": "Kyna: New API Request",
-        "icon": "$(send)"
+        "command": "kyna.testRoute",
+        "title": "Kyna: Test Route"
+      },
+      {
+        "command": "kyna.openApiClient",
+        "title": "Kyna: Open API Client"
       },
       {
         "command": "kyna.openRoute",
-        "title": "Kyna: Open Route"
+        "title": "Kyna: Open Route Handler",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "kyna.openRouteEndpoint",
@@ -229,46 +230,46 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "kyna.createProjectFolders",
-        "title": "Kyna: Create Backend Source Folders",
-        "icon": "$(new-folder)"
-      },
-      {
-        "command": "kyna.stopProject",
-        "title": "Kyna: Stop Project",
-        "icon": "$(debug-stop)"
-      },
-      {
-        "command": "kyna.generateIcons",
-        "title": "Kyna: Apply Project Icons",
-        "icon": "$(symbol-color)"
-      },
-      {
-        "command": "kyna.applyTerminalColors",
-        "title": "Kyna: Apply Terminal Colors",
-        "icon": "$(color-mode)"
+        "command": "kyna.restartActiveProject",
+        "title": "Kyna: Restart Running Project",
+        "icon": "./assets/run-active.svg"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "kyna.testRoute",
+          "when": "false"
+        },
+        {
+          "command": "kyna.openApiClient",
+          "when": "false"
+        }
+      ],
       "editor/title": [
         {
-          "command": "kyna.run",
-          "when": "editorLangId == kyna || kyna.inProject",
+          "command": "kyna.stopProject",
+          "when": "kyna.inProject && (editorLangId == kyna || editorLangId == kyna-manifest)",
+          "group": "navigation@3"
+        },
+        {
+          "command": "kyna.runFile",
+          "when": "editorLangId == kyna && !kyna.inProject",
           "group": "navigation@1"
         },
         {
           "command": "kyna.checkFile",
           "when": "editorLangId == kyna",
-          "group": "navigation@2"
+          "group": "kyna@1"
         },
         {
-          "command": "kyna.runFile",
-          "when": "editorLangId == kyna && kyna.inProject",
-          "group": "navigation@2"
+          "command": "kyna.runProject",
+          "when": "(editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject) && !kyna.projectActive",
+          "group": "navigation@1"
         },
         {
           "command": "kyna.devProject",
-          "when": "kyna.inProject",
+          "when": "editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject",
           "group": "navigation@2"
         },
         {
@@ -287,19 +288,9 @@
           "group": "kyna@3"
         },
         {
-          "command": "kyna.stopProject",
-          "when": "kyna.projectRunning",
-          "group": "navigation@3"
-        },
-        {
-          "command": "kyna.generateIcons",
-          "when": "kyna.inProject",
-          "group": "kyna@5"
-        },
-        {
-          "command": "kyna.applyTerminalColors",
-          "when": "editorLangId == kyna-manifest",
-          "group": "kyna@6"
+          "command": "kyna.restartActiveProject",
+          "when": "(editorLangId == kyna-manifest || editorLangId == kyna && kyna.inProject) && kyna.projectActive",
+          "group": "navigation@1"
         }
       ],
       "explorer/context": [
@@ -325,16 +316,6 @@
         },
         {
           "command": "kyna.configureProject",
-          "when": "resourceFilename == kyna.toml",
-          "group": "kyna@5"
-        },
-        {
-          "command": "kyna.stopProject",
-          "when": "resourceFilename == kyna.toml",
-          "group": "kyna@5"
-        },
-        {
-          "command": "kyna.generateIcons",
           "when": "resourceFilename == kyna.toml",
           "group": "kyna@5"
         }
@@ -374,27 +355,22 @@
           "command": "kyna.openRoutesFolder",
           "when": "view == kyna.routes",
           "group": "kyna@1"
-        },
-        {
-          "command": "kyna.stopProject",
-          "when": "view == kyna.project",
-          "group": "navigation@3"
-        },
-        {
-          "command": "kyna.generateIcons",
-          "when": "view == kyna.project",
-          "group": "kyna@5"
         }
       ],
       "view/item/context": [
         {
-          "command": "kyna.openRequest",
+          "command": "kyna.testRoute",
           "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
-          "group": "inline@0"
+          "group": "kyna@1"
+        },
+        {
+          "command": "kyna.openApiClient",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
+          "group": "kyna@2"
         },
         {
           "command": "kyna.openRoute",
-          "when": "view == kyna.routes && viewItem =~ /kynaRoute/",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
           "group": "inline@1"
         },
         {
@@ -406,11 +382,6 @@
           "command": "kyna.openRoutesFolder",
           "when": "view == kyna.routes",
           "group": "navigation@1"
-        },
-        {
-          "command": "kyna.createProjectFolders",
-          "when": "view == kyna.project && viewItem == kynaProject",
-          "group": "navigation"
         }
       ]
     },
@@ -450,50 +421,22 @@
           "type": "string",
           "default": "",
           "description": "Kyna executable path. Empty auto-detects ky in preset/workspace build directories, then tries ky and the kyna 1.x compatibility alias on PATH."
+        },
+        "kyna.useNpmScripts": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Run npm start or npm run dev from the trusted project directory to start companion services with Kyna."
         }
       }
     },
     "iconThemes": [
       {
-        "id": "kyna-project",
-        "label": "Kyna Project Icons",
-        "path": "./assets/project/icons.json"
+        "id": "kyna-cmy",
+        "label": "Kyna CMY",
+        "path": "./themes/cmy/icons.json"
       }
-    ],
-    "colors": [
-      {
-        "id": "kyna.type",
-        "description": "Kyna types",
-        "defaults": {
-          "dark": "#AA78EB",
-          "light": "#7337A8",
-          "highContrast": "#AA78EB"
-        }
-      },
-      {
-        "id": "kyna.route",
-        "description": "Kyna routes and models",
-        "defaults": {
-          "dark": "#F46986",
-          "light": "#A52D52",
-          "highContrast": "#F46986"
-        }
-      },
-      {
-        "id": "kyna.middleware",
-        "description": "Kyna middleware and controllers",
-        "defaults": {
-          "dark": "#579DE5",
-          "light": "#215B9F",
-          "highContrast": "#579DE5"
-        }
-      }
-    ],
-    "configurationDefaults": {
-      "[kyna]": {
-        "editor.formatOnType": true
-      }
-    }
+    ]
   },
   "devDependencies": {
     "@vscode/vsce": "3.9.2"

@@ -23,11 +23,12 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
             return rt::service_fetch_async(g, d, rt::coerce(url), rt::coerce(options));
         }
         return functions!(name,args;
-            service_json_parse(s),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
+            service_json_parse(s),service_json_decode(s,o),service_json_prepare(o),service_json_stringify(v),service_read_json(s),service_write_json(p,v),
             service_toml_parse(s),service_toml_stringify(o),service_xml_parse(s),service_xml_stringify(o),
             service_fetch_url(s),service_fetch(s,o),service_try_url(s),service_try_fetch(s,o),service_response_text(o),
+            service_request_url(s),service_request(s,o),
             service_response_json(o),service_http_get(s),service_parse_ip(s),service_db(s,q),service_db_params(s,q,p),service_db_transaction(s,p),
-            service_hmac_sha256(k,m),service_verify_hmac_sha256(k,m,t),service_sha256(s),service_info(s),service_warn(s),service_error(s),service_info_fields(s,f),
+            service_sha256(s),service_info(s),service_warn(s),service_error(s),service_info_fields(s,f),
             service_warn_fields(s,f),service_error_fields(s,f),service_reply_options(b,o),service_reply(b),
             service_reply_json_status(v,s),service_reply_json(v),service_redirect_status(u,s),service_redirect(u),
             service_server(),service_server_options(o),geometry_orientation(a,b,c),geometry_distance(a,b),
@@ -115,7 +116,9 @@ pub(super) fn invoke(name: &str, g: &Globals, d: usize, args: Vec<Value>) -> Val
         utf8_encode(s),utf8_decode(b),bytes_from_array(a),bytes_to_array(b),to_u64(v),to_i64(v),to_f32(v),to_f64(v),negate_single(v),
         array_push(a,v),array_last(a),array_get(a,i),array_set(a,i,v),array_contains(a,v),array_index(a,v),
         array_clear(a),array_reverse(a),array_join_plain(a),array_join(a,s),array_copy(a),array_tail(a,s),array_slice(a,s,e),
-        value_len(v),type_of(v),to_string(v),float_sqrt(v),int_div(a,b),user_error(v),text_contains(s,n),text_find(s,n),text_tail(s,i),
+        value_len(v),type_of(v),to_string(v),float_sqrt(v),float_sin(v),
+        float_atan2(y,x),float_exp(v),float_acos(v),float_floor(v),float_abs(v),int_abs(v),float_max(a,b),int_max(a,b),
+        float_cos(v),float_clamp(v,l,h),int_clamp(v,l,h),int_div(a,b),user_error(v),text_from_code_point(n),text_code_point_at(s,i),text_contains(s,n),text_find(s,n),text_tail(s,i),
         text_slice(s,i,j),text_replace(s,n,r),text_trim(s),text_lower(s),text_upper(s),text_split(s,n),
         read_file(p),write_file(p,s),file_exists(p),create_directory(p),remove_path(p),list_directory(p),
         os_name(),os_architecture(),working_directory(),terminal_interactive(),terminal_color(),process_env(k),

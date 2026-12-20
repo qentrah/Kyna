@@ -22,6 +22,9 @@ pub(super) fn without_site(mut expr: &Expr) -> &Expr {
     expr
 }
 
+mod immediate;
+use immediate::{emit_fetch_text, emit_slice_len};
+
 pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
     if let Some(literal) = fold_literal(expr) {
         match literal {
@@ -125,6 +128,11 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             emit_boxed(out, k);
             out.push(')');
         }
+        Expr::OptionalMember(x, k) => {
+            out.push_str("rt::optional_member(");
+            emit_boxed(out, x);
+            write!(out, ",{k:?})").unwrap();
+        }
         Expr::Member(x, k) => {
             out.push_str("rt::member(");
             emit_boxed(out, x);
@@ -144,6 +152,9 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str("])");
         }
         Expr::Invoke(f, args) => {
+            if args.is_empty() && !out.observes_heap && emit_fetch_text(out, f) {
+                return;
+            }
             if let Expr::Global(slot) = f.as_ref() {
                 if let Some(id) = out.private_scalars.get(slot).and_then(|b| b.fixed_function) {
                     out.call_wrappers[id].get_or_insert(CallWrapper::Apply);
@@ -178,18 +189,11 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
         Expr::FloatSub(a, b) => emit_binary(out, "float_sub", a, b),
         Expr::FloatMul(a, b) => emit_binary(out, "float_mul", a, b),
         Expr::Concat(a, b) => {
-            if let Expr::Text(prefix) = a.as_ref() {
-                // Borrow the literal directly instead of allocating a temporary Text.
-                write!(out, "rt::text_with_prefix({prefix:?},").unwrap();
-                emit_expr(out, b);
-                out.push(')');
-            } else {
-                out.push_str("rt::Text::from(format!(\"{}{}\", ");
-                emit_expr(out, a);
-                out.push(',');
-                emit_expr(out, b);
-                out.push_str("))");
-            }
+            out.push_str("rt::Text::from(format!(\"{}{}\", ");
+            emit_expr(out, a);
+            out.push(',');
+            emit_expr(out, b);
+            out.push_str("))");
         }
         Expr::If(condition, yes, no) => {
             out.push_str("(if ");
@@ -201,6 +205,9 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str(" })");
         }
         Expr::Builtin(builtin, args) => {
+            if builtin.runtime == "value_len" && emit_slice_len(out, args) {
+                return;
+            }
             if let Some((slot, operation)) = local_arrays::array_builtin(builtin.runtime, args) {
                 if out.frame.local_arrays.contains_key(&slot) {
                     use local_arrays::ArrayBuiltin;
@@ -325,10 +332,16 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
 pub(super) fn scalar_without_mutation(expr: &Expr) -> bool {
     match expr {
         Expr::At(_, inner) => scalar_without_mutation(inner),
-        Expr::Int(_) | Expr::Local(_) => true,
-        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Rem(a, b) => {
-            scalar_without_mutation(a) && scalar_without_mutation(b)
-        }
+        Expr::Int(_) | Expr::Float(_) | Expr::Local(_) => true,
+        Expr::ToFloat(v) | Expr::UnboxValue(_, v) => scalar_without_mutation(v),
+        Expr::Index(a, b, true)
+        | Expr::FloatAdd(a, b)
+        | Expr::FloatSub(a, b)
+        | Expr::FloatMul(a, b)
+        | Expr::Add(a, b)
+        | Expr::Sub(a, b)
+        | Expr::Mul(a, b)
+        | Expr::Rem(a, b) => scalar_without_mutation(a) && scalar_without_mutation(b),
         _ => false,
     }
 }
@@ -347,6 +360,18 @@ pub(super) fn emit_array_index(
     key: &Expr,
     borrow_local: bool,
 ) {
+    if let Some(slot) = super::loop_arrays::global_array(array)
+        .filter(|slot| out.frame.cached_arrays.contains(slot))
+    {
+        // A skipped loop or untaken branch must never read an uninitialized global.
+        write!(
+            out,
+            "rt::{method}(cached{slot}.get_or_init(||rt::coerce(globals.get({slot}))),"
+        )
+        .unwrap();
+        emit_expr(out, key);
+        return;
+    }
     write!(out, "rt::{method}(&(").unwrap();
     // Rust borrows an uncaptured local directly. Other expressions still
     // produce an owned temporary before the key expression is evaluated.
@@ -364,37 +389,5 @@ pub(super) fn emit_array_index(
     emit_expr(out, key);
 }
 
-fn emit_fields(out: &mut Source, fields: &[(String, Expr)]) {
-    for (name, expr) in fields {
-        write!(out, "(rt::Text::from({name:?}),").unwrap();
-        emit_expr(out, expr);
-        out.push_str("),");
-    }
-}
-fn emit_compare(out: &mut Source, comparison: &Comparison, a: &Expr, b: &Expr) {
-    let operator = match comparison {
-        Comparison::Eq => "==",
-        Comparison::Ne => "!=",
-        Comparison::Lt => "<",
-        Comparison::Le => "<=",
-        Comparison::Gt => ">",
-        Comparison::Ge => ">=",
-    };
-    emit_infix(out, operator, a, b);
-}
-
-fn emit_infix(out: &mut Source, op: &str, a: &Expr, b: &Expr) {
-    out.push('(');
-    emit_expr(out, a);
-    write!(out, " {op} ").unwrap();
-    emit_expr(out, b);
-    out.push(')');
-}
-
-fn emit_binary(out: &mut Source, op: &str, a: &Expr, b: &Expr) {
-    write!(out, "rt::{op}(").unwrap();
-    emit_expr(out, a);
-    out.push(',');
-    emit_expr(out, b);
-    out.push(')');
-}
+mod operators;
+use operators::*;

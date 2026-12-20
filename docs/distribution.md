@@ -2,6 +2,8 @@
 
 Kyna publishes native `ky` archives, the `kyna` 1.x compatibility alias, per-user installers, a VS Code extension, and a Linux container from protected release tags.
 
+Install [Kyna by Qentrah for VS Code](https://marketplace.visualstudio.com/items?itemName=kyna-lang.kyna-language-support) for Kyna file icons, compiler diagnostics, and HTTP server parameter hints.
+
 ## Install the current preview
 
 The official npm package is the recommended path:

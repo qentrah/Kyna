@@ -1,0 +1,69 @@
+# A fixed shape with named coordinates.
+intf Vector3 {
+    x: int;
+    y: int;
+    z: int;
+}
+
+const vector: Vector3 = { x: 1, y: 2, z: 3 };
+const vectorAlias = vector;
+vectorAlias.y = 5;
+print("vector", vector.x, vector.y, vector.z);
+
+# A resizable list with shared storage and an independent shallow copy.
+const scores: array<int> = [10, 20];
+const scoresAlias = scores;
+push(scoresAlias, 30);
+scoresAlias[0] = 15;
+const copiedScores = scores.slice(0, len(scores));
+copiedScores[0] = 99;
+print("list", len(scores), scores[0], scores[2], copiedScores[0]);
+
+# An entry list with keys supplied at runtime.
+intf Entry {
+    key: str;
+    count: int;
+}
+
+fn tally(entries: array<Entry>, key: str): int {
+    loop (var i = 0; i < len(entries); i = i + 1) {
+        const entry = entries[i];
+        if (entry.key == key) {
+            entry.count = entry.count + 1;
+            return entry.count;
+        }
+    }
+    push(entries, { key: key, count: 1 });
+    return 1;
+}
+
+const counts: array<Entry> = [];
+const word = "red";
+print("dictionary", tally(counts, word), tally(counts, "blue"), tally(counts, word), len(counts));
+
+# A typed array with uniqueness maintained by the insertion function.
+fn addId(ids: array<int>, id: int): bool {
+    if (ids.contains(id)) {
+        return false;
+    }
+    push(ids, id);
+    return true;
+}
+
+const ids: array<int> = [];
+print("set", addId(ids, 7), addId(ids, 7), ids.contains(7), len(ids));
+
+# A two-value result with named, independently typed fields.
+intf ScanResult {
+    text: str;
+    next: int;
+}
+
+fn scanToken(input: str, start: int): ScanResult {
+    return { text: textSlice(input, start, start + 1), next: start + 1 };
+}
+
+const result = scanToken("ab", 0);
+const resultAlias = result;
+resultAlias.next = resultAlias.next + 1;
+print("return", result.text, result.next);

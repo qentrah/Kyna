@@ -1,29 +1,19 @@
 # Kyna projects
 
+Install [Kyna by Qentrah for VS Code](https://marketplace.visualstudio.com/items?itemName=kyna-lang.kyna-language-support) for Kyna file icons, compiler diagnostics, and HTTP server parameter hints.
+
 ## Create and run your first project
 
-Run `ky create hello` in a terminal. Press Enter for the minimal program or choose **2** for a backend. Omit the name to enter it at the prompt. The `kyna` executable accepts the same commands.
-
-Use an explicit template to skip the prompt.
+With `ky` installed, run these commands from the directory where you want to keep your project.
 
 ```sh
-ky create hello --template default
+ky new hello --template minimal
 cd hello
 ky check
 ky run
 ```
 
 The program prints `Hello, Kyna`. In VS Code, choose **File → Open Folder**, select the folder containing `kyna.toml`, and open `src/main.kyna`. Then change the argument in `greet("Kyna")` to your name, and run `ky run` again. To start in an existing empty directory, run `ky init --template minimal` there.
-
-To start a local API, run the following commands and open [the health endpoint](http://127.0.0.1:3100/health). It returns `{"status":"ok"}`. Press Ctrl+C to stop the server.
-
-```sh
-ky create hello-api --template backend
-cd hello-api
-ky dev
-```
-
-`ky create` resolves dependencies in the new directory using the same resolver as `ky install` and writes `kyna.lock`. Both built-in templates use bundled APIs and need no package downloads during creation. In scripts, `ky create NAME --no-interactive` selects the minimal template unless you specify `--template backend`. The names `default` and `minimal` select the same template.
 
 ## Project manifest
 
@@ -38,7 +28,7 @@ template = "backend"
 
 [server]
 host = "127.0.0.1"
-port = 3100
+port = 3000
 
 [scripts]
 check = "ky check"
@@ -49,31 +39,26 @@ shared = { git = "https://github.com/example/shared-kyna.git", rev = "<commit>" 
 local_tools = { path = "../local-tools" }
 ```
 
-`ky new` and `ky init` retain their scaffold-only behavior. Use `ky init` in an existing empty directory. The CLI refuses unrelated files even with `--force`, which permits replacing known project outputs. Git is initialized only when available and can be disabled with `--no-git`.
+`ky new` creates a new directory. `ky init` initializes an existing empty directory and refuses unrelated files; `--force` is limited to known project outputs rather than granting arbitrary overwrite permission. Git is initialized only when available and can be disabled with `--no-git`.
 
-The `minimal` template contains a manifest, `src/main.kyna`, `.gitignore`, and README. The `backend` template adds a loopback HTTP service, a tests directory, `.env.example`, and VS Code settings. The application is organized as follows.
+The `minimal` template contains a manifest, `src/main.kyna`, `.gitignore`, and README. The `backend` template adds a loopback HTTP service, test location, `.env.example`, VS Code recommendations/settings, and an Express-style application layout:
 
 ```text
 src/
 ├── main.kyna
 ├── app.kyna
 ├── middleware/request_logger.kyna
-├── types/health.t.ky          # HealthStatus interface
 └── routes/
     ├── home.kyna             # GET /
     ├── index.kyna
     └── health.kyna
 ```
 
-`main.kyna` calls the application factory in `app.kyna` and starts the server. The factory creates an `http.server()` instance and registers middleware before loading handlers from `routes/index.kyna`. Set the host and port for `ky run`, `ky serve`, and `ky dev` in the `[server]` section of `kyna.toml`.
-
-The template follows the [Express route separation example](https://github.com/expressjs/express/blob/43fca52d28a422c8be48fd489cbd4f2d6152bab6/examples/route-separation/index.js). The handlers return Kyna response values. The Rust services runtime handles sockets and HTTP parsing. The application runs without Node.js or Express.
-
-The `/health` handler checks its payload against `HealthStatus` before sending it through `http.json`. Change `status: "ok"` to `status: 42` in `src/routes/health.kyna` and run `ky check` to see the interface mismatch. Restore the string to continue.
+`main.kyna` imports the application factory, `app.kyna` composes the injected `http` runtime with middleware and routes, and `routes/index.kyna` registers individual route modules. The `[server]` section of `kyna.toml` supplies the address for `ky run`, `ky serve`, and `ky dev`. See the [HTTP migration example](./networking.md#moving-from-injected-http-to-an-explicit-import) for the explicit `use std::http;` form.
 
 Use `ky dev` for the save-and-restart workflow. `ky run dev` is accepted as a compatibility spelling. The watcher checks changed source before restarting and keeps the last good server running when a check fails.
 
-Each command below creates a route module and registers its handler.
+`ky generate route` creates a route and wires it into the registry.
 
 ```sh
 ky generate route users
@@ -81,6 +66,14 @@ ky generate route create-user --method post --path /api/users
 ky generate route user-detail --path /teams/:team/users/:user
 ```
 
-Read named segments from `request.params` and query-string values from `request.query`. Generated route modules carry a `# ky:route` identity header so editor tooling can identify the method, path, and exported handler without guessing from the filename.
+Named segments are available in `request.params`; query-string values are available separately in `request.query`. Generated route modules carry a `# ky:route` identity header so editor tooling can identify the method, path, and exported handler without guessing from the filename.
 
-`ky add` supports Git URLs pinned by `--rev` and local paths. `ky install` resolves exact Git commits into `kyna.lock`. Use `--locked` to fail if the current manifest would produce different lock data. Git checkouts live in `.kyna/git` inside the project. Kyna never executes dependency-provided installation scripts.
+`ky add` supports Git URLs pinned by `--rev` and local paths. `ky install` resolves exact Git commits into `kyna.lock`; `--locked` fails if the current manifest would produce different lock data. Git checkouts are stored under the project's `.kyna/git` directory. Kyna never executes dependency-provided installation scripts. See [Importing a project dependency](./package-imports.md) for a runnable example of both source kinds.
+
+### Backend startup time
+
+The native compiler reuses Cargo’s build output for service applications. The first launch builds the server. Starting the same server again can reuse the linked executable. Editing a route rebuilds the application.
+
+Service-only builds keep the generated source and build artifacts under `kyna-server-project` inside the configured Cargo target or Kyna’s per-user native cache. Keep this directory private. Its separate target prevents an older compiler from supplying stale libraries. The first build after switching to this layout recompiles the dependencies.
+
+In the original [startup experiment](https://github.com/qentrah/Kyna/pull/57) on macOS, the backend template took 5.27–5.30 seconds from launching `ky serve` to a successful `GET /health` before this change. With dependency artifacts already present, the first launch with the new build path took 4.90 seconds and the next two took 0.29 and 0.47 seconds.

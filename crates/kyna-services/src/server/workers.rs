@@ -1,391 +1,358 @@
-use super::*;
-use mio::{Events, Interest, Poll, Token};
-use std::{
-    cell::RefCell,
-    sync::atomic::{AtomicBool, Ordering},
-    sync::{Arc, Condvar, Mutex, OnceLock},
-};
+//! Only sockets cross the bounded channel. Each callback is built, invoked
+//! and dropped on one worker, so neither callback nor request needs Send.
+use super::{serve_one, BodyStream, Incoming, Outgoing, Reader, HEADER_LIMIT, REQUEST_TIMEOUT};
+mod connections;
+pub(super) use connections::read_ready;
+use connections::serve;
+use mio::{Interest, Poll, Token};
+use std::io;
 
-thread_local! {
-    static WORKER_POOL: RefCell<Option<(Arc<Pool>, usize)>> = const { RefCell::new(None) };
-}
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::OnceLock;
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
+use std::time::Instant;
 
-fn bind(host: &str, port: u16) -> crate::Result<TcpListener> {
-    let host: IpAddr = host
-        .parse()
-        .map_err(|_| ("KHTTP2001", format!("invalid bind address '{host}'")))?;
-    let listener = TcpListener::bind((host, port))
-        .map_err(|e| ("KHTTP2001", format!("bind {host}:{port}: {e}")))?;
-    if io::stderr().is_terminal()
-        && std::env::var_os("KYNA_QUIET").is_none()
-        && std::env::var_os("KYNA_DIAGNOSTIC_FORMAT").is_none()
-    {
-        let address = listener
-            .local_addr()
-            .map_err(|e| ("KHTTP2001", e.to_string()))?;
-        let color = match std::env::var("KYNA_COLOR").as_deref() {
-            Ok("always") => true,
-            Ok("never") => false,
-            _ => {
-                std::env::var_os("NO_COLOR").is_none()
-                    && std::env::var("TERM").as_deref() != Ok("dumb")
-            }
-        };
-        let (accent, reset) = if color {
-            ("\x1b[36m", "\x1b[0m")
-        } else {
-            ("", "")
-        };
-        eprintln!("{accent}http://{address}{reset}  ·  Ctrl+C to stop");
-    }
-    Ok(listener)
-}
-
-pub fn listen_with_workers<B: AsRef<str>>(
+pub fn listen_workers<F, H, B: AsRef<str>>(
     host: &str,
     port: u16,
+    streaming: bool,
     count: usize,
-    entry: Option<fn()>,
-    streaming: impl Fn(&str, &str) -> bool,
-    callback: impl Fn(Incoming) -> Outgoing<B>,
-) -> crate::Result<()> {
-    let error = |e: io::Error| ("KHTTP2001", e.to_string());
-    if !(1..=64).contains(&count) {
-        return Err(("KHTTP1106", "workers must be between 1 and 64".into()));
+    factory: F,
+) -> crate::Result<()>
+where
+    F: Fn() -> crate::Result<H> + Sync,
+    H: Fn(Incoming, Option<BodyStream>) -> Outgoing<B>,
+{
+    if !(1..=32).contains(&count) {
+        return Err(("KHTTP1109", "worker count must be 1 through 32".into()));
     }
-    let (pool, id) = match WORKER_POOL.take() {
-        Some(pool) => pool,
-        None => {
-            if count > 1 && entry.is_none() {
-                return Err((
-                    "KHTTP1106",
-                    "multiple workers require a native executable".into(),
-                ));
-            }
-            let listener = bind(host, port)?;
-            let pool = Arc::new(Pool {
-                workers: (0..count).map(|_| OnceLock::new()).collect(),
-                acceptor: OnceLock::new(),
-                needs_worker: AtomicBool::new(false),
-            });
-            // No runtime starts until every thread has been created successfully.
-            let mut starts = Vec::new();
-            for id in 1..count {
-                let (start, ready) = std::sync::mpsc::channel();
-                let run = entry.unwrap();
-                std::thread::Builder::new()
-                    .name(format!("kyna-http-{id}"))
-                    .spawn(move || {
-                        if let Ok(pool) = ready.recv() {
-                            WORKER_POOL.set(Some((pool, id)));
-                            run();
-                        }
-                    })
-                    .map_err(error)?;
-                starts.push(start);
-            }
-            let acceptor = pool.clone();
-            std::thread::Builder::new()
-                .name("kyna-accept".into())
-                .spawn(move || {
-                    acceptor.accept(listener);
-                })
-                .map_err(error)?;
-            for start in starts {
-                start
-                    .send(pool.clone())
-                    .map_err(|_| ("KHTTP2001", "worker startup failed".into()))?;
-            }
-            (pool, 0)
+    let listener = super::bind(host, port)?;
+    run(count, streaming, factory, |mut send| {
+        super::announce(listener.local_addr())?;
+        for client in listener.incoming() {
+            let socket = client.map_err(|e| ("KHTTP2001", format!("accept: {e}")))?;
+            // One queued socket per worker. Backpressure then reaches accept.
+            send.send((socket, Instant::now()))
+                .map_err(|_| ("KHTTP2001", "HTTP workers exited".into()))?;
         }
-    };
-    serve(pool, id, streaming, callback).map_err(error)
+        Ok(())
+    })
 }
 
+type Job = (TcpStream, Instant);
 const IDLE_LIMIT: usize = 256;
 const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
+fn socket_error(error: io::Error) -> crate::Error {
+    ("KHTTP2001", error.to_string())
+}
+
+const BUSY: u8 = 0;
+const PARKED: u8 = 1;
+const POLLING: u8 = 2;
+
 struct Worker {
     wake: mio::Waker,
-    slot: Mutex<Slot>,
-    assigned: Condvar,
+    thread: std::thread::Thread,
+    available: AtomicU8,
 }
 
-enum Slot {
-    Busy,
-    Waiting,
-    Polling,
-    Assigned(TcpStream),
+impl Worker {
+    fn notify(&self) -> bool {
+        match self.available.swap(BUSY, Ordering::SeqCst) {
+            PARKED => self.thread.unpark(),
+            POLLING => {
+                let _ = self.wake.wake();
+            }
+            _ => return false,
+        }
+        true
+    }
 }
 
-struct Pool {
+struct Queue {
+    jobs: Mutex<mpsc::Receiver<Job>>,
+    pending: AtomicUsize,
+    closed: AtomicBool,
     workers: Vec<OnceLock<Worker>>,
-    acceptor: OnceLock<std::thread::Thread>,
-    needs_worker: AtomicBool,
 }
 
-impl Pool {
-    fn accept(&self, listener: TcpListener) {
-        self.acceptor.set(std::thread::current()).unwrap();
-        let mut cursor = 0;
-        'accept: loop {
-            let stream = match listener.accept() {
-                Ok((stream, _)) => stream,
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::Interrupted | io::ErrorKind::ConnectionAborted
-                    ) =>
-                {
-                    continue
-                }
-                Err(e) => {
-                    eprintln!("KHTTP2001: accept: {e}");
-                    std::thread::sleep(Duration::from_millis(100));
-                    continue;
-                }
-            };
-            let mut waiting = false;
-            loop {
-                for _ in 0..self.workers.len() {
-                    let next = &self.workers[cursor];
-                    cursor = (cursor + 1) % self.workers.len();
-                    let Some(worker) = next.get() else { continue };
-                    let mut slot = worker.slot.lock().unwrap();
-                    if matches!(*slot, Slot::Waiting | Slot::Polling) {
-                        let polling = matches!(*slot, Slot::Polling);
-                        if waiting {
-                            self.needs_worker.store(false, Ordering::Relaxed);
-                        }
-                        *slot = Slot::Assigned(stream);
-                        drop(slot);
-                        if polling {
-                            let _ = worker.wake.wake();
-                        } else {
-                            worker.assigned.notify_one();
-                        }
-                        continue 'accept;
-                    }
-                }
-                // Only request wakeups when every worker is busy. Rescan after
-                // publishing to cover workers that became idle in the meantime.
-                if waiting {
-                    std::thread::park();
-                } else {
-                    self.needs_worker.store(true, Ordering::SeqCst);
-                    waiting = true;
-                }
+impl Queue {
+    fn claim(&self) -> Result<Job, mpsc::TryRecvError> {
+        // Persistent requests need no queue lock while the acceptor is idle.
+        let closed = self.closed.load(Ordering::SeqCst);
+        if self.pending.load(Ordering::SeqCst) == 0 {
+            return Err(if closed {
+                mpsc::TryRecvError::Disconnected
+            } else {
+                mpsc::TryRecvError::Empty
+            });
+        }
+        let jobs = self.jobs.lock().unwrap();
+        // A racing worker may already have taken the last advertised job.
+        if self.pending.load(Ordering::SeqCst) == 0 {
+            return Err(if self.closed.load(Ordering::SeqCst) {
+                mpsc::TryRecvError::Disconnected
+            } else {
+                mpsc::TryRecvError::Empty
+            });
+        }
+        let job = jobs.try_recv()?;
+        self.pending.fetch_sub(1, Ordering::SeqCst);
+        Ok(job)
+    }
+}
+
+// Only a worker with room to park a silent client takes a new socket.
+// Saturated workers keep processing their existing peers.
+struct Dispatch<'a> {
+    tx: mpsc::SyncSender<Job>,
+    queue: &'a Queue,
+    cursor: usize,
+}
+
+impl Dispatch<'_> {
+    fn notify(&mut self) {
+        self.queue.pending.fetch_add(1, Ordering::SeqCst);
+        for _ in 0..self.queue.workers.len() {
+            let worker = self.queue.workers[self.cursor].get().unwrap();
+            self.cursor = (self.cursor + 1) % self.queue.workers.len();
+            if worker.notify() {
+                break;
             }
+        }
+    }
+
+    fn send(&mut self, job: Job) -> Result<(), mpsc::SendError<Job>> {
+        self.tx.send(job)?;
+        self.notify();
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn try_send(&mut self, job: Job) -> Result<(), mpsc::TrySendError<Job>> {
+        self.tx.try_send(job)?;
+        self.notify();
+        Ok(())
+    }
+}
+
+impl Drop for Dispatch<'_> {
+    fn drop(&mut self) {
+        self.queue.closed.store(true, Ordering::SeqCst);
+        for worker in self.queue.workers.iter().filter_map(OnceLock::get) {
+            worker.notify();
         }
     }
 }
 
-fn serve<B: AsRef<str>>(
-    pool: Arc<Pool>,
-    id: usize,
-    streaming: impl Fn(&str, &str) -> bool,
-    callback: impl Fn(Incoming) -> Outgoing<B>,
-) -> io::Result<()> {
-    let mut poll = Poll::new()?;
-    let wake = mio::Waker::new(poll.registry(), Token(0))?;
-    let worker = pool.workers[id].get_or_init(|| Worker {
-        wake,
-        slot: Mutex::new(Slot::Busy),
-        assigned: Condvar::new(),
-    });
-    let mut events = Events::with_capacity(128);
-    let mut idle = BTreeMap::<Token, (Parked, Instant)>::new();
-    let mut token = 0usize;
-    let mut sweep = Instant::now() + IDLE_TIMEOUT;
-    let mut buffer = Vec::new();
-    loop {
-        let mut slot = worker.slot.lock().unwrap();
-        *slot = if idle.is_empty() {
-            Slot::Waiting
-        } else {
-            Slot::Polling
-        };
-        if pool.needs_worker.load(Ordering::SeqCst) {
-            if let Some(acceptor) = pool.acceptor.get() {
-                acceptor.unpark();
-            }
-        }
-        if idle.is_empty() {
-            // Only a handoff can wake a worker without registered sockets.
-            events.clear();
-            slot = worker
-                .assigned
-                .wait_while(slot, |s| matches!(s, Slot::Waiting))
-                .unwrap();
-        } else {
-            drop(slot);
-            let timeout = sweep.saturating_duration_since(Instant::now());
-            let result = poll.poll(&mut events, Some(timeout));
-            slot = worker.slot.lock().unwrap();
-            if let Err(e) = result {
-                if e.kind() != io::ErrorKind::Interrupted {
-                    *slot = Slot::Busy;
-                    return Err(e);
-                }
-                events.clear();
-            }
-        }
-        // Withdraw availability and claim a concurrent handoff together.
-        let accepted = match std::mem::replace(&mut *slot, Slot::Busy) {
-            Slot::Assigned(stream) => Some(stream),
-            _ => None,
-        };
-        drop(slot);
-        let now = Instant::now();
-        if now >= sweep {
-            idle.retain(|_, (_, deadline)| *deadline > now);
-            sweep = now + Duration::from_secs(1);
-        }
-        let new_connection = accepted.map(|stream| {
-            token = token.wrapping_add(1).max(1);
-            (Token(token), Some(stream))
-        });
-        // One worker owns each persistent connection. Its token stays stable
-        // until close, so a readiness event cannot target a recycled descriptor.
-        let ready = events.iter().map(|event| (event.token(), None));
-        for (key, accepted) in new_connection.into_iter().chain(ready) {
-            let is_new = accepted.is_some();
-            let stream = match accepted {
-                Some(stream) => stream,
-                None => {
-                    let Some((socket, _)) = idle.remove(&key) else {
-                        continue;
-                    };
-                    let Ok(stream) = resume(socket, &poll) else {
-                        continue;
-                    };
-                    stream
-                }
-            };
-            if let Some((stream, expires)) = handle(
-                stream,
-                &mut buffer,
-                idle.len() < IDLE_LIMIT,
-                &streaming,
-                &callback,
-            ) {
-                if idle.len() < IDLE_LIMIT {
-                    if let Ok(socket) = park(stream, key, &poll, is_new) {
-                        idle.insert(key, (socket, expires));
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn handle<B: AsRef<str>>(
-    stream: TcpStream,
-    buffer: &mut Vec<u8>,
-    allow_keep: bool,
-    streaming: &impl Fn(&str, &str) -> bool,
-    callback: &impl Fn(Incoming) -> Outgoing<B>,
-) -> Option<(TcpStream, Instant)> {
-    let mut last_active = Instant::now();
-    let mut reader = Reader {
-        stream,
-        data: std::mem::take(buffer),
-        deadline: last_active + REQUEST_TIMEOUT,
+fn run<F, H, B: AsRef<str>>(
+    count: usize,
+    streaming: bool,
+    factory: F,
+    accept: impl FnOnce(Dispatch<'_>) -> crate::Result<()>,
+) -> crate::Result<()>
+where
+    F: Fn() -> crate::Result<H> + Sync,
+    H: Fn(Incoming, Option<BodyStream>) -> Outgoing<B>,
+{
+    let (tx, jobs) = mpsc::sync_channel::<Job>(count);
+    let queue = Queue {
+        jobs: Mutex::new(jobs),
+        pending: AtomicUsize::new(0),
+        closed: AtomicBool::new(false),
+        workers: (0..count).map(|_| OnceLock::new()).collect(),
     };
-    // Drain a readable edge, including pipelined requests. Silent peers stay
-    // parked. Partial requests use the normal deadline-aware blocking reader.
-    let keep = loop {
-        if reader.data.is_empty() {
-            match read_initial(&reader.stream, &mut reader.data) {
-                Ok(0) => break false,
-                Ok(_) => {}
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => break e.kind() == io::ErrorKind::WouldBlock,
-            }
-        }
-        if !matches!(
-            serve_one(&mut reader, allow_keep, streaming, callback),
-            Ok(true)
-        ) {
-            break false;
-        }
-        last_active = Instant::now();
-        reader.deadline = last_active + REQUEST_TIMEOUT;
-    };
-    reader.data.clear();
-    *buffer = reader.data;
-    keep.then_some((reader.stream, last_active + IDLE_TIMEOUT))
-}
-
-fn read_initial(stream: &TcpStream, data: &mut Vec<u8>) -> io::Result<usize> {
-    #[cfg(unix)]
-    if data.capacity() <= HEADER_LIMIT {
-        use rustix::{
-            buffer::spare_capacity,
-            net::{recv, RecvFlags},
+    let queue = &queue;
+    let (ready, startup) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let send = Dispatch {
+            tx,
+            queue,
+            cursor: 0,
         };
-        data.reserve_exact(HEADER_LIMIT);
-        return Ok(recv(stream, spare_capacity(data), RecvFlags::DONTWAIT)?.1);
-    }
-    // A previous upload may have enlarged the reusable worker buffer. Limit
-    // this read to the header window without copying through a stack buffer.
-    data.resize(HEADER_LIMIT, 0);
-    let result = read_ready(stream, data);
-    data.truncate(result.as_ref().copied().unwrap_or(0));
-    result
+        for (id, slot) in queue.workers.iter().enumerate() {
+            let ready = ready.clone();
+            let factory = &factory;
+            std::thread::Builder::new()
+                .name(format!("kyna-http-{id}"))
+                .spawn_scoped(scope, move || {
+                    let setup = factory().and_then(|handler| {
+                        let poll = Poll::new().map_err(socket_error)?;
+                        let wake =
+                            mio::Waker::new(poll.registry(), Token(0)).map_err(socket_error)?;
+                        let worker = slot.get_or_init(|| Worker {
+                            wake,
+                            thread: std::thread::current(),
+                            available: AtomicU8::new(BUSY),
+                        });
+                        Ok((handler, poll, worker))
+                    });
+                    let _ = ready.send(setup.as_ref().map(|_| ()).map_err(Clone::clone));
+                    drop(ready);
+                    let Ok((handler, poll, worker)) = setup else {
+                        return;
+                    };
+                    let source = Source::Queue { queue, worker };
+                    if let Err(e) = serve(poll, source, streaming, &handler) {
+                        eprintln!("KHTTP2001: worker poll: {e}");
+                    }
+                })
+                .map_err(|e| ("KHTTP2001", format!("start HTTP worker: {e}")))?;
+        }
+        drop(ready);
+        for _ in 0..count {
+            startup
+                .recv()
+                .map_err(|_| ("KHTTP2001", "worker setup stopped".into()))??;
+        }
+        accept(send)
+    })
 }
 
-// Unix readiness registration is tied to the open file descriptor. Keep it
-// registered until close and use a per-read flag to preserve blocking deadlines.
-#[cfg(unix)]
-type Parked = TcpStream;
-
-#[cfg(unix)]
-pub(super) fn read_ready(stream: &TcpStream, data: &mut [u8]) -> io::Result<usize> {
-    use rustix::net::{recv, RecvFlags};
-    Ok(recv(stream, data, RecvFlags::DONTWAIT)?.1)
-}
-
-#[cfg(unix)]
-fn park(stream: TcpStream, key: Token, poll: &Poll, is_new: bool) -> io::Result<Parked> {
-    use std::os::fd::AsRawFd;
-    if is_new {
-        let mut source = mio::unix::SourceFd(&stream.as_raw_fd());
-        poll.registry()
-            .register(&mut source, key, Interest::READABLE)?;
-    }
-    Ok(stream)
-}
-
-#[cfg(unix)]
-fn resume(socket: Parked, _: &Poll) -> io::Result<TcpStream> {
-    Ok(socket)
-}
-
-#[cfg(not(unix))]
-type Parked = mio::net::TcpStream;
-
-#[cfg(not(unix))]
-pub(super) fn read_ready(mut stream: &TcpStream, data: &mut [u8]) -> io::Result<usize> {
-    stream.set_nonblocking(true)?;
-    let result = stream.read(data);
-    stream.set_nonblocking(false)?;
-    result
-}
-
-#[cfg(not(unix))]
-fn park(stream: TcpStream, key: Token, poll: &Poll, _: bool) -> io::Result<Parked> {
-    stream.set_nonblocking(true)?;
-    let mut socket = mio::net::TcpStream::from_std(stream);
+pub(super) fn listen_serial<B: AsRef<str>>(
+    host: &str,
+    port: u16,
+    streaming: bool,
+    handler: impl Fn(Incoming, Option<BodyStream>) -> Outgoing<B>,
+) -> crate::Result<()> {
+    let listener = super::bind(host, port)?;
+    listener.set_nonblocking(true).map_err(socket_error)?;
+    let poll = Poll::new().map_err(socket_error)?;
+    let mut source = mio::net::TcpListener::from_std(listener);
     poll.registry()
-        .register(&mut socket, key, Interest::READABLE)?;
-    Ok(socket)
+        .register(&mut source, Token(0), Interest::READABLE)
+        .map_err(socket_error)?;
+    super::announce(source.local_addr())?;
+    serve(poll, Source::Listener(source), streaming, &handler).map_err(socket_error)
 }
 
-#[cfg(not(unix))]
-fn resume(mut socket: Parked, poll: &Poll) -> io::Result<TcpStream> {
-    poll.registry().deregister(&mut socket)?;
-    let stream: TcpStream = socket.into();
-    stream.set_nonblocking(false)?;
-    Ok(stream)
+enum Source<'a> {
+    Listener(mio::net::TcpListener),
+    Queue {
+        queue: &'a Queue,
+        worker: &'a Worker,
+    },
+}
+
+impl Source<'_> {
+    fn next(&self, empty: bool) -> io::Result<Result<Job, mpsc::TryRecvError>> {
+        match self {
+            Self::Listener(listener) => match listener.accept() {
+                Ok((socket, _)) => {
+                    let stream: TcpStream = socket.into();
+                    stream.set_nonblocking(false)?;
+                    Ok(Ok((stream, Instant::now())))
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    Ok(Err(mpsc::TryRecvError::Empty))
+                }
+                Err(e) => Err(e),
+            },
+            Self::Queue { queue, worker } => {
+                // Publish availability before the pending check. Either the
+                // acceptor observes this worker or we see its queued socket.
+                worker
+                    .available
+                    .store(if empty { PARKED } else { POLLING }, Ordering::SeqCst);
+                let job = queue.claim();
+                if job.is_ok() {
+                    worker.available.store(BUSY, Ordering::SeqCst);
+                }
+                Ok(job)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    #[test]
+    fn setup_failure_joins_other_workers_before_accept() {
+        let count = AtomicUsize::new(0);
+        let result = run(
+            3,
+            false,
+            || {
+                if count.fetch_add(1, Ordering::Relaxed) == 1 {
+                    return Err(("KHTTP1110", "setup failed".into()));
+                }
+                Ok(|_, _| Outgoing::text(200, "ok"))
+            },
+            |_| panic!("must not accept with incomplete setup"),
+        );
+        assert_eq!(result.unwrap_err().0, "KHTTP1110");
+        assert_eq!(count.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn one_queued_socket_per_worker_and_drain_on_close() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let connect = || {
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            client
+                .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+            (client, (listener.accept().unwrap().0, Instant::now()))
+        };
+        let (entered, started) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let resume = Mutex::new(resume);
+        let mut clients = vec![];
+        run(
+            1,
+            false,
+            || {
+                let local = Rc::new(std::cell::Cell::new(0));
+                let entered = entered.clone();
+                let resume = &resume;
+                Ok(move |_, _| {
+                    local.set(local.get() + 1);
+                    if local.get() == 1 {
+                        entered.send(()).unwrap();
+                        resume
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(5))
+                            .unwrap();
+                    }
+                    Outgoing::text(200, local.get().to_string())
+                })
+            },
+            |mut send| {
+                let (client, first) = connect();
+                clients.push(client);
+                send.send(first).unwrap();
+                started.recv_timeout(Duration::from_secs(5)).unwrap();
+                let (client, second) = connect();
+                clients.push(client);
+                send.try_send(second).unwrap();
+                let (_client, third) = connect();
+                assert!(matches!(
+                    send.try_send(third),
+                    Err(mpsc::TrySendError::Full(_))
+                ));
+                release.send(()).unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+        for (index, mut client) in clients.into_iter().enumerate() {
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            assert!(response.ends_with(&format!("\r\n\r\n{}", index + 1)));
+        }
+    }
 }

@@ -1,0 +1,22 @@
+// The host never supplies a pointer. Only the staging buffer is exposed.
+fn snapshot_f64(array: rt::Array, capacity: i64) -> i64 {
+    std::thread_local! {
+        static STAGING: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let len = rt::value_len(array.clone().into());
+    if capacity < len {
+        return -1;
+    }
+    if len == 0 {
+        return 0;
+    }
+    STAGING.with(|storage| {
+        let mut values = storage.borrow_mut();
+        values.clear();
+        values.reserve(len as usize);
+        for i in 0..len {
+            values.push(rt::array_index_float(&array, i).0);
+        }
+        (len << 32) | (values.as_ptr() as u32 as i64)
+    })
+}

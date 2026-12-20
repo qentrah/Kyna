@@ -63,7 +63,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - name: Install software OpenGL for the Windows GUI test
         if: runner.os == 'Windows'
@@ -115,11 +115,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
@@ -165,7 +165,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: android-emulator-apk
           path: android-artifacts
@@ -183,6 +183,8 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot
           script: |
             adb install android-artifacts/kyna-emulator.apk
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb logcat -c
-            adb shell monkey -p org.kyna.application 1
-            python3 tests/native/verify_android_smoke.py
+            "$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)" dump badging android-artifacts/kyna-emulator.apk > android-badging.txt
+            python3 tests/native/verify_android_smoke.py --badging android-badging.txt

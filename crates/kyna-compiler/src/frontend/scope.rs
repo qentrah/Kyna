@@ -43,18 +43,19 @@ pub enum Scalar {
 }
 
 impl Scalar {
-    pub(super) fn base(self) -> Type {
+    pub(super) fn ty(self) -> Type {
         match self {
             Self::Int => Type::Int,
             Self::Float => Type::Float,
             Self::Bool => Type::Bool,
             Self::Text => Type::Text,
-            Self::Array => Type::Array,
-            Self::Object => Type::Object,
             Self::Char => Type::Char,
             Self::Num => Type::Num,
+            Self::Array => Type::Array,
+            Self::Object => Type::Object,
         }
     }
+
     pub(super) fn accepts(self, actual: Type) -> bool {
         actual == Type::Null
             || actual.scalar() == Some(self)
@@ -130,16 +131,32 @@ impl Type {
 
 #[derive(Copy, Clone)]
 pub(super) struct Binding {
-    pub slot: usize,
     pub declaration: usize,
+    pub slot: usize,
     pub ty: Type,
     pub mutable: bool,
+    pub origin: Option<usize>,
+}
+
+impl Binding {
+    pub fn new(ty: Type, mutable: bool, origin: Option<usize>) -> Self {
+        Self {
+            declaration: usize::MAX,
+            slot: 0,
+            ty,
+            mutable,
+            origin,
+        }
+    }
 }
 
 #[derive(Default)]
 pub(super) struct Scope<'s> {
     frames: Vec<HashMap<&'s str, Binding>>,
     next_slot: usize,
+    non_null: Vec<(usize, usize)>,
+    assigned: std::collections::HashSet<usize>,
+    closure_writes: std::collections::HashSet<usize>,
 }
 
 impl<'s> Scope<'s> {
@@ -155,6 +172,10 @@ impl<'s> Scope<'s> {
     }
 
     pub fn bind(&mut self, name: Token<'s>, ty: Type, mutable: bool) -> Result<usize, Diagnostic> {
+        self.insert(name, Binding::new(ty, mutable, None))
+    }
+
+    pub fn insert(&mut self, name: Token<'s>, mut binding: Binding) -> Result<usize, Diagnostic> {
         if self.frames.is_empty() {
             self.enter();
         }
@@ -164,15 +185,11 @@ impl<'s> Scope<'s> {
         }
         let slot = self.next_slot;
         self.next_slot += 1;
-        frame.insert(
-            name.text,
-            Binding {
-                slot,
-                declaration: name.start,
-                ty,
-                mutable,
-            },
-        );
+        if binding.declaration == usize::MAX {
+            binding.declaration = name.offset;
+        }
+        binding.slot = slot;
+        frame.insert(name.text, binding);
         Ok(slot)
     }
 
@@ -182,11 +199,46 @@ impl<'s> Scope<'s> {
         slot
     }
 
+    // Facts apply only to local slots. Never change the binding's write type.
+    pub fn mark_present(&mut self, slot: usize) {
+        self.non_null.push((slot, self.frames.len()));
+    }
+
+    pub fn present(&self, slot: usize) -> bool {
+        self.non_null.iter().any(|&(s, _)| s == slot)
+    }
+
+    pub fn capture_writes(&mut self, inner: &Self, captures: &[(usize, usize)]) {
+        for &(outer, local) in captures {
+            if inner.assigned.contains(&local) || inner.closure_writes.contains(&local) {
+                self.closure_writes.insert(outer);
+            }
+        }
+    }
+
+    // A callback may escape or be invoked through an alias. Only discard
+    // guards for slots that a nested function can actually write.
+    pub fn after_call(&mut self) {
+        self.non_null
+            .retain(|(slot, _)| !self.closure_writes.contains(slot));
+    }
+
+    pub fn assigned(&mut self, slot: usize) {
+        self.assigned.insert(slot);
+        self.non_null.retain(|&(s, _)| s != slot);
+    }
+
+    pub fn forget_guards(&mut self) {
+        self.non_null.clear();
+    }
+
     pub fn enter(&mut self) {
         self.frames.push(HashMap::new());
     }
     pub fn leave(&mut self) {
         self.frames.pop();
+        self.non_null
+            .retain(|&(_, depth)| depth <= self.frames.len());
     }
 }
 
@@ -217,22 +269,7 @@ impl std::fmt::Display for Type {
             Self::Union(_) => "union",
             Self::Parameter(_) => "type parameter",
             Self::Future(_) => "Future",
-            Self::Optional(inner) => {
-                return write!(
-                    out,
-                    "{}?",
-                    match inner {
-                        Scalar::Char => "char",
-                        Scalar::Num => "num",
-                        Scalar::Int => "int",
-                        Scalar::Float => "float",
-                        Scalar::Bool => "bool",
-                        Scalar::Text => "str",
-                        Scalar::Array => "array",
-                        Scalar::Object => "object",
-                    }
-                )
-            }
+            Self::Optional(inner) => return write!(out, "{}?", inner.ty()),
         };
         out.write_str(word)
     }

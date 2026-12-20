@@ -31,9 +31,10 @@ pub fn run(args: &[OsString]) -> Result<(), String> {
     let mut history = Vec::new();
     let mut pending = String::new();
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    let entry = cwd.join("<repl>");
+    // Match the virtual filename in ModuleSession diagnostics, including
+    // Windows verbatim paths, without suppressing filenames for imports.
+    let entry = kyna_sdk::modules::canonical(&cwd.join("<repl>"));
     let mut options = ModuleOptions {
-        packages: crate::dependencies::packages(&entry)?,
         paths,
         ..ModuleOptions::default()
     };
@@ -42,7 +43,8 @@ pub fn run(args: &[OsString]) -> Result<(), String> {
             options.paths.push(directory.to_path_buf());
         }
     }
-    let mut session = ModuleSession::new(&entry, options);
+    let mut session =
+        ModuleSession::new(&entry, options).with_packages(crate::dependencies::packages(&entry)?);
     println!(
         "Kyna {} · interactive playground",
         env!("CARGO_PKG_VERSION")

@@ -1,43 +1,109 @@
-//! Standalone modules share the native emitter and initialize their globals once.
+//! Scalar ABI with checked copies of explicitly exported float arrays.
 mod exports;
+mod validate;
 use super::{BuildDir, Program};
-use crate::frontend::Type;
+use crate::frontend::{Declaration, SourceLocation, Type};
+use crate::Diagnostic;
 use std::{collections::HashSet, fmt::Write, fs, path::Path, process::Command};
 
-fn scalar(t: Type) -> Result<&'static str, String> {
+#[derive(Debug)]
+pub struct WasmError {
+    pub file: Option<String>,
+    pub diagnostic: Diagnostic,
+}
+impl std::fmt::Display for WasmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.diagnostic.fmt(f)
+    }
+}
+impl std::error::Error for WasmError {}
+impl WasmError {
+    fn at(site: Option<&SourceLocation>, code: &'static str, message: String) -> Self {
+        Self {
+            file: site.map(|s| s.file.clone()),
+            diagnostic: Diagnostic {
+                code,
+                message,
+                start: site.map_or(0, |s| s.start),
+                end: site.map_or(0, |s| s.end),
+                line: site.map_or(1, |s| s.line),
+                column: site.map_or(1, |s| s.column),
+            },
+        }
+    }
+    fn build(err: impl std::fmt::Display) -> Self {
+        Self::at(None, "KWASM1003", err.to_string())
+    }
+}
+fn scalar(t: Type) -> Option<&'static str> {
     match t {
-        Type::Int | Type::Narrow(_) => Ok("i64"),
-        Type::U64 => Ok("u64"),
-        Type::F32 => Ok("f32"),
-        Type::Float => Ok("f64"),
-        Type::Bool => Ok("i32"),
-        _ => Err(format!("KWASM1002: unsupported export type {t}")),
+        Type::Int | Type::Narrow(_) => Some("i64"),
+        Type::U64 => Some("u64"),
+        Type::F32 => Some("f32"),
+        Type::Float => Some("f64"),
+        Type::Bool => Some("i32"),
+        _ => None,
     }
 }
 
-fn wrappers(program: &Program, names: &[&str]) -> Result<String, String> {
-    if names.is_empty() {
-        return Err("KWASM1001: specify at least one --export".into());
-    }
-    let mut code=String::from("std::thread_local!{static STATE:rt::Globals={let g=rt::Globals::default();initialize::<false>(&g);g};}\n");
+fn wrappers(
+    program: &Program,
+    names: &[&str],
+    entry: Option<(&[Declaration], &str)>,
+) -> Result<String, WasmError> {
+    let (declarations, prefix) = entry.unwrap_or((&program.declarations, ""));
+    let mut code = String::from(
+        "std::thread_local! {
+            static STATE: rt::Globals = {
+                let globals = rt::Globals::default();
+                initialize::<false>(&globals);
+                globals
+            };
+        }\n",
+    );
+    let mut snapshot = false;
     let mut seen = HashSet::new();
+    if names.is_empty() {
+        return Err(WasmError::at(
+            None,
+            "KWASM1001",
+            "specify at least one --export function".into(),
+        ));
+    }
     let mut buffers = false;
     for (ordinal, &name) in names.iter().enumerate() {
-        if !seen.insert(name)
-            || name.starts_with("__")
-            || name.starts_with("kyna_host_")
-            || matches!(name, "memory" | "kyna_bytes_ptr" | "kyna_bytes_reserve")
-            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        {
-            return Err(format!("KWASM1001: invalid or duplicate export {name}"));
+        let declaration = declarations
+            .iter()
+            .find(|d| d.kind == "function" && d.name == name);
+        let error = |message: String| {
+            let mut err = WasmError::at(None, "KWASM1001", message);
+            if let Some(d) = declaration {
+                err.diagnostic.start = d.offset;
+                err.diagnostic.end = d.offset + name.len();
+                err.diagnostic.line = d.line;
+                err.diagnostic.column = d.column;
+            }
+            err
+        };
+        if !seen.insert(name) {
+            return Err(error(format!("duplicate WebAssembly export '{name}'")));
         }
-        let linked = format!("__ky_module_0_{name}");
+        if matches!(name, "memory" | "kyna_bytes_ptr" | "kyna_bytes_reserve")
+            || name.starts_with("kyna_host_")
+            || name.starts_with("__")
+        {
+            return Err(error(format!("reserved WebAssembly export '{name}'")));
+        }
+        let linked = format!("{prefix}{name}");
         let (id, f) = program
             .functions
             .iter()
             .enumerate()
-            .find(|(_, f)| f.name == name || f.name == linked)
-            .ok_or_else(|| format!("KWASM1001: unknown function {name}"))?;
+            .find(|(_, f)| f.name == linked && declaration.is_some())
+            .ok_or_else(|| error(format!("no entry function '{name}' to export")))?;
+        let invalid = || {
+            error(format!("'{name}' requires scalar, str or bytes parameters and a scalar, str, bytes, void or array<float> result for WebAssembly"))
+        };
         write!(
             code,
             "#[export_name=\"__kyna_export_{ordinal}\"] pub extern \"C\" fn export_{id}("
@@ -55,7 +121,7 @@ fn wrappers(program: &Program, names: &[&str]) -> Result<String, String> {
                 }
                 continue;
             }
-            write!(code, "a{i}:{},", scalar(ty)?).unwrap();
+            write!(code, "a{i}:{},", scalar(ty).ok_or_else(invalid)?).unwrap();
             let arg = match ty {
                 Type::Bool => format!("a{i}!=0"),
                 Type::Float => format!("rt::Float(a{i})"),
@@ -68,6 +134,11 @@ fn wrappers(program: &Program, names: &[&str]) -> Result<String, String> {
             };
             write!(args, ",{arg}").unwrap();
         }
+        if matches!(f.result, Type::List(index) if program.array_elements[index] == Type::Float) {
+            snapshot = true;
+            writeln!(code, "capacity:i64)->i64 {{STATE.with(|g|snapshot_f64(f{id}::<false>(g,0{args}),capacity))}}").unwrap();
+            continue;
+        }
         let call = format!("f{id}::<false>(g,0{args})");
         let result = if matches!(f.result, Type::Bytes | Type::Text) {
             buffers = true;
@@ -75,7 +146,7 @@ fn wrappers(program: &Program, names: &[&str]) -> Result<String, String> {
         } else if f.result == Type::Void {
             "()"
         } else {
-            scalar(f.result)?
+            scalar(f.result).ok_or_else(invalid)?
         };
         let body = match f.result {
             Type::Bytes => format!("store_bytes({call})"),
@@ -89,17 +160,29 @@ fn wrappers(program: &Program, names: &[&str]) -> Result<String, String> {
         };
         writeln!(code, ")-> {result} {{STATE.with(|g|{body})}}").unwrap();
     }
+    if snapshot {
+        code.push_str(include_str!("wasm/snapshot.rs.in"));
+    }
     if buffers {
         code.push_str(include_str!("wasm/buffers.rs.in"));
     }
     Ok(code)
 }
 
-pub(crate) fn build_wasm(program: &Program, output: &Path, names: &[&str]) -> Result<(), String> {
-    let mut generated = super::super::emit_target(program, true);
-    let exports = wrappers(program, names)?;
-    generated.append_runtime();
-    generated.push_str(&exports);
+pub(crate) fn build(
+    program: &Program,
+    output: &Path,
+    names: &[&str],
+    entry: Option<(&[Declaration], &str)>,
+) -> Result<(), WasmError> {
+    validate::check(program)?;
+    let exports = wrappers(program, names, entry)?;
+    let mut source = super::super::emit_library(program);
+    source.append_runtime();
+    source.push_str(&exports);
+    compile(source, output, names).map_err(WasmError::build)
+}
+fn compile(generated: super::super::Source, output: &Path, names: &[&str]) -> Result<(), String> {
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -140,6 +223,12 @@ pub(crate) fn build_wasm(program: &Program, output: &Path, names: &[&str]) -> Re
                 .arg(root)
                 .args(["-Cpanic=unwind", "-Ctarget-feature=+exception-handling"]);
         }
+        if !generated.uses_error_handlers {
+            super::omit_error_handlers(&mut cmd);
+        }
+        let mut staging = work.0.as_os_str().to_owned();
+        staging.push("=kyna");
+        cmd.arg("--remap-path-prefix").arg(staging);
         cmd.args([
             "--edition=2021",
             "--crate-type=cdylib",
@@ -155,11 +244,10 @@ pub(crate) fn build_wasm(program: &Program, output: &Path, names: &[&str]) -> Re
     }
     let result = cmd.output().map_err(|e| e.to_string())?;
     if !result.status.success() {
-        return Err(format!("KWASM1003: WebAssembly build failed (requires wasm32-unknown-unknown and rust-src for exceptions): {}",String::from_utf8_lossy(&result.stderr)));
+        return Err(format!("WebAssembly build failed (requires wasm32-unknown-unknown and rust-src for exceptions): {}",String::from_utf8_lossy(&result.stderr)));
     }
     let module = fs::read(&binary).map_err(|e| e.to_string())?;
-    let renamed =
-        exports::rename(&module, names).ok_or("KWASM1003: missing or malformed Wasm exports")?;
+    let renamed = exports::rename(&module, names).ok_or("missing or malformed Wasm exports")?;
     fs::write(&binary, renamed).map_err(|e| e.to_string())?;
     fs::rename(binary, output).map_err(|e| e.to_string())
 }

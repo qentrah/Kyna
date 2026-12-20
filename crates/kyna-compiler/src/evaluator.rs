@@ -21,6 +21,7 @@ pub struct Session {
 pub enum SubmissionError {
     Check(frontend::Diagnostic),
     Runtime(String),
+    History(String),
 }
 
 impl Session {
@@ -53,7 +54,7 @@ impl Session {
         self.submit_linked(input, true, None, |_, _| true)
             .map_err(|error| match error {
                 SubmissionError::Check(diagnostic) => diagnostic.to_string(),
-                SubmissionError::Runtime(message) => message,
+                SubmissionError::Runtime(message) | SubmissionError::History(message) => message,
             })
     }
 
@@ -72,7 +73,10 @@ impl Session {
         #[cfg(feature = "interactive-gui")]
         let _active = self.gui.activate();
         let offset = self.source.len();
-        let mut source = format!("{}{input}\n", self.source);
+        let mut source = format!("{}{input}", self.source);
+        if !source.ends_with('\n') {
+            source.push('\n');
+        }
         let mut parsed = frontend::parse_with_hosts(&source, &self.hosts);
         // Insert a semicolon only for an incomplete, otherwise valid entry.
         // No code executes during either parse.
@@ -85,10 +89,29 @@ impl Session {
             parsed = frontend::parse_with_hosts(&source, &self.hosts);
         }
         let code = parsed.map_err(|mut d| {
-            d.line = d.line.saturating_sub(self.source.lines().count());
-            d.start = d.start.saturating_sub(offset);
-            d.end = d.end.saturating_sub(offset);
-            SubmissionError::Check(d)
+            let previous_lines = self.source.lines().count();
+            // A new module declaration can expose an ambiguous write in an
+            // earlier submission. Keep its original one-based source line.
+            let in_history = d.start < offset;
+            if !in_history {
+                d.line = d.line.saturating_sub(previous_lines);
+            }
+            if let Some(origin) = &mut d.binding_origin {
+                if origin.start < offset {
+                    origin.file = "<repl history>".into();
+                } else {
+                    origin.start -= offset;
+                    origin.end -= offset;
+                    origin.line = origin.line.saturating_sub(previous_lines);
+                }
+            }
+            if in_history {
+                SubmissionError::History(format!("<repl history>:{d}"))
+            } else {
+                d.start -= offset;
+                d.end = d.end.saturating_sub(offset);
+                SubmissionError::Check(d)
+            }
         })?;
         let program = Rc::new(SessionProgram {
             code,
@@ -98,17 +121,28 @@ impl Session {
         let start = program.body_offsets.partition_point(|at| *at < first);
         let mut frame = Frame::new(program.clone(), &self.globals, 0);
         self.source = source;
-        match guarded(|| {
+        let mut pending = None;
+        let flow = guarded(|| {
             for (&at, statement) in program.body_offsets[start..]
                 .iter()
                 .zip(&program.body[start..])
             {
                 if initialize(at, offset) {
+                    if at >= offset && matches!(statement, Stmt::DefineGlobal(..)) {
+                        pending = Some(at);
+                    }
                     frame.statement(statement)?;
+                    pending = None;
                 }
             }
             Ok(())
-        }) {
+        });
+        // A throwing initializer never installs its global. Keep completed
+        // statements, but do not reserve names from the unexecuted suffix.
+        if let Some(at) = pending {
+            self.source.truncate(at);
+        }
+        match flow {
             Flow::Next => Ok(()),
             Flow::Throw(error) => Err(SubmissionError::Runtime(format!(
                 "{}: {}",
@@ -306,66 +340,4 @@ pub(crate) fn checked(ty: Type, v: Value) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn numeric_bindings_reject_incompatible_dynamic_values() {
-        let mut session = Session::default();
-        session
-            .submit("var dynamic: any = 3.5; var valid: num = dynamic;")
-            .unwrap();
-        assert!(session
-            .submit("dynamic = true; var invalid: num = dynamic;")
-            .is_err());
-    }
-
-    #[test]
-    fn nullable_bindings_reject_invalid_dynamic_values() {
-        let mut session = Session::default();
-        session
-            .submit("var dynamic: any = 7; var valid: num? = dynamic;")
-            .unwrap();
-        assert!(session
-            .submit("dynamic = false; var invalid: num? = dynamic;")
-            .is_err());
-        session.submit("var empty: int? = null;").unwrap();
-    }
-
-    #[cfg(feature = "interactive-gui")]
-    #[test]
-    fn gui_callbacks_belong_to_the_registering_session() {
-        let mut first = Session::default();
-        first.submit("var hits=0; fn tick():void { hits=hits+1; guiQuit(); } var timer=guiAfter(0,tick);").unwrap();
-        Session::default().submit("guiRun();").unwrap();
-        assert!(first.globals.get(0) == 0i64.into());
-        first.submit("guiRun();").unwrap();
-        assert!(first.globals.get(0) == 1i64.into());
-    }
-    #[test]
-    fn submissions_retain_state_without_replaying_previous_effects() {
-        let mut s = Session::default();
-        s.submit("var hits=0; fn increment():int {hits=hits+1;return hits;}")
-            .unwrap();
-        s.submit("var first=increment()").unwrap();
-        s.submit("var second=increment();").unwrap();
-        assert!(s.globals.get(0) == 2i64.into());
-        assert!(s.globals.get(1) == 1i64.into());
-        assert!(s.globals.get(2) == 2i64.into());
-        assert!(s.submit("hits=false;").is_err());
-        s.submit("var object={count:hits}").unwrap();
-        assert!(rt::member(s.globals.get(3), "count") == 2i64.into());
-        assert!(s.submit("error(1);").is_err());
-        s.submit("hits=increment();").unwrap();
-        assert!(s.globals.get(0) == 3i64.into());
-    }
-    #[test]
-    fn earlier_closures_keep_their_captured_cells() {
-        let mut s = Session::default();
-        s.submit("fn counter():any {var n=0;fn tick():int {n=n+1;return n;}return tick;}")
-            .unwrap();
-        s.submit("var f=counter();").unwrap();
-        s.submit("var x=f();").unwrap();
-        s.submit("x=f();").unwrap();
-        assert!(s.globals.get(1) == 2i64.into());
-    }
-}
+mod tests;

@@ -1,18 +1,18 @@
 use super::{
     cache::{self, Edit, Pending},
-    canonical,
     imports::{self, Import, Imported},
     issue,
-    package::Package,
+    package::{Package, Part},
+    resolution,
     source_map::Sources,
-    ModuleError, ModuleOptions,
+    ModuleOptions, ModuleReport,
 };
 use crate::{tokenize, SourceToken};
+use kyna_compiler::source::bundled_import;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    rc::Rc,
 };
 
 #[derive(Clone)]
@@ -20,16 +20,12 @@ pub(super) struct Export {
     symbol: String,
     is_type: bool,
 }
-// Import aliases and staged interactive submissions share immutable exports.
-type Exports = Rc<HashMap<String, Export>>;
+type Exports = HashMap<String, Export>;
 #[derive(Clone)]
 enum Name {
-    Builtin,
     Value(Export),
     Namespace(Exports, bool),
 }
-/// The part of resolution that survives between interactive submissions.
-/// Staging a copy keeps failed checks from installing names or imports.
 #[derive(Clone, Default)]
 pub(super) struct Links {
     names: HashMap<String, Name>,
@@ -38,28 +34,34 @@ pub(super) struct Links {
     runtime_edges: HashMap<PathBuf, Vec<PathBuf>>,
     loaded: HashMap<PathBuf, Exports>,
 }
-
 pub(super) struct Loader<'a> {
+    pub(super) links: Links,
+    interactive: bool,
     options: &'a ModuleOptions,
+    package_roots: &'a HashMap<String, Option<PathBuf>>,
     stack: Vec<PathBuf>,
     directories: HashMap<PathBuf, Package>,
     siblings: HashMap<PathBuf, HashMap<PathBuf, Exports>>,
     dependencies: HashMap<PathBuf, Vec<PathBuf>>,
     pending: Vec<Pending>,
-    pub(super) links: Links,
     pub(super) output: Sources,
 }
 
 impl<'a> Loader<'a> {
-    pub(super) fn new(options: &'a ModuleOptions) -> Self {
+    pub(super) fn new(
+        options: &'a ModuleOptions,
+        package_roots: &'a HashMap<String, Option<PathBuf>>,
+    ) -> Self {
         Self {
+            links: Links::default(),
+            interactive: false,
             options,
+            package_roots,
             stack: Vec::new(),
             directories: HashMap::new(),
             siblings: HashMap::new(),
             dependencies: HashMap::new(),
             pending: Vec::new(),
-            links: Links::default(),
             output: Sources::default(),
         }
     }
@@ -78,19 +80,19 @@ impl<'a> Loader<'a> {
             .get(path)
             .map_or(path, |p| p.at(offset).path.as_path())
     }
-    pub(super) fn remap(&self, mut error: ModuleError) -> ModuleError {
-        // Never expose generated linker names in an otherwise source-level diagnostic.
-        let message = &mut error.diagnostic.message;
-        if message.contains("__ky_module_") {
-            *message = message.replace("__ky_module_0_", "");
-            for path in self.links.loaded.keys() {
-                if !message.contains("__ky_module_m") {
-                    break;
-                }
-                *message = message.replace(
-                    &format!("__ky_module_m{:032x}_", cache::module_key(path)),
-                    "",
-                );
+    pub(super) fn map_location(&self, site: &mut kyna_compiler::SourceLocation) {
+        let path = self.output.map_location(site);
+        if let Some(package) = self.directories.get(path) {
+            package.remap_location(site);
+        } else {
+            site.file = path.to_string_lossy().into_owned();
+        }
+    }
+
+    pub(super) fn remap(&self, mut error: ModuleReport) -> ModuleReport {
+        if let Some(binding) = &mut error.diagnostic.binding_origin {
+            if let Some(package) = self.directories.get(Path::new(&binding.file)) {
+                package.remap_location(binding);
             }
         }
         match self.directories.get(&error.file) {
@@ -98,7 +100,7 @@ impl<'a> Loader<'a> {
             None => error,
         }
     }
-    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleError> {
+    pub(super) fn directory(&mut self, path: &Path) -> Result<Exports, ModuleReport> {
         let (package, source) = Package::read(path, self.options)?;
         let prefix = if self.output.files.is_empty() {
             "0".to_owned()
@@ -111,7 +113,8 @@ impl<'a> Loader<'a> {
             .collect();
         self.siblings.insert(path.to_owned(), siblings);
         self.directories.insert(path.to_owned(), package);
-        self.visit(path, &source).map_err(|e| self.remap(e))
+        self.visit(path, &source, &tokenize(&source))
+            .map_err(|e| self.remap(e))
     }
     pub(super) fn publish_caches(&self) {
         for entry in &self.pending {
@@ -132,61 +135,20 @@ impl<'a> Loader<'a> {
         result
     }
 
-    fn resolve(&self, file: &Path, request: &str) -> Option<PathBuf> {
-        let (name, member) = request.split_once('/').unwrap_or((request, ""));
-        if let Some(package) = self.options.packages.get(name) {
-            let root = package.canonicalize().ok()?;
-            let path = if member.is_empty() {
-                let text = fs::read_to_string(root.join("kyna.toml")).ok()?;
-                let table = text.parse::<toml::Table>().ok()?;
-                root.join(table.get("project")?.get("entry")?.as_str()?)
-            } else {
-                root.join(member)
-            };
-            for candidate in
-                std::iter::once(path.clone()).chain(["kyna", "ky"].map(|x| path.with_extension(x)))
-            {
-                let candidate = canonical(&candidate);
-                if candidate.starts_with(&root)
-                    && (candidate.is_file() || self.options.overlays.contains_key(&candidate))
-                {
-                    return Some(candidate);
-                }
-            }
-            return None;
-        }
-        let dir = if file.is_dir() {
-            file
-        } else {
-            file.parent().unwrap_or(Path::new("."))
-        };
-        for root in std::iter::once(dir).chain(self.options.paths.iter().map(PathBuf::as_path)) {
-            let base = root.join(request);
-            let mut candidates = vec![base.clone()];
-            if base.extension().is_none() {
-                for suffix in ["kyna.d", "kyna", "d.ky", "ky.d", "ky", "t.kyna", "t.ky"] {
-                    candidates.push(base.with_extension(suffix));
-                }
-            }
-            for path in candidates {
-                let path = canonical(&path);
-                if path.exists() || self.options.overlays.contains_key(&path) {
-                    return Some(path);
-                }
-            }
-        }
-        None
-    }
     fn dependency(
         &mut self,
         file: &Path,
         token: SourceToken<'_>,
         import: &Import<'_>,
-    ) -> Result<Exports, ModuleError> {
+    ) -> Result<Exports, ModuleReport> {
         let error = |code, message| issue(file, token, code, message);
-        let path = self
-            .resolve(file, import.path)
-            .ok_or_else(|| error("K4001", format!("cannot resolve module '{}'", import.path)))?;
+        let path = resolution::resolve(
+            self.source_path(file, import.path.offset),
+            import.request(),
+            self.options,
+            self.package_roots,
+        )
+        .map_err(|(code, message)| issue(file, import.path, code, message))?;
         if let Some(exports) = self
             .siblings
             .get(file)
@@ -216,7 +178,10 @@ impl<'a> Loader<'a> {
             {
                 return Err(error(
                     "KSEM1042",
-                    format!("use of internal package '{}' is not allowed", import.path),
+                    format!(
+                        "use of internal package '{}' is not allowed",
+                        import.request()
+                    ),
                 ));
             }
         }
@@ -243,11 +208,7 @@ impl<'a> Loader<'a> {
             None => fs::read_to_string(&path)
                 .map_err(|e| error("K4000", format!("{}: {e}", path.display())))?,
         };
-        self.visit(&path, &code)
-    }
-
-    pub(super) fn visit(&mut self, path: &Path, code: &str) -> Result<Exports, ModuleError> {
-        self.link(path, code, false)
+        self.visit(&path, &code, &tokenize(&code))
     }
 
     pub(super) fn submission(
@@ -255,23 +216,30 @@ impl<'a> Loader<'a> {
         path: &Path,
         code: &str,
         prior: &Links,
-    ) -> Result<(), ModuleError> {
+    ) -> Result<(), ModuleReport> {
         self.links = prior.clone();
-        self.link(path, code, true)?;
+        self.interactive = true;
+        let tokens = tokenize(code);
+        self.visit(path, code, &tokens)?;
         Ok(())
     }
 
-    fn link(&mut self, path: &Path, code: &str, interactive: bool) -> Result<Exports, ModuleError> {
+    pub(super) fn visit(
+        &mut self,
+        path: &Path,
+        code: &str,
+        tokens: &[SourceToken<'_>],
+    ) -> Result<Exports, ModuleReport> {
         let id = self.output.files.len();
         self.output.files.push(path.to_owned());
         self.stack.push(path.to_owned());
-        let tokens = tokenize(code);
         let prefix = if id == 0 {
             "0".to_owned()
         } else {
             format!("m{:032x}", cache::module_key(path))
         };
-        let (mut names, mut aliases) = if interactive {
+        let session = self.interactive && id == 0;
+        let (mut names, mut aliases) = if session {
             (
                 std::mem::take(&mut self.links.names),
                 std::mem::take(&mut self.links.aliases),
@@ -279,8 +247,10 @@ impl<'a> Loader<'a> {
         } else {
             (HashMap::new(), HashSet::new())
         };
-        let mut exports = HashMap::new();
+        let mut exports = Exports::new();
         let mut explicit_exports = Vec::new();
+        let mut first_assignments = Vec::new();
+        let mut bundled = BTreeMap::new();
         let mut skip = HashMap::new();
         let mut depth = 0usize;
         let mut parens = 0usize;
@@ -298,15 +268,58 @@ impl<'a> Loader<'a> {
                 ));
             }
             match t.text {
-                _ if depth == 0 && parens == 0 && imports::starts(&tokens, i) => {
-                    let import =
-                        imports::parse(&tokens, i, interactive).map_err(|msg| err("K2000", msg))?;
-                    let location = if t.text == "include" {
-                        tokens[i + 1]
-                    } else {
-                        t
-                    };
-                    let mut bind = |local: &str, target: Name| -> Result<(), ModuleError> {
+                "use" if depth == 0 && parens == 0 => {
+                    let parsed = bundled_import(tokens, i).map_err(|d| {
+                        let at = tokens.partition_point(|t| t.offset < d.start);
+                        issue(path, tokens[at], d.code, d.primary.message)
+                    })?;
+                    if let Some(import) = parsed {
+                        let alias = import.alias;
+                        if alias.text.starts_with("__ky_module_") {
+                            return Err(issue(
+                                path,
+                                alias,
+                                "KNATIVE1000",
+                                "reserved native module identifier",
+                            ));
+                        }
+                        let end = import.end;
+                        bundled.insert(i, import);
+                        i = end;
+                        continue;
+                    }
+                }
+                _ if depth == 0 && parens == 0 && imports::starts(tokens, i) => {
+                    let import = imports::parse(tokens, i).map_err(|msg| err("K2000", msg))?;
+                    if t.text == "include"
+                        && import.path.kind == "identifier"
+                        && kyna_compiler::source::bundled_namespace(import.request())
+                    {
+                        let Imported::Namespace(alias) = import.names else {
+                            unreachable!()
+                        };
+                        if names
+                            .insert(
+                                alias.into(),
+                                Name::Value(Export {
+                                    symbol: import.request().into(),
+                                    is_type: false,
+                                }),
+                            )
+                            .is_some()
+                        {
+                            return Err(err(
+                                "K4003",
+                                format!("duplicate import binding '{alias}'"),
+                            ));
+                        }
+                        aliases.insert(alias.to_owned());
+                        skip.insert(import.start, import.end);
+                        i = import.end;
+                        continue;
+                    }
+                    let dep = self.dependency(path, t, &import)?;
+                    let mut bind = |local: &str, target: Name| -> Result<(), ModuleReport> {
                         if names.insert(local.to_owned(), target).is_some() {
                             return Err(err(
                                 "K4003",
@@ -316,15 +329,12 @@ impl<'a> Loader<'a> {
                         aliases.insert(local.to_owned());
                         Ok(())
                     };
-                    match &import.names {
-                        Imported::Builtin(name) => bind(name, Name::Builtin)?,
+                    match import.names {
                         Imported::Namespace(alias) => {
-                            let dep = self.dependency(path, location, &import)?;
                             bind(alias, Name::Namespace(dep, import.types_only))?
                         }
                         Imported::Named(pairs) => {
-                            let dep = self.dependency(path, location, &import)?;
-                            for &(member, alias) in pairs {
+                            for (member, alias) in pairs {
                                 let global = dep.get(member).ok_or_else(|| {
                                     err("K4004", format!("module does not export '{member}'"))
                                 })?;
@@ -348,9 +358,8 @@ impl<'a> Loader<'a> {
                     let type_list = tokens[i + 1].text == "type"
                         && tokens.get(i + 2).is_some_and(|t| t.text == "{");
                     if tokens[i + 1].text == "{" || type_list {
-                        let (end, items) =
-                            imports::export_list(&tokens, i + usize::from(type_list))
-                                .map_err(|msg| err("K2000", msg))?;
+                        let (end, items) = imports::export_list(tokens, i + usize::from(type_list))
+                            .map_err(|msg| err("K2000", msg))?;
                         explicit_exports.extend(items.into_iter().map(|t| (t, type_list)));
                         skip.insert(i, end);
                         i = end;
@@ -376,7 +385,11 @@ impl<'a> Loader<'a> {
                     let name = tokens[i + 1];
                     if name.kind == "identifier" {
                         let target = Export {
-                            symbol: format!("__ky_module_{prefix}_{}", name.text),
+                            symbol: if session {
+                                name.text.to_owned()
+                            } else {
+                                format!("__ky_module_{prefix}_{}", name.text)
+                            },
                             is_type: matches!(t.kind, "intf" | "type" | "class"),
                         };
                         if names
@@ -406,6 +419,9 @@ impl<'a> Loader<'a> {
                         }
                     }
                 }
+                _ if depth == 0 && parens == 0 && binding_start(tokens, i) => {
+                    first_assignments.push((t, tokens[i + 1].text == ":"));
+                }
                 "(" | "[" => parens += 1,
                 ")" | "]" => parens = parens.saturating_sub(1),
                 "{" => depth += 1,
@@ -425,6 +441,47 @@ impl<'a> Loader<'a> {
                 "K2000",
                 "expected '}'",
             ));
+        }
+        // Ordinary names are rewritten below. Check for collisions before their
+        // original spellings disappear from the linked source.
+        for import in bundled.values() {
+            let alias = import.alias;
+            if names.contains_key(alias.text) {
+                return Err(issue(
+                    path,
+                    alias,
+                    "K4003",
+                    format!("duplicate import binding '{}'", alias.text),
+                ));
+            }
+        }
+        for (name, annotated) in first_assignments {
+            let alias = aliases.contains(name.text)
+                || bundled
+                    .values()
+                    .any(|import| import.alias.text == name.text);
+            if alias {
+                if annotated {
+                    return Err(issue(
+                        path,
+                        name,
+                        "K4003",
+                        format!("duplicate module binding '{}'", name.text),
+                    ));
+                }
+                // Leave writes to imports for the regular import diagnostics.
+                continue;
+            }
+            names.entry(name.text.into()).or_insert_with(|| {
+                Name::Value(Export {
+                    symbol: if session {
+                        name.text.to_owned()
+                    } else {
+                        format!("__ky_module_{prefix}_{}", name.text)
+                    },
+                    is_type: false,
+                })
+            });
         }
         for (name, type_list) in explicit_exports {
             let Some(Name::Value(target)) = names.get(name.text) else {
@@ -460,6 +517,9 @@ impl<'a> Loader<'a> {
         } else {
             None
         };
+        let first_origin = self.output.origin_count();
+        let parts: &[Part] = self.directories.get(path).map_or(&[], |p| &p.parts);
+        let file_offsets = || std::iter::once(0).chain(parts.iter().skip(1).map(|p| p.start));
         if let Some(edits) = cache_path
             .as_deref()
             .and_then(|p| cache::read(p, stamp, tokens.len()))
@@ -470,22 +530,19 @@ impl<'a> Loader<'a> {
                     self.output.token(id, *token, token.text);
                 }
                 if let Some(spelling) = edit.spelling {
-                    if edit.next == edit.at + 3 {
-                        self.output.member(tokens[edit.at], tokens[edit.next - 1]);
-                    }
-                    self.output.token(id, tokens[edit.at], &spelling);
+                    self.output.token(id, tokens[edit.next - 1], &spelling);
                 }
                 at = edit.next;
             }
             for token in &tokens[at..] {
                 self.output.token(id, *token, token.text);
             }
+            self.output.mark_files(first_origin, file_offsets());
             self.stack.pop();
-            let exports = Rc::new(exports);
             self.links.loaded.insert(path.to_owned(), exports.clone());
             return Ok(exports);
         }
-        let locals = super::scopes::LocalNames::collect(&tokens, |name| names.contains_key(name));
+        let locals = super::scopes::LocalNames::collect(tokens, |name| names.contains_key(name));
         let mut edits = Vec::new();
         let mut delimiters = Vec::new();
         i = 0;
@@ -498,6 +555,13 @@ impl<'a> Loader<'a> {
                     spelling: None,
                 });
                 i = next;
+                continue;
+            }
+            if let Some(import) = bundled.get(&i) {
+                for token in &tokens[i..import.end] {
+                    self.output.token(id, *token, token.text);
+                }
+                i = import.end;
                 continue;
             }
             let t = tokens[i];
@@ -527,7 +591,6 @@ impl<'a> Loader<'a> {
             if identifier {
                 if let Some(name) = names.get(t.text) {
                     spelling = match name {
-                        Name::Builtin => t.text,
                         Name::Value(name) => &name.symbol,
                         Name::Namespace(members, types_only) => {
                             let member = tokens
@@ -536,7 +599,6 @@ impl<'a> Loader<'a> {
                                 .ok_or_else(|| {
                                     issue(path, t, "K4004", "expected an exported namespace member")
                                 })?;
-                            self.output.member(t, *member);
                             i += 2;
                             let exported = members.get(member.text).ok_or_else(|| {
                                 issue(
@@ -574,31 +636,41 @@ impl<'a> Loader<'a> {
                     spelling: Some(spelling.to_owned()),
                 });
             }
-            self.output.token(id, t, spelling);
+            self.output.token(id, tokens[i], spelling);
             i += 1;
         }
+        self.output.mark_files(first_origin, file_offsets());
         if let Some(path) = cache_path {
             self.pending.push(Pending::new(path, stamp, edits));
         }
-        self.stack.pop();
-        let exports = Rc::new(exports);
-        if interactive {
+        if session {
             self.links.names = names;
             self.links.aliases = aliases;
-        } else {
-            self.links.loaded.insert(path.to_owned(), exports.clone());
         }
+        self.stack.pop();
+        self.links.loaded.insert(path.to_owned(), exports.clone());
         Ok(exports)
     }
+}
+
+fn binding_start(tokens: &[SourceToken<'_>], i: usize) -> bool {
+    tokens[i].kind == "identifier"
+        && (i == 0 || matches!(tokens[i - 1].text, ";" | "}"))
+        && (tokens[i + 1].text == "="
+            || tokens[i + 1].text == ":"
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| !matches!(t.kind, "loop" | "while")))
 }
 
 /// Register sibling exports before resolving package imports. All files share one namespace.
 fn sibling_exports(source: &str, prefix: &str) -> Exports {
     let tokens = tokenize(source);
-    let mut exports = HashMap::new();
-    let mut declarations = HashMap::new();
+    let mut exports = Exports::new();
+    let mut declarations = Exports::new();
     let mut lists = Vec::new();
     let mut depth = 0usize;
+    let mut parens = 0usize;
     for (i, t) in tokens.iter().enumerate() {
         if t.text == "{" {
             depth += 1;
@@ -608,6 +680,11 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             depth = depth.saturating_sub(1);
             continue;
         }
+        match t.text {
+            "(" | "[" => parens += 1,
+            ")" | "]" => parens = parens.saturating_sub(1),
+            _ => {}
+        }
         if depth != 0 {
             continue;
         }
@@ -615,6 +692,14 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             if let Ok((_, items)) = imports::export_list(&tokens, i) {
                 lists.extend(items.into_iter().map(|x| x.text));
             }
+        }
+        if parens == 0 && binding_start(&tokens, i) {
+            declarations
+                .entry(t.text.to_owned())
+                .or_insert_with(|| Export {
+                    symbol: format!("__ky_module_{prefix}_{}", t.text),
+                    is_type: false,
+                });
         }
         if matches!(t.kind, "fn" | "var" | "const" | "class" | "intf" | "type") {
             let Some(name) = tokens.get(i + 1).filter(|name| name.kind == "identifier") else {
@@ -640,5 +725,5 @@ fn sibling_exports(source: &str, prefix: &str) -> Exports {
             exports.insert(key.to_owned(), symbol.clone());
         }
     }
-    Rc::new(exports)
+    exports
 }

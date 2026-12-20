@@ -1,5 +1,3 @@
-include http;
-
-export fn show(request: object): object {
+export fn show(request: any): any {
     return http.json({ name: "kyna-backend", status: "ready" });
 }

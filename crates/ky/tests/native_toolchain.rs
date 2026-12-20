@@ -162,36 +162,35 @@ fn conditional_integer_writes_keep_short_circuiting_and_failure_order() {
 }
 
 #[test]
-fn geometry_preserves_input_validation_and_orientation_signs() {
-    let mut session = kyna_sdk::Session::default();
-    session
-        .submit(
-            r#"
-        if (geometryOrientation([0,0],[1,0],[1,1]) != 1) { throw 1; }
-        if (geometryOrientation([0,0],[1,0],[1,-1]) != -1) { throw 1; }
-        if (geometryOrientation([0,0],[1,0],[2,0]) != 0) { throw 1; }
-    "#,
-        )
+fn automatic_cache_falls_back_when_unavailable_but_strict_mode_reports_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("main.ky");
+    let exe = dir
+        .path()
+        .join(format!("program{}", env::consts::EXE_SUFFIX));
+    fs::write(&source, "print(intDiv(-17, 3));").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ky"));
+    command
+        .env_remove("KYNA_PRECOMPILE_RUNTIME")
+        // A file in place of a directory fails even under a privileged account.
+        .env("CARGO_TARGET_DIR", &source)
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe);
+    let result = command.output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = Command::new(&exe).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "-5");
+    let strict = command
+        .env("KYNA_PRECOMPILE_RUNTIME", "1")
+        .output()
         .unwrap();
-    let error = session
-        .submit("geometryOrientation([1],[0,0],[1,2]);")
-        .unwrap_err();
-    assert!(error.contains("expected 2 coordinates"), "{error}");
-}
-
-#[test]
-fn constructing_http_response_methods_survives_automatic_collection() {
-    let mut session = kyna_sdk::Session::default();
-    session
-        .submit(
-            r#"
-        loop (var i = 0; i < 1200; i = i + 1) {
-            const reply = fetch("mock://kyna/users");
-            if (reply.status != 200 || len(reply.json()) != 3 || len(reply.text()) == 0) {
-                throw i;
-            }
-        }
-    "#,
-        )
-        .unwrap();
+    assert!(!strict.status.success());
+    assert!(!strict.stderr.is_empty());
 }

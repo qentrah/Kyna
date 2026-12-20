@@ -1,12 +1,78 @@
 # Type system
 
-The Rust frontend interns function signatures, list element types, and unions so bindings can refer to them by ID. Compatibility is directional. Both `int` and `float` fit `num`, a value fits a union if it fits one arm, and `null` fits nullable types. Use `any` when a value needs runtime checking.
+## Implemented source types
+
+Save the examples in order to a `.kyna` file for `ky check` and `ky run`, or
+enter them in order in `ky repl`. For interfaces and aliases, the examples
+exercise a value through the declared contract. The REPL examples use local
+declarations.
+
+| Family | Source spelling and example | Check | Native | REPL |
+| --- | --- | --- | --- | --- |
+| Signed 64-bit integer | `const count: int = 2147483648; print(count);` | Yes | Yes | Yes |
+| 64-bit floating point | `const ratio: float = 1.5; print(ratio);` | Yes | Yes | Yes |
+| Numeric supertype | `amount: num = 1; amount = 2.5; print(amount);` | Yes | Yes | Yes |
+| Boolean | `const enabled: bool = true; print(enabled);` | Yes | Yes | Yes |
+| Text | `const title: str = "Kyna"; const caption: string = title; print(caption);` | Yes | Yes | Yes |
+| Unicode scalar | `const letter: char = 'é'; print(letter);` | Yes | Yes | Yes |
+| Null | `const missing: null = null; print(missing);` | Yes | Yes | Yes |
+| No function result | `fn announce(): void { print("ready"); } announce();` | Yes | Yes | Yes |
+| Dynamic values | `current: any = 1; current = "ready"; print(current);` | Yes | Yes | Yes |
+| Dynamic arrays | `const scores: array<int> = [3, 5]; const mixed: array = [3, "five"]; print(scores[1], len(mixed));` | Yes | Yes | Yes |
+| Array slicing | `const first = scores.slice(0, 1); print(first[0]);` | Yes | Yes | Yes |
+| Plain objects and inferred shapes | `const item: object = { name: "Notebook" }; print(item.name);` | Yes | Yes | Yes |
+| Classes | `class Item { public name: str; public init(name: str) { self.name = name; } } const notebook: Item = new Item("Notebook"); print(notebook.name);` | Yes | Yes | Yes |
+| Structural interfaces | `intf Named { name: str; } const named: Named = { name: "Notebook" }; print(named.name);` | Yes | Yes | Yes |
+| Function values | `fn twice(n: int): int { return n * 2; } const double: fn(int): int = twice; print(double(3));` | Yes | Yes | Yes |
+| Type aliases | `type Count = int; const total: Count = 4; print(total);` | Yes | Yes | Yes |
+| Unions | `var identifier: int \| str = 1; identifier = "one"; print(identifier);` | Yes | Yes | Yes |
+| Nullability | `var label: str? = null; label = "ready"; print(label);` | Yes | Yes | Yes |
+| Generic interfaces | `intf Box<T> { value: T; } const boxed: Box<int> = { value: 6 }; print(boxed.value);` | Yes | Yes | Yes |
+
+`.slice(start, end)` returns a new array with a shallow copy of the selected
+elements. See the [arrays and rows guide](arrays.md) for nested rows and typed
+indexing. Kyna can infer field shapes from literals such as
+`const item = { name: "Notebook" };`. Class fields can also take their type from
+an initializer such as `count = 0;`. See the
+[field types and initialization guide](object-model.md#field-types-and-initialization).
+
+## Library values
+
+Library operations use the source types above. For example, `map([1, 2], twice)`
+transforms an array with the `twice` function from the table, `unique([1, 1, 2])`
+returns an array with duplicate elements removed, and `createQueue()` returns
+an array that can be used with `enqueue` and `dequeue`. `readFile` returns `str`
+and `writeFile` takes `str` content. An `array<int>` can hold byte values for a
+protocol prototype, with range validation supplied by the program.
+
+## Proposed and undecided families
+
+These families have no current source spelling. The order below prioritizes
+concrete use cases for future work.
+
+| Priority | Family | Status | Use case |
+| --- | --- | --- | --- |
+| 1 | Explicit numeric widths and binary data | Proposed. See the [fixed-width numeric and bytes design](fixed-width-numerics.md) for the selected types, conversions, and runnable boundary examples. | Decode and write binary file headers with checked byte ranges and field widths. |
+| 2 | Maps and sets | Proposed. See [typed collections](typed-collections.md#proposed-forms). | Count words by keys discovered at runtime and track distinct words. |
+| 3 | Fixed arrays and a separate slice type | [Fixed arrays proposed](typed-collections.md#fixed-size-vector). A borrowed slice type is undecided. | Require exactly three coordinates in a geometry API and pass views over portions of large buffers. |
+| 4 | Named data-only records and tuples | [Tuples proposed](typed-collections.md#two-value-return). A separate record declaration is undecided. Closed objects and structural interfaces are available today. | Declare reusable data layouts or return a parsed string and the next input offset as a fixed-length pair. |
+| 5 | Generic functions, classes, aliases, and type constraints | Undecided. Generic interfaces and the built-in `array<T>` are supported. | Implement a reusable container or algorithm while preserving element types at call sites. |
+| 6 | Explicit pointers and references | Undecided. Arrays and objects already have shared reference semantics. | Share or borrow host buffers in a native extension. |
+| 7 | Channels | Undecided. | Send typed results between concurrent workers when a concurrency model is available. |
+
+## Compatibility and inference
+
+`int` and `float` both fit `num`. A value fits a union if it fits one arm.
+Types are non-nullable by default, and `T?` accepts `T` or `null`. `any` is
+an explicit escape hatch from static compatibility. Unrelated inferred types
+do not widen to `any`. See the [inference discussion (#20)](https://github.com/qentrah/Kyna/issues/20).
 
 A nullable scalar such as `int?` accepts its scalar type or `null`. A `num?` accepts integers, floating-point values, and `null`. Kyna checks an `any` value when it enters a `num` or nullable binding, return, or function parameter. Typed indexing also checks numeric and nullable elements, including elements written through untyped aliases. Incompatible values report `KRT2200`.
 
-An `array<T>` carries its element type through indexed reads and writes. The compiler can store a local numeric array directly in native memory when no alias or heap observation requires a shared Kyna array.
-
-Binding mutability is independent of type. The analyzer records `var`/`const` mutability and rejects assignments to `const`, while runtime cells repeat the check as a safety boundary. Members are similarly separate from bindings, allowing a mutable field through an immutable object reference.
+First assignment and `var` introduce mutable bindings with fixed types.
+The analyzer rejects reassignment of `const` bindings. Object fields have
+their own mutability, so a mutable field can be assigned through an immutable
+object reference.
 
 Function parameter types and explicit return contracts are checked. An omitted return annotation is inferred from checked return statements; recursive inference requires an explicit return annotation. Explicit annotations remain strict. `void` and `null` are distinct.
 
@@ -20,31 +86,33 @@ intf Shape {
 }
 intf Named<T> extends Shape {
   name: str;
-  label?: T;
+  label?: str;
+  (): int;                 // call signature
+  [key: str]: int;         // index signature
 }
-class Circle implements Named<str> {
-  public name: str = "circle";
+class Circle implements Named<float> {
+  public name: str;
   public fn area(): float { return 3.14; }
+  public fn _(): int { return 1; }
 }
 ```
 
-- Each parent in `extends` must name a declared interface. Inheritance can repeat an identical member through multiple parents. Conflicting inherited signatures and redeclarations in the child are errors.
+- Declare each field or method name once. A missing parent is an error. Two parents can share a field type or an identical method signature. A field required by either parent stays required. Conflicting member names or types report `KSEM1509`. See [#88](https://github.com/qentrah/Kyna/issues/88).
+- `extends` merges parent contracts (a base's members are inherited); a generic parent can be specialized, e.g. `extends Base<int>` binds the parent's type parameter.
 - Generic interface parameters (`intf Named<T>`) are instantiated at `implements`/`extends` sites, with type substitution applied to inherited fields, methods, call signatures, and index signatures.
-- Optional properties (`name?: T`) are not required of implementing classes or object literals.
-- Both `implements` and assignment to an interface require public instance members. Private, protected and static fields cannot supply an instance contract. Method parameters and results are checked after generic substitution.
-- An initialized class field retains its declared type on reads. Fields without an initializer can still hold `null` before assignment, so nullable reads preserve that value. A non-null destination checks the field declaration at compile time and the value at runtime. Assignments always check the declared type.
-- For nested object literals, `KSEM1506` identifies the failing field path. For example, assigning `{body: {status: 42}}` where `status` must be a string reports `in field 'body', field 'status' expected str, found int`.
+- [Optional properties](https://github.com/qentrah/Kyna/issues/103) such as `group?: int` may be omitted. Reading an omitted property through the interface returns `null` and leaves the object's keys unchanged. A supplied value must still be an `int`. Use `group?: int?` to also accept explicit `null`. Closed objects only allow writes to existing keys, so initialize the field if you intend to update it.
+- An optional scalar read has type `T?`. Store the result in a local and check it against `null` before using it as `T`. For example, `var g = p.group; if (g == null) { return 0; } return g;` handles older callers that omit the field. Reassignment and loop entry clear the compiler's assumption that the local is present. Checks on repeated field accesses do not narrow the field.
+- `implements` requires compatible public fields and methods; method parameter and return types are checked after generic substitution.
 
-An index signature checks the values of a closed object. It does not add new keys at runtime. The key type is `str`. Missing keys report `KRT2105`.
+[Fresh array literals](https://github.com/qentrah/Kyna/issues/104) inside an interface literal use the declared field type. This also works inside nested object and array literals.
 
 ```kyna
-intf Counts { [key: str]: int; }
-const counts: Counts = {ready: 2, waiting: 1};
-counts["ready"] = counts["ready"] + 1;
-print(counts["ready"]);
+intf Filter { include: array<int>; group?: int; }
+const filter: Filter = {include: []};
+push(filter.include, 7);
 ```
 
-Classes expose named members. They cannot implement callable or indexed interfaces. Use a typed function for a callback or an object literal for a collection of string keys.
+An existing array keeps its element type. If you create the array before building the filter, declare it as `const ids: array<int> = [];` and pass `{include: ids}`.
 
 Type-definition files (`.kyna.d`, `.d.ky`, `.ky.d`) are ambient: they declare interfaces used only at compile time and never execute.
 
@@ -63,23 +131,44 @@ return contracts remain checked when assigned to bindings or imported. An
 unannotated recursive function requires an explicit return annotation to break
 the inference cycle. Alias cycles and invalid generic arity are diagnosed.
 
-## Typed callbacks
+## Checked lookups and collection results
 
-Use `fn` or its alias `func` for a named function. A block arrow is a function
-value with typed parameters. Give a result type when returning a value. An
-omitted arrow result defaults to `void`.
+An [index signature](https://github.com/qentrah/Kyna/issues/122) checks the
+values in an object literal and the values read or written through string keys.
+A literal key such as `row["count"]` also uses the type of a declared field.
+Use an existing key when writing to a closed object.
 
 ```kyna
-type Transform = fn(int): int;
-
-fn offset(n: int): Transform {
-    return (x: int): int => { return n + x; };
-}
-
-const addTwo = offset(2);
-const show = (n: int) => { print(n); };
-show(addTwo(40));
+intf Counts { [key: str]: int; }
+const counts: Counts = {ready: 2};
+counts["ready"] = counts["ready"] + 1;
+print(counts["ready"]);
 ```
+
+This prints `3`. Assigning a string to the same key fails during checking.
+
+[Predicate callbacks](https://github.com/qentrah/Kyna/issues/124) for
+`find`, `any` and `all` take an element and optionally its integer index.
+They return a boolean. [Removing duplicates](https://github.com/qentrah/Kyna/issues/126)
+with `unique` preserves the array element type. On an array of integers,
+`find`, [`pop`, `dequeue` and `peekQueue`](https://github.com/qentrah/Kyna/issues/125)
+return `int?`. A missing match or empty input produces `null`.
+
+```kyna
+fn even(n: int): bool { return n % 2 == 0; }
+const ids: array<int> = unique([1, 1, 2]);
+const hit: int? = find(ids, even);
+print(hit, len(ids));
+```
+
+This prints `2 2`. Check a nullable local again after a call if a
+[closure can change it](https://github.com/qentrah/Kyna/issues/123).
+A guard on an unrelated local remains valid.
+
+In [the REPL](https://github.com/qentrah/Kyna/issues/127), if an initializer
+throws, enter the corrected declaration again with the same name. Earlier
+completed statements keep their effects. Resubmit any statements that followed
+the failed initializer.
 
 The same lexical capture rules apply to arrows and nested named functions.
 Extracting a bound method such as `const transform = instance.apply;` preserves

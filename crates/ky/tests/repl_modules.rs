@@ -78,7 +78,7 @@ print("after reset", numbers.twice(21))
     }
     for issue in [
         "1:9: module does not export 'secret'",
-        "1:9: cannot resolve module 'missing'",
+        "1:9: package 'missing' is not declared",
         "broken.ky:2:7: expected int, found bool",
     ] {
         assert!(err.contains(issue), "{err}");

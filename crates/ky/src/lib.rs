@@ -1,3 +1,4 @@
+mod arguments;
 mod bundle;
 mod check;
 mod dependencies;
@@ -20,7 +21,42 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json] [--types]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky build <source> --target wasm32-unknown-unknown --export NAME -o module.wasm\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky create [directory] [--template default|backend] [--no-git]\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky build <source> --target wasm32-unknown-unknown --export NAME... -o <library.wasm>\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky create|new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+
+const CHECK_HELP: &str = "Usage: ky check [<source>|-] [options]
+
+Check a source file, a project entry, or standard input (-).
+With no source, use the current project's entry.
+
+Options:
+  --source-name PATH              Set the source name for standard input
+  --types                         Print compiler-resolved identifier types as JSON
+  --source-overlay PATH           Read source overlays from a TOML file";
+
+const BUILD_HELP: &str = "Usage: ky build [<source>|-] [options]
+
+Build a source file, a project entry, or standard input (-).
+With no source, use the current project's entry.
+
+Options:
+  -o, --output PATH               Write a native executable (required for native builds from stdin)
+  --bundle DIRECTORY              Write a standalone bundle
+  --gui-project DIRECTORY         Export a GUI project
+  --target wasm32-unknown-unknown  Build a standalone WebAssembly library with -o
+  --export NAME                   Export a scalar function (repeat for each name)";
+
+const COMPILATION_HELP_OPTIONS: &str = "  --module-path PATH              Add a module search path
+  --diagnostic-format text|json    Select the diagnostic format
+  --json                          Select JSON diagnostics
+  --color auto|always|never       Control diagnostic color
+  --no-color                      Disable diagnostic color
+  --metrics-file PATH             Write timing metrics
+  -h, --help                      Print help";
+
+fn is_help(arg: &OsString) -> bool {
+    arg == "--help" || arg == "-h"
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Check,
@@ -31,18 +67,17 @@ enum Action {
 
 struct Options {
     action: Action,
-    wasm: bool,
-    exports: Vec<String>,
     source: Option<PathBuf>,
     output: Option<PathBuf>,
     gui_project: Option<PathBuf>,
+    wasm: bool,
+    exports: Vec<String>,
     bundle: Option<PathBuf>,
     source_name: Option<PathBuf>,
     overlay: Option<PathBuf>,
     module_paths: Vec<PathBuf>,
-    json: bool,
     types: bool,
-    quiet: bool,
+    json: bool,
     color: Option<bool>,
     metrics: Option<PathBuf>,
     arguments: Vec<OsString>,
@@ -51,7 +86,7 @@ struct Options {
 }
 
 impl Options {
-    fn parse(args: &[OsString]) -> Result<Self, String> {
+    fn parse(args: &[OsString]) -> Result<Option<Self>, String> {
         let (action, rest) = match args.split_first() {
             Some((first, rest)) if first == "check" => (Action::Check, rest),
             Some((first, rest)) if first == "build" => (Action::Build, rest),
@@ -62,26 +97,34 @@ impl Options {
         };
         let mut options = Self {
             action,
-            wasm: false,
-            exports: vec![],
             source: None,
             output: None,
             gui_project: None,
+            wasm: false,
+            exports: vec![],
             bundle: None,
             source_name: None,
             overlay: None,
             module_paths: Vec::new(),
-            json: false,
             types: false,
-            quiet: false,
+            json: false,
             color: None,
             metrics: None,
             arguments: Vec::new(),
             host: None,
             port: None,
         };
+        let help = match action {
+            Action::Check => Some(CHECK_HELP),
+            Action::Build => Some(BUILD_HELP),
+            Action::Run | Action::Serve => None,
+        };
         let mut iter = rest.iter();
         while let Some(arg) = iter.next() {
+            if let Some(help) = help.filter(|_| is_help(arg)) {
+                println!("{help}\n{COMPILATION_HELP_OPTIONS}");
+                return Ok(None);
+            }
             let mut value = || {
                 iter.next()
                     .ok_or_else(|| format!("{} requires a value", arg.to_string_lossy()))
@@ -91,29 +134,29 @@ impl Options {
                     options.arguments.extend(iter.cloned());
                     break;
                 }
-                Some("--target") if action == Action::Build => {
-                    if value()? != "wasm32-unknown-unknown" {
-                        return Err("unsupported build target".into());
-                    }
-                    options.wasm = true;
-                }
-                Some("--export") if action == Action::Build => options
-                    .exports
-                    .push(value()?.to_string_lossy().into_owned()),
                 Some("--output" | "-o") if action == Action::Build => {
                     options.output = Some(value()?.into())
                 }
-                Some("--types") if action == Action::Check => options.types = true,
                 Some("--source-name") if action == Action::Check => {
                     options.source_name = Some(value()?.into())
                 }
                 Some("--bundle") if action == Action::Build => {
                     options.bundle = Some(value()?.into())
                 }
+                Some("--target") if action == Action::Build => {
+                    if value()?.to_str() != Some("wasm32-unknown-unknown") {
+                        return Err("expected --target wasm32-unknown-unknown".into());
+                    }
+                    options.wasm = true;
+                }
+                Some("--export") if action == Action::Build => options
+                    .exports
+                    .push(value()?.to_string_lossy().into_owned()),
                 Some("--gui-project") if action == Action::Build => {
                     options.gui_project = Some(value()?.into())
                 }
                 Some("--module-path") => options.module_paths.push(value()?.into()),
+                Some("--types") if action == Action::Check => options.types = true,
                 Some("--source-overlay") if action == Action::Check => {
                     options.overlay = Some(value()?.into())
                 }
@@ -147,8 +190,7 @@ impl Options {
                         _ => return Err("expected --color always, never, or auto".into()),
                     }
                 }
-                Some("--quiet") => options.quiet = true,
-                Some("--no-interactive") => (),
+                Some("--quiet" | "--no-interactive") => (),
                 Some(flag) if flag.starts_with('-') && flag != "-" => {
                     return Err(format!("unknown option {flag}\n{USAGE}"))
                 }
@@ -156,12 +198,22 @@ impl Options {
                 _ => return Err(USAGE.into()),
             }
         }
-        Ok(options)
+        if options.wasm
+            && (options.output.is_none()
+                || options.bundle.is_some()
+                || options.gui_project.is_some())
+        {
+            return Err("WebAssembly requires -o <library.wasm> and cannot be bundled or exported as a GUI project".into());
+        }
+        if !options.wasm && !options.exports.is_empty() {
+            return Err("--export requires --target wasm32-unknown-unknown".into());
+        }
+        Ok(Some(options))
     }
 }
 
 fn run(args: &[OsString]) -> Result<ExitCode, String> {
-    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+    if matches!(args, [arg] if is_help(arg)) {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     }
@@ -188,7 +240,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     if let Some(result) = source_tools::dispatch(args) {
         return result.map(|_| ExitCode::SUCCESS);
     }
-    let options = Options::parse(args)?;
+    let Some(options) = Options::parse(args)? else {
+        return Ok(ExitCode::SUCCESS);
+    };
     let path = match options.source {
         Some(path) if path.join("kyna.toml").is_file() => project::entry(&path)?,
         Some(path) => path,
@@ -206,9 +260,9 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
     };
     let mut modules = kyna_sdk::modules::ModuleOptions {
         paths: options.module_paths,
-        packages: dependencies::packages(&name)?,
         ..Default::default()
     };
+    let packages = dependencies::packages(&name)?;
     if let Some(overlay) = options.overlay {
         match project::overlays(&overlay) {
             Ok(map) => modules.overlays = map,
@@ -252,11 +306,13 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         }
     }
     let mut metrics = Metrics::new(options.metrics.as_deref());
-    let checked = if options.types {
-        kyna_sdk::modules::ModuleProgram::check_with_types(&name, &code, &modules)
-    } else {
-        kyna_sdk::modules::ModuleProgram::check(&name, &code, &modules)
-    };
+    let checked = kyna_sdk::modules::ModuleProgram::check_indexed(
+        &name,
+        &code,
+        &modules,
+        &packages,
+        options.types,
+    );
     metrics.record("check");
     metrics.save(false)?;
     let program = checked.map_err(|e| {
@@ -276,12 +332,6 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
         Action::Check if options.types => check::print_types(&name, &program),
         Action::Check => (),
         Action::Build => {
-            if options.wasm && (options.bundle.is_some() || options.gui_project.is_some()) {
-                return Err("Wasm requires a file output".into());
-            }
-            if !options.wasm && !options.exports.is_empty() {
-                return Err("--export requires --target wasm32-unknown-unknown".into());
-            }
             if let Some(directory) = options.bundle {
                 if options.gui_project.is_some() || options.output.is_some() {
                     return Err("choose a single build output".into());
@@ -311,7 +361,6 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
             let output = match options.output {
                 Some(output) => output,
                 None if stdin => return Err("building from stdin requires -o <executable>".into()),
-                None if options.wasm => path.with_extension("wasm"),
                 None => path.with_extension(env::consts::EXE_EXTENSION),
             };
             if !stdin && project::same_file(&path, &output) {
@@ -321,12 +370,20 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                 );
             }
             if options.wasm {
-                let names: Vec<_> = options.exports.iter().map(String::as_str).collect();
-                program.build_wasm(&output, &names)
+                let exports = options
+                    .exports
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
+                program
+                    .build_wasm(&output, &exports)
+                    .map_err(|error| check::render(&error, options.json))?;
+                metrics.record("wasm_build");
             } else {
-                program.build(&output)
+                program
+                    .build_with_phases(&output, metrics.native_stages())
+                    .map_err(|e| format!("{}: {e}", name.display()))?;
             }
-            .map_err(|e| format!("{}: {e}", name.display()))?;
         }
         Action::Run | Action::Serve => {
             let environment = if stdin {
@@ -342,9 +399,6 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
                         command.env("KYNA_COLOR", if color { "always" } else { "never" });
                     }
                     command.args(&options.arguments).envs(environment);
-                    if options.quiet {
-                        command.env("KYNA_QUIET", "1");
-                    }
                     if options.json {
                         command.env("KYNA_DIAGNOSTIC_FORMAT", "json");
                     }
@@ -371,31 +425,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, String> {
 // The desktop CLI accepts global options on either side of its subcommand.
 fn command_arguments() -> Vec<OsString> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let mut i = 0;
-    while let Some(arg) = args.get(i).and_then(|s| s.to_str()) {
-        match arg {
-            "--no-color"
-            | "--no-interactive"
-            | "--quiet"
-            | "--json"
-            | "--diagnostic-format=json" => i += 1,
-            "--metrics-file"
-            | "--color"
-            | "--module-path"
-            | "--source-overlay"
-            | "--source-name"
-            | "--diagnostic-format" => i += 2,
-            "check" | "build" | "run" | "serve" | "dev" | "tokens" | "inspect" | "fmt" | "self"
-            | "doctor" | "generate" | "ast" | "hir" | "mir" | "create" | "new" | "init" | "add"
-            | "remove" | "install" | "repl"
-                if i > 0 =>
-            {
-                args[..=i].rotate_right(1);
-                break;
-            }
-            _ => break,
-        }
-    }
+    arguments::normalize(&mut args);
     args
 }
 

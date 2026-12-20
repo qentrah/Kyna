@@ -186,20 +186,28 @@ pub fn array_index_write(array: &Array, key: i64, new: Value) {
     let slot = checked_array_slot(key, values.len());
     values[slot] = new;
 }
-#[inline]
-pub fn array_index_write_int(array: &Array, key: i64, new: i64) {
-    let mut values = array.0.borrow_mut();
-    let slot = checked_array_slot(key, values.len());
-    match &mut values[slot] {
-        Value::Int(value) => *value = new,
-        value => replace_array_element_with_int(value, new),
-    }
+// A typed write can update a matching payload in place. Through a dynamic
+// alias a slot can still contain a different variant, which must be dropped.
+macro_rules! array_scalar_write {
+    ($write:ident, $ty:ty, $variant:ident) => {
+        #[inline]
+        pub fn $write(array: &Array, key: i64, new: $ty) {
+            #[cold]
+            #[inline(never)]
+            fn replace(slot: &mut Value, new: $ty) {
+                *slot = Value::$variant(new);
+            }
+            let mut values = array.0.borrow_mut();
+            let slot = checked_array_slot(key, values.len());
+            match &mut values[slot] {
+                Value::$variant(value) => *value = new,
+                value => replace(value, new),
+            }
+        }
+    };
 }
-#[cold]
-#[inline(never)]
-fn replace_array_element_with_int(value: &mut Value, new: i64) {
-    *value = Value::Int(new);
-}
+array_scalar_write!(array_index_write_int, i64, Int);
+array_scalar_write!(array_index_write_float, Float, Float);
 fn object_key(key: Value) -> Text {
     if let Value::Text(k) = key {
         k
@@ -228,6 +236,14 @@ pub fn index(v: Value, k: Value) -> Value {
         ),
     }
 }
+pub fn optional_member(v: Value, k: &str) -> Value {
+    if let Value::Object(o) = v {
+        o.0.borrow().get(k).cloned().unwrap_or(Value::Null(Null))
+    } else {
+        member(v, k)
+    }
+}
+
 pub fn member(v: Value, k: &str) -> Value {
     if let Value::Object(o) = v {
         if let Some(v) = o.0.borrow().get(k) {
@@ -270,38 +286,17 @@ pub fn value_len(v: Value) -> i64 {
         _ => fail("KSTD2003", "len requires a string, array, or object"),
     }
 }
+#[inline]
 pub fn push(a: Array, v: Value) -> Null {
-    a.0.borrow_mut().push(v);
+    a.0.borrow_mut().push_back(v);
     Null
 }
+#[inline]
 pub fn pop(a: Array) -> Value {
-    a.0.borrow_mut().pop().unwrap_or(Value::Null(Null))
+    a.0.borrow_mut().pop_back().unwrap_or(Value::Null(Null))
 }
 pub fn keys(o: Object) -> Array {
     array(o.0.borrow().keys().cloned().map(Value::Text).collect())
-}
-pub fn unique(a: Array) -> Array {
-    let values = a.0.borrow();
-    let mut out = Vec::new();
-    // Preserve the first occurrence. Mixed int/float equality and object
-    // identity still use Value's comparison semantics below.
-    if values.len() >= 32 && values.iter().all(|v| matches!(v, Value::Int(_))) {
-        let mut seen = HashSet::new();
-        for v in values.iter() {
-            if let Value::Int(n) = v {
-                if seen.insert(*n) {
-                    out.push(Value::Int(*n));
-                }
-            }
-        }
-        return array(out);
-    }
-    for v in values.iter() {
-        if !out.contains(v) {
-            out.push(v.clone());
-        }
-    }
-    array(out)
 }
 pub fn sorted(a: Array) -> Array {
     let values = a.0.borrow();
@@ -315,7 +310,7 @@ pub fn sorted(a: Array) -> Array {
         ints.sort_unstable();
         return array(ints.into_iter().map(Value::Int).collect());
     }
-    let mut v = values.clone();
+    let mut v = a.elements();
     let strings = matches!(v.first(), Some(Value::Text(_)));
     if !v.iter().all(|value| match value {
         Value::Text(_) => strings,
@@ -336,16 +331,12 @@ pub fn sorted(a: Array) -> Array {
 pub fn create_queue() -> Array {
     array(Vec::new())
 }
+#[inline]
 pub fn dequeue(a: Array) -> Value {
-    let mut v = a.0.borrow_mut();
-    if v.is_empty() {
-        Value::Null(Null)
-    } else {
-        v.remove(0)
-    }
+    a.0.borrow_mut().pop_front().unwrap_or(Value::Null(Null))
 }
 pub fn peek_queue(a: Array) -> Value {
-    a.0.borrow().first().cloned().unwrap_or(Value::Null(Null))
+    a.0.borrow().front().cloned().unwrap_or(Value::Null(Null))
 }
 pub fn queue_is_empty(a: Array) -> bool {
     a.0.borrow().is_empty()
@@ -359,11 +350,16 @@ pub fn text_split(text: Text, sep: Text) -> Array {
     if sep.is_empty() {
         fail("KTEXT2004", "split separator cannot be empty");
     }
-    array(
-        text.split(&*sep)
-            .map(|part| Value::Text(part.into()))
-            .collect(),
-    )
+    let part = |s: &str| Value::Text(s.into());
+    if let [byte] = sep.as_bytes() {
+        // A one-byte UTF-8 separator is ASCII. Use the character matcher
+        // for delimited rows without changing multi-character semantics.
+        // Estimate a short field per 24 bytes, but bound waste on long undelimited input.
+        let mut fields = Vec::with_capacity((text.len() / 24 + 1).min(128));
+        fields.extend(text.split(char::from(*byte)).map(part));
+        return array(fields);
+    }
+    array(text.split(&*sep).map(part).collect())
 }
 
 pub fn set_member(v: Value, k: &str, new: Value) {
@@ -378,84 +374,4 @@ pub fn set_member(v: Value, k: &str, new: Value) {
             &format!("member assignment requires an object, got '{}'", v.name()),
         )
     }
-}
-
-pub fn array_push(a: Array, v: Value) -> Array {
-    a.0.borrow_mut().push(v);
-    a
-}
-pub fn array_last(a: Array) -> Value {
-    a.0.borrow().last().cloned().unwrap_or(Value::Null(Null))
-}
-pub fn array_get(a: Array, i: i64) -> Value {
-    usize::try_from(i)
-        .ok()
-        .and_then(|i| a.0.borrow().get(i).cloned())
-        .unwrap_or(Value::Null(Null))
-}
-pub fn array_set(a: Array, i: i64, v: Value) -> Array {
-    let mut data = a.0.borrow_mut();
-    let slot = usize::try_from(i)
-        .ok()
-        .and_then(|i| data.get_mut(i))
-        .unwrap_or_else(|| fail("KRT2104", &format!("array index {i} out of bounds")));
-    *slot = v;
-    drop(data);
-    a
-}
-pub fn array_contains(a: Array, value: Value) -> bool {
-    a.0.borrow().contains(&value)
-}
-pub fn array_index(a: Array, value: Value) -> i64 {
-    a.0.borrow()
-        .iter()
-        .position(|item| item == &value)
-        .map_or(-1, |i| i as i64)
-}
-pub fn array_clear(a: Array) -> Array {
-    a.0.borrow_mut().clear();
-    a
-}
-pub fn array_reverse(a: Array) -> Array {
-    a.0.borrow_mut().reverse();
-    a
-}
-pub fn array_join(a: Array, sep: Text) -> Text {
-    a.0.borrow()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(&sep)
-        .into()
-}
-pub fn array_join_plain(a: Array) -> Text {
-    array_join(a, "".into())
-}
-pub fn array_slice(a: Array, start: i64, end: i64) -> Array {
-    let data = a.0.borrow();
-    let len = data.len() as i64;
-    let bound = |i: i64| {
-        if i < 0 {
-            (i + len).max(0) as usize
-        } else {
-            i.min(len) as usize
-        }
-    };
-    let start = bound(start);
-    array(data[start..bound(end).max(start)].to_vec())
-}
-pub fn array_copy(a: Array) -> Array {
-    array_slice(a, 0, i64::MAX)
-}
-pub fn array_tail(a: Array, start: i64) -> Array {
-    array_slice(a, start, i64::MAX)
-}
-pub fn array_concat(args: Vec<Value>) -> Array {
-    let mut items = Vec::new();
-    for v in args {
-        if let Value::Array(a) = v {
-            items.extend_from_slice(&a.0.borrow());
-        }
-    }
-    array(items)
 }

@@ -102,18 +102,22 @@ def invoke(binary, mode, file):
     return completed.returncode, completed.stdout, errors, completed.stderr
 
 
+def cli_source(source):
+    # fc361b3's parser-only fixture checks the shape of the declaration.
+    # Supply the missing parent for semantic checking on both sides.
+    if source == 'intf Named<T> extends Base { name?: str; value: T; (a: int): str; [key: str]: int; }':
+        return 'intf Base {}\n' + source
+    return source
+
+
 def recorded_cases():
     for item in json.loads(Path(__file__).with_name('reference_cases.json').read_text(encoding='utf-8')):
-        # Preserve historical inputs and outcomes when a stricter contract
-        # deliberately rejects a former success. Require the new diagnostic.
-        expected = (item['exit'], item['stdout'], item['codes'])
-        if 'current_error' in item:
-            expected = (1, '', [item['current_error']])
-        yield item['origin'], item['mode'], item['source'], expected
+        yield item['origin'], item['mode'], cli_source(item['source']), (item['exit'], item['stdout'], item['codes'])
 
 
 def live_cases(root, reference, file):
     for origin, mode, source in cases(root):
+        source = cli_source(source)
         file.write_text(source, encoding='utf-8')
         if mode == 'run' and invoke(reference, 'check', file)[0]:
             mode = 'check'

@@ -1,0 +1,1 @@
+print(math.clamp(4, 9, 2));

@@ -1,5 +1,7 @@
 // Completion vocabulary and namespace member catalogs.
 const vscode = require('vscode');
+const { types } = require('./hover-context');
+const { functions } = require('./builtin-docs');
 const wordCompletions = [
   ['var', vscode.CompletionItemKind.Keyword, 'Mutable, type-locked binding', 'var ${1:name} = ${0:value};'],
   ['const', vscode.CompletionItemKind.Keyword, 'Immutable binding', 'const ${1:name} = ${0:value};'],
@@ -7,8 +9,6 @@ const wordCompletions = [
   ['class', vscode.CompletionItemKind.Class, 'Class declaration', 'class ${1:Name} {\n\t$0\n}'],
   ['intf', vscode.CompletionItemKind.Interface, 'Interface declaration (extends/generics/optional props)', 'intf ${1:Name}${2:<T>}${3: extends ${4:Parent}} {\n\t${5:prop}: ${6:type};\n\t$0\n}'],
   ['type', vscode.CompletionItemKind.Keyword, 'Compile-time type alias', 'type ${1:Name} = ${2:int};'],
-  ['include', vscode.CompletionItemKind.Keyword, 'Include a standard namespace or local module', 'include ${1:os};'],
-  ['include-path', vscode.CompletionItemKind.Keyword, 'Include a module by path', 'include "${1:./module.kyna}" as ${2:module};'],
   ['import-type', vscode.CompletionItemKind.Keyword, 'Import a compile-time contract', 'import type { ${2:Name} } from \"${1:./t.ky}\";'],
   ['export-type', vscode.CompletionItemKind.Keyword, 'Re-export compile-time contracts', 'export type { ${1:Name} };'],
   ['import', vscode.CompletionItemKind.Keyword, 'Namespace import', 'import * as ${2:module} from "${1:./module.kyna}";'],
@@ -51,20 +51,12 @@ const wordCompletions = [
   ['true', vscode.CompletionItemKind.Value, 'Boolean true'],
   ['false', vscode.CompletionItemKind.Value, 'Boolean false'],
   ['null', vscode.CompletionItemKind.Value, 'Null value'],
-  ...['int', 'float', 'num', 'str', 'char', 'bool', 'void', 'any'].map(word =>
-    [word, vscode.CompletionItemKind.TypeParameter, `Kyna ${word} type`]),
-  ...['print', 'intDiv', 'typeOf', 'len', 'push', 'pop', 'keys', 'readFile', 'writeFile', 'processRun',
-    'readJsonFile', 'writeJsonFile', 'createDirectory', 'fileExists', 'removePath',
-    'listDirectory', 'processEnv', 'sleep', 'wait', 'httpGet', 'fetch', 'fetchResult', 'build',
-    'collectGarbage', 'gcStats',
-    'log', 'logColor', 'console', 'error', 'filter', 'sort', 'bubbleSort', 'map', 'reduce',
-    'find', 'any', 'all', 'unique', 'call', 'jsonParse', 'jsonStringify',
-    'tomlParse', 'tomlStringify', 'xmlParse', 'xmlStringify', 'process', 'createApiStore',
-    'osName', 'osArchitecture', 'osWorkingDirectory', 'terminalIsInteractive',
-    'terminalSupportsColor',
-    'textContains', 'textFind', 'textSlice',
-    'textReplace', 'textSplit', 'textTrim', 'textLower', 'textUpper']
-    .map(word => [word, vscode.CompletionItemKind.Function, 'Kyna standard-library function']),
+  ...Object.keys(types).filter(word => word !== 'null').map(word =>
+    [word, vscode.CompletionItemKind.TypeParameter, types[word]]),
+  ...Object.entries(functions).map(([word, [, description]]) =>
+    [word, vscode.CompletionItemKind.Function, description]),
+  ['console', vscode.CompletionItemKind.Module, 'Write values to the terminal with console.log.'],
+  ['process', vscode.CompletionItemKind.Module, 'Read environment variables, run commands, and convert JSON.'],
   ['fs', vscode.CompletionItemKind.Module, 'Kyna filesystem namespace'],
   ['http', vscode.CompletionItemKind.Module, 'Kyna HTTP namespace'],
   ['json', vscode.CompletionItemKind.Module, 'Kyna JSON namespace'],
@@ -81,18 +73,13 @@ const namespaceMembers = {
   process: ['json', 'stringify', 'run', 'env'],
   fs: ['read', 'write', 'readJson', 'writeJson', 'createDirectory', 'exists', 'remove', 'list'],
   http: ['fetch', 'tryFetch', 'server', 'response', 'json', 'redirect'],
-  json: ['parse', 'stringify'],
+  json: ['parse', 'decode', 'stringify'],
   toml: ['parse', 'stringify'],
   xml: ['parse', 'stringify'],
   os: ['name', 'architecture', 'cwd'],
   terminal: ['interactive', 'supportsColor'],
   db: ['query', 'execute'],
-  collections: ['sort', 'unique'],
-  math: ['sqrt', 'intDiv'],
-  crypto: ['hmacSha256', 'verifyHmacSha256', 'sha256'],
-  slog: ['info', 'warn', 'error'],
-  gui: ['window', 'row', 'column', 'text', 'input', 'checkbox', 'setChecked', 'panel',
-    'setText', 'read', 'button', 'after', 'run', 'quit', 'icon', 'onLifecycle', 'unsubscribe', 'draw']
+  collections: ['map', 'reduce', 'find', 'any', 'all', 'unique']
 };
 
 

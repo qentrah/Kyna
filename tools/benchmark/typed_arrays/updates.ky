@@ -1,0 +1,17 @@
+fn step(xs: array<float>, delta: float, rounds: int): float {
+    loop (var frame = 0; frame < rounds; frame = frame + 1) {
+        loop (var i = 0; i < len(xs); i = i + 1) {
+            xs[i] = xs[i] + delta;
+        }
+    }
+    var total = 0.0;
+    loop (var j = 0; j < len(xs); j = j + 1) {
+        total = total + xs[j];
+    }
+    return total;
+}
+fn compute(n: int): float {
+    const xs: array<float> = [];
+    loop (var i = 0; i < 4096; i = i + 1) { push(xs, i * 0.125); }
+    return step(xs, 0.125, n);
+}

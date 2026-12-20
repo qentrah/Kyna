@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.17
+
+- Show call signatures and the available host and port fields in multiline HTTP server options.
+- Use the Kyna logo for source files and update the class and backend snippets.
+- Add a runnable typed task example and backend walkthrough to the Marketplace page.
+
 ## 1.0.16
 
 - Route compiler diagnostics and related locations to their actual source files.

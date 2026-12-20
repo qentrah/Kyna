@@ -1,0 +1,1 @@
+print(text.codePointAt("a", 1));

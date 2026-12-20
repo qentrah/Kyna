@@ -10,7 +10,7 @@
 //! ```
 
 pub mod modules;
-pub use kyna_compiler::host;
+pub use kyna_compiler::{host, IdentifierType};
 use std::path::Path;
 
 /// Check the source for errors in the supported native language subset.
@@ -18,22 +18,23 @@ pub fn check(source: &str) -> Result<(), String> {
     kyna_compiler::check(source)
 }
 
+/// Build a standalone WebAssembly library with named scalar exports.
+pub fn build_wasm(source: &str, output: &Path, exports: &[&str]) -> Result<(), String> {
+    kyna_compiler::compile(source)
+        .map_err(|e| e.to_string())?
+        .build_wasm(output, exports)
+        .map_err(|e| e.to_string())
+}
+
 /// Build a host executable at the requested path, returning a diagnostic on failure.
 pub fn build(source: &str, output: &Path) -> Result<(), String> {
     kyna_compiler::build(source, output)
 }
 
-/// Build an import-free WebAssembly module with explicit entry points.
-pub fn build_wasm(source: &str, output: &Path, exports: &[&str]) -> Result<(), String> {
-    kyna_compiler::compile(source)
-        .map_err(|e| e.to_string())?
-        .build_wasm(output, exports)
-}
-
 pub use kyna_compiler::source::{tokenize, SourceToken};
 
 pub use kyna_compiler::{
-    check_detailed, export_gui_project, Diagnostic, IdentifierType, Session, SourceLocation,
+    check_detailed, export_gui_project, Diagnostic, DiagnosticReport, Session,
 };
 
 /// Compile and run a program with the caller's working directory and standard streams.

@@ -1,4 +1,4 @@
-use kyna_sdk::modules::ModuleError;
+use kyna_sdk::modules::ModuleReport;
 use serde_json::json;
 use std::path::Path;
 
@@ -9,19 +9,22 @@ pub fn project_error(
     json_output: bool,
 ) -> String {
     render(
-        &ModuleError {
+        &ModuleReport {
             file: file.to_owned(),
             code,
             end_line: 1,
             end_column: 1,
-            diagnostic: Box::new(kyna_sdk::Diagnostic {
-                code,
-                message: message.to_owned(),
-                start: 0,
-                end: 0,
-                line: 1,
-                column: 1,
-            }),
+            diagnostic: Box::new(
+                kyna_sdk::Diagnostic {
+                    code,
+                    message: message.to_owned(),
+                    start: 0,
+                    end: 0,
+                    line: 1,
+                    column: 1,
+                }
+                .into(),
+            ),
         },
         json_output,
     )
@@ -31,17 +34,28 @@ pub fn usage(file: &Path, message: &str, json_output: bool) -> String {
     project_error(file, "KCLI1002", message, json_output)
 }
 
-pub fn render(error: &ModuleError, json_output: bool) -> String {
+pub fn render(error: &ModuleReport, json_output: bool) -> String {
     if !json_output {
         return error.to_string();
     }
     let d = &error.diagnostic;
+    let labels: Vec<_> = d.binding_origin.iter().map(|origin| {
+        json!({
+            "message": "binding initialized here",
+            "file": origin.file,
+            "range": {
+                "start": {"line": origin.line, "column": origin.column},
+                "end": {"line": origin.line, "column": origin.column + origin.end - origin.start},
+                "bytes": {"start": origin.start, "end": origin.end}
+            }
+        })
+    }).collect();
     json!({
         "schema": "kyna.diagnostic/v1", "version": 1,
         "diagnostics": [{"code": error.code, "category": if error.code=="KCLI1002" {"usage"} else if error.code.starts_with("KBUILD") {"build"} else {"language"}, "severity": "error",
             "message": d.message, "file": error.file.to_string_lossy(), "range": {
                 "start": {"line":d.line,"column":d.column}, "end": {"line":error.end_line,"column":error.end_column}, "bytes": {"start": d.start, "end": d.end}
-            }, "labels": [], "notes": [], "help": "", "causes": [], "callFrames": []
+            }, "labels": labels, "notes": [], "help": "", "causes": [], "callFrames": []
         }]
     }).to_string()
 }

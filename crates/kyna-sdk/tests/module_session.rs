@@ -1,7 +1,7 @@
-use kyna_sdk::modules::{ModuleError, ModuleOptions, ModuleSession, ModuleSessionError};
+use kyna_sdk::modules::{ModuleOptions, ModuleReport, ModuleSession, ModuleSessionError};
 use std::fs;
 
-fn rejected(session: &mut ModuleSession, input: &str) -> ModuleError {
+fn rejected(session: &mut ModuleSession, input: &str) -> ModuleReport {
     match session.submit(input) {
         Err(ModuleSessionError::Check(error)) => error,
         other => panic!("expected a check failure, got {other:?}"),
@@ -28,7 +28,7 @@ fn new_imports_preserve_old_globals_closures_and_module_instances() {
     .unwrap();
     let mut session = ModuleSession::new(&root.path().join("session.ky"), ModuleOptions::default());
     session
-        .submit("var n = 40; const read = (): int => { return n; };")
+        .submit("var n = 40; fn wrap():fn():int {fn f():int {return n;} return f;} const read = wrap();")
         .unwrap();
     session.submit("include numbers").unwrap();
     session
@@ -107,7 +107,7 @@ fn failed_submissions_preserve_types_and_map_errors_to_original_text() {
     let error = rejected(&mut session, "include api;");
     assert_eq!(error.file, path.canonicalize().unwrap());
     assert_eq!(error.diagnostic.line, 2);
-    assert_eq!(&bad[error.diagnostic.start..error.diagnostic.end], "return");
+    assert_eq!(&bad[error.diagnostic.start..error.diagnostic.end], "false");
     fs::write(&path, "export fn read(n:int): int { return n; }").unwrap();
     let bad = "include api;\nconst result = api.read(false);";
     let error = rejected(&mut session, bad);
@@ -151,4 +151,49 @@ fn implicit_terminators_apply_to_prompt_input_only() {
             .contains("immutable binding 'fixed'"),
         "{error}"
     );
+}
+
+#[test]
+fn call_error_points_at_the_invalid_argument_in_a_plain_submission() {
+    let root = tempfile::tempdir().unwrap();
+    let mut session = ModuleSession::new(&root.path().join("session.ky"), ModuleOptions::default());
+    session.submit("fn read(n:int):int{return n;}").unwrap();
+    let input = "print(read(false));";
+    let error = rejected(&mut session, input);
+    assert_eq!(error.code, "KSEM1202");
+    assert_eq!(
+        &input[error.diagnostic.start..error.diagnostic.end],
+        "false"
+    );
+}
+
+#[test]
+fn typed_collections_and_initializer_retry_through_module_session() {
+    let root = tempfile::tempdir().unwrap();
+    let mut session = ModuleSession::new(&root.path().join("session.ky"), ModuleOptions::default());
+    session.submit("const raw:any = \"oops\";").unwrap();
+    assert!(matches!(
+        session.submit("const before=7; const v:int=raw;"),
+        Err(ModuleSessionError::Runtime(_))
+    ));
+    session
+        .submit("const v:int=42; if(before!=7 || v!=42 || raw!=\"oops\"){throw 1;}")
+        .unwrap();
+    rejected(&mut session, "const v=1;");
+    session
+        .submit("const xs:array<int> = unique([1,1,2]);")
+        .unwrap();
+    rejected(&mut session, "const n:int = pop(xs);");
+    rejected(
+        &mut session,
+        "fn bad(s:str):bool{return true;} print(any(xs,bad));",
+    );
+    rejected(
+        &mut session,
+        "intf C { [k:str]:int; } const c:C = {x: false};",
+    );
+    rejected(&mut session, "fn test():int{ var n:int?=1; fn clear():void{n=null;} if(n==null){return 0;} clear(); return n; }");
+    session
+        .submit("const n:int? = pop(xs); if(n!=2){throw 2;}")
+        .unwrap();
 }

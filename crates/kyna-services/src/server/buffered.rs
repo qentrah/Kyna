@@ -79,24 +79,16 @@ pub(super) fn parse(input: &[u8]) -> Option<Head> {
 
 impl Head {
     pub(super) fn read(self, reader: &mut Reader) -> io::Result<Incoming> {
-        let end = (self.used + self.length).min(reader.data.len());
+        let end = (self.used + self.length).min(reader.data.unread().len());
         let mut bytes = Vec::with_capacity(self.length);
-        bytes.extend_from_slice(&reader.data[self.used..end]);
-        reader.data.drain(..end);
+        bytes.extend_from_slice(&reader.data.unread()[self.used..end]);
+        reader.data.consume(end);
         // Read only the outstanding Content-Length directly into the body.
         // A pipelined request stays in reader.data or on the socket.
         let mut filled = bytes.len();
         bytes.resize(self.length, 0);
         while filled < self.length {
-            let timeout = remaining(reader.deadline)?;
-            let rest = &mut bytes[filled..];
-            let n = match workers::read_ready(&reader.stream, rest) {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    reader.stream.set_read_timeout(Some(timeout))?;
-                    reader.stream.read(rest)?
-                }
-                result => result?,
-            };
+            let n = reader.read_into(&mut bytes[filled..])?;
             if n == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
@@ -112,34 +104,41 @@ mod tests {
 
     #[test]
     fn common_requests_match_the_protocol_reader() {
-        for input in [
+        let cases = [
             "GET /items?tag=a+b&x=%2B HTTP/1.1\r\nHost: localhost\r\nX-One: a\r\nX-One: b\r\n\r\n",
             "POST /data HTTP/1.1\r\nHost: example\r\nContent-Length: 4\r\nConnection: keep-alive, Close\r\n\r\nKyπ",
             "POST / HTTP/1.1\r\nContent-length: 0\r\n\r\n",
-        ] {
-            let listener = TcpListener::bind(("127.0.0.1",0)).unwrap();
+        ];
+        for input in cases {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
             let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-            let (stream,_) = listener.accept().unwrap();
+            let (stream, _) = listener.accept().unwrap();
             let mut reader = Reader {
                 stream,
-                data: [input.as_bytes(), b"GET /next"].concat(),
-                deadline: Instant::now()+REQUEST_TIMEOUT,
+                data: Pending::default(),
+                deadline: Instant::now() + REQUEST_TIMEOUT,
             };
-            let head = parse(&reader.data).unwrap();
+            reader.data.append(input.as_bytes());
+            reader.data.append(b"GET /next");
+            let head = parse(reader.data.unread()).unwrap();
             let keep = head.keep;
             let actual = head.read(&mut reader).unwrap();
-            assert_eq!(reader.data,b"GET /next");
+            assert_eq!(reader.data.unread(), b"GET /next");
             // A partial header on entry forces the normal protocol state machine.
-            reader.data = input.as_bytes()[..3].to_vec();
+            reader.data = Pending::default();
+            reader.data.append(&input.as_bytes()[..3]);
             peer.write_all(&input.as_bytes()[3..]).unwrap();
-            let (reply, expected, normal_keep) = reader.receive(&|_,_|false, &|req|Outgoing::new(200,req)).map_err(|_|()).unwrap();
-            assert!(reply.is_some());
-            assert_eq!(keep,normal_keep);
-            assert_eq!(actual.method,expected.body.method);
-            assert_eq!(actual.path,expected.body.path);
-            assert_eq!(actual.query,expected.body.query);
-            assert_eq!(actual.headers,expected.body.headers);
-            assert_eq!(actual.body,expected.body.body);
+            let (start, req, normal_keep) = reader.receive().map_err(|_| ()).unwrap();
+            let (_, expected) = reader
+                .dispatch(start, req, false, &|req, _| Outgoing::new(200, req))
+                .map_err(|_| ())
+                .unwrap();
+            assert_eq!(keep, normal_keep);
+            assert_eq!(actual.method, expected.body.method);
+            assert_eq!(actual.path, expected.body.path);
+            assert_eq!(actual.query, expected.body.query);
+            assert_eq!(actual.headers, expected.body.headers);
+            assert_eq!(actual.body, expected.body.body);
         }
     }
 

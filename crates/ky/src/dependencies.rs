@@ -23,26 +23,27 @@ pub fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     scaffold::flag(&mut args, "--no-color");
     scaffold::flag(&mut args, "--no-interactive");
     let json = scaffold::flag(&mut args, "--json");
-    let result = scaffold::root().and_then(|root| resolve(&root, command, args));
-    Some(match result {
-        Ok(()) => {
-            if !quiet {
-                println!("Dependencies resolved");
+    Some(
+        match scaffold::root().and_then(|root| resolve(&root, command, args)) {
+            Ok(()) => {
+                if !quiet {
+                    println!("Dependencies resolved");
+                }
+                ExitCode::SUCCESS
             }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            if json {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"diagnostics":[{"code":"KPROJECT1001","message":e}]})
-                );
-            } else {
-                eprintln!("ky {command}: {e}");
+            Err(e) => {
+                if json {
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({"diagnostics":[{"code":"KPROJECT1001","message":e}]})
+                    );
+                } else {
+                    eprintln!("ky {command}: {e}");
+                }
+                ExitCode::from(2)
             }
-            ExitCode::from(2)
-        }
-    })
+        },
+    )
 }
 
 fn git(cwd: &Path, args: &[&str]) -> Result<String> {
@@ -100,9 +101,12 @@ fn pin(root: &Path, name: &str, url: &str, revision: &str, frozen: bool) -> Resu
     let checkout = base.join(&commit);
     if !checkout.is_dir() {
         let path = checkout.to_str().ok_or("invalid Git checkout path")?;
+        // A deleted checkout may still be registered in the bare repository.
         git(
             &objects,
-            &["worktree", "add", "--quiet", "--detach", path, &commit],
+            &[
+                "worktree", "add", "--quiet", "--force", "--detach", path, &commit,
+            ],
         )?;
     }
     Ok(commit)
@@ -115,7 +119,6 @@ fn quote(value: &str) -> String {
 pub(super) fn install(root: &Path) -> Result<()> {
     resolve(root, "install", Vec::new())
 }
-
 fn resolve(root: &Path, command: &str, mut args: Vec<String>) -> Result<()> {
     let state = root.join(".kyna");
     fs::create_dir_all(&state).map_err(|e| e.to_string())?;
@@ -255,7 +258,10 @@ fn resolve(root: &Path, command: &str, mut args: Vec<String>) -> Result<()> {
         }
     }
     if locked {
-        if previous.as_ref() != Some(&lock) {
+        if previous
+            .as_deref()
+            .is_none_or(|text| text.replace("\r\n", "\n") != lock)
+        {
             return Err("kyna.toml and kyna.lock disagree".into());
         }
         return Ok(());
@@ -274,8 +280,9 @@ fn resolve(root: &Path, command: &str, mut args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-pub fn packages(source: &Path) -> Result<HashMap<String, PathBuf>> {
+pub fn packages(source: &Path) -> Result<HashMap<String, Option<PathBuf>>> {
     let mut packages = HashMap::new();
+    let source = kyna_sdk::modules::canonical(source);
     let Some(root) = source.ancestors().find(|p| p.join("kyna.toml").is_file()) else {
         return Ok(packages);
     };
@@ -290,36 +297,42 @@ pub fn packages(source: &Path) -> Result<HashMap<String, PathBuf>> {
                 return Err(format!("invalid dependency name '{name}'"));
             }
             let dir = if let Some(p) = spec.get("path").and_then(|v| v.as_str()) {
-                root.join(p)
+                Some(root.join(p))
             } else if let Some(url) = spec.get("git").and_then(|v| v.as_str()) {
                 if lock.is_none() {
-                    lock = Some(
-                        fs::read_to_string(root.join("kyna.lock"))
-                            .map_err(|e| format!("ky install: {e}"))?
-                            .parse::<toml::Table>()
-                            .map_err(|e| e.to_string())?,
-                    );
+                    lock = Some(match fs::read_to_string(root.join("kyna.lock")) {
+                        Ok(text) => text.parse::<toml::Table>().map_err(|e| e.to_string())?,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+                        Err(e) => return Err(format!("ky install: {e}")),
+                    });
                 }
-                let pk = lock
+                let source = format!("git+{url}");
+                let requested = spec.get("rev").and_then(|v| v.as_str()).unwrap_or("HEAD");
+                let package = lock
                     .as_ref()
                     .and_then(|t| t.get("package"))
                     .and_then(|p| p.as_array())
                     .and_then(|pk| {
                         pk.iter().find(|r| {
                             r.get("name").and_then(|n| n.as_str()) == Some(name)
-                                && r.get("source").and_then(|n| n.as_str())
-                                    == Some(format!("git+{url}").as_str())
+                                && r.get("source").and_then(|n| n.as_str()) == Some(source.as_str())
+                                && r.get("requested")
+                                    .and_then(|v| v.as_str())
+                                    .is_none_or(|rev| rev == requested)
                         })
-                    })
-                    .ok_or("run ky install to resolve dependencies")?;
-                let rev = pk
-                    .get("revision")
-                    .and_then(|p| p.as_str())
-                    .filter(|s| {
-                        matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
-                    })
-                    .ok_or("invalid locked revision")?;
-                root.join(".kyna/git").join(name).join(rev)
+                    });
+                if let Some(package) = package {
+                    let rev = package
+                        .get("revision")
+                        .and_then(|p| p.as_str())
+                        .filter(|s| {
+                            matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                        .ok_or("invalid locked revision")?;
+                    Some(root.join(".kyna/git").join(name).join(rev))
+                } else {
+                    None
+                }
             } else {
                 return Err(format!("{name}: expected path or git source"));
             };

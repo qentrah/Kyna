@@ -1,0 +1,5 @@
+import type { UserSummary } from "../types/user.t.ky";
+
+export fn exampleUser(id: str): UserSummary {
+    return { id: id, displayName: "Example user" };
+}

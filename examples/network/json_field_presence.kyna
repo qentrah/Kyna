@@ -1,0 +1,29 @@
+# Expected JSON shape. The checks below apply it to the parsed data.
+intf NamePatch {
+    name ?: str ?;
+}
+
+fn describeName(body: str): void {
+    const payload = jsonParse(body);
+    if (typeOf(payload) != "object") {
+        print("expected an object");
+        return;
+    }
+    if (! keys(payload).contains("name")) {
+        print("name omitted");
+        return;
+    }
+    const name = payload.name;
+    if (name == null) {
+        print("name is null");
+    } else if (typeOf(name) == "str") {
+        print("name is", name);
+    } else {
+        print("name must be a string or null");
+    }
+}
+
+describeName("{}");
+describeName("{\"name\":null}");
+describeName("{\"name\":\"Ada\"}");
+describeName("{\"name\":7}");

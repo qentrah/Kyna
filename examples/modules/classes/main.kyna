@@ -1,0 +1,4 @@
+import { Item } from "./item.kyna";
+
+const item = new Item("Notebook");
+print(item.label());

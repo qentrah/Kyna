@@ -1,0 +1,98 @@
+intf Entry {
+    key: int;
+    label: str;
+}
+
+fn hasKey(key: int): fn(Entry): bool {
+    fn matches(entry: Entry): bool {
+        return entry.key == key;
+    }
+    return matches;
+}
+
+# Find the length of the prefix whose values come before key.
+fn binarySearch(values: array < int > , key: int, comesBefore: fn(int, int): bool): int {
+    const size = len(values);
+    const steps: array < int > = [];
+    var step = 1;
+    while (step <= size) {
+        push(steps, step);
+        if (step > size - step) {
+            break;
+        }
+        step = step + step;
+    }
+
+    var prefix = 0;
+    loop(var i = len(steps) - 1; i >= 0; i = i - 1) {
+        const width = steps [i];
+        if (width <= size - prefix && comesBefore(values [prefix + width - 1], key)) {
+            prefix = prefix + width;
+        }
+    }
+    if (prefix < size && ! comesBefore(key, values [prefix])) {
+        return prefix;
+    }
+    return - 1;
+}
+
+fn ascending(left: int, right: int): bool {
+    return left < right;
+}
+
+fn descending(left: int, right: int): bool {
+    return left > right;
+}
+
+intf TreeNode {
+    label: str;
+    children: array;
+}
+
+fn appendPreorder(nodes: array, labels: array < str > ): void {
+    loop(var i = 0; i < len(nodes); i = i + 1) {
+        const node: TreeNode = nodes [i];
+        push(labels, node.label);
+        appendPreorder(node.children, labels);
+    }
+}
+
+fn preorder(roots: array < TreeNode > ): array < str > {
+    const labels: array < str > = [];
+    appendPreorder(roots, labels);
+    return labels;
+}
+
+const entries: array < Entry > = [
+{ key: 7, label: "first" } ,
+{ key: 2, label: "other" } ,
+{ key: 7, label: "second" }
+];
+const noEntries: array < Entry > = [];
+const first = find(entries, hasKey(7));
+if (first != null) {
+    print("linear hit", first.label);
+}
+print("linear misses", find(entries, hasKey(9)), find(noEntries, hasKey(7)));
+print("linear input", entries [0].label, entries [1].label, entries [2].label);
+
+const ordered = [1, 3, 3, 7, 9];
+const noValues: array < int > = [];
+print("binary hits", binarySearch(ordered, 1, ascending), binarySearch(ordered, 3, ascending), binarySearch(ordered, 9, ascending));
+print("binary misses", binarySearch(ordered, 0, ascending), binarySearch(ordered, 4, ascending), binarySearch(ordered, 10, ascending), binarySearch(noValues, 3, ascending));
+print("binary singleton", binarySearch([3], 3, ascending), binarySearch([3], 2, ascending));
+print("binary descending", binarySearch([9, 7, 3, 3, 1], 3, descending));
+print("binary input", jsonStringify(ordered));
+
+const roots: array < TreeNode > = [
+{ label: "root", children: [
+    { label: "repeat", children: [ { label: "leaf", children: [] } ] } ,
+    { label: "repeat", children: [] }
+    ] } ,
+{ label: "second root", children: [] }
+];
+const noRoots: array < TreeNode > = [];
+const beforeTraversal = jsonStringify(roots);
+print("preorder", jsonStringify(preorder(roots)));
+print("preorder empty", jsonStringify(preorder(noRoots)));
+print("tree unchanged", jsonStringify(roots) == beforeTraversal);

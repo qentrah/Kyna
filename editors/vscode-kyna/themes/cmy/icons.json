@@ -1,0 +1,67 @@
+{
+  "iconDefinitions": {
+    "folder": {
+      "iconPath": "./icons/folder.svg"
+    },
+    "routes": {
+      "iconPath": "./icons/routes.svg"
+    },
+    "types": {
+      "iconPath": "./icons/types.svg"
+    },
+    "models": {
+      "iconPath": "./icons/models.svg"
+    },
+    "controllers": {
+      "iconPath": "./icons/controllers.svg"
+    },
+    "middleware": {
+      "iconPath": "./icons/middleware.svg"
+    },
+    "posts": {
+      "iconPath": "./icons/posts.svg"
+    },
+    "thumbnails": {
+      "iconPath": "./icons/thumbnails.svg"
+    },
+    "image": {
+      "iconPath": "./icons/image.svg"
+    },
+    "post": {
+      "iconPath": "./icons/post.svg"
+    },
+    "type": {
+      "iconPath": "./icons/type.svg"
+    },
+    "kyna": {
+      "iconPath": "../../assets/kyna-file-dark.svg"
+    }
+  },
+  "folder": "folder",
+  "folderNames": {
+    "folder": "folder",
+    "routes": "routes",
+    "types": "types",
+    "models": "models",
+    "controllers": "controllers",
+    "middleware": "middleware",
+    "posts": "posts",
+    "thumbnails": "thumbnails",
+    "blog": "posts",
+    "images": "thumbnails"
+  },
+  "file": "post",
+  "fileExtensions": {
+    "png": "image",
+    "webp": "image",
+    "jpg": "image",
+    "jpeg": "image",
+    "svg": "image",
+    "gif": "image",
+    "md": "post",
+    "ky": "kyna",
+    "kyna": "kyna",
+    "t.ky": "type"
+  },
+  "hidesExplorerArrows": false
+}

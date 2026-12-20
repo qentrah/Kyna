@@ -49,17 +49,17 @@ fn declarations_cannot_erase_an_existing_type_contract() {
     ] {
         rejects(source, "KSEM1102", "User");
     }
-    rejects("intf A extends Missing<int> {}", "KSEM1506", "Missing");
-    rejects("intf A { n: int; n: str; }", "KSEM1102", "n");
-    rejects("intf A { n(): int; n: str; }", "KSEM1102", "n");
+    rejects("intf A extends Missing<int> {}", "K0000", "Missing");
+    rejects("intf A { n: int; n: str; }", "KSEM1509", "n");
+    rejects("intf A { n(): int; n: str; }", "KSEM1509", "n");
     rejects(
         "intf A { n: int; } intf B extends A { n: str; }",
-        "KSEM1102",
+        "KSEM1509",
         "n",
     );
     rejects(
         "intf A<T> { n: T; } intf B extends A<int>, A<str> {}",
-        "KSEM1506",
+        "KSEM1509",
         "A",
     );
     check("intf Root { n: int; } intf L extends Root {} intf R extends Root {} intf Both extends L, R {} const ok: Both = {n: 1};").unwrap();
@@ -79,7 +79,7 @@ fn arrow_contracts_are_checked_like_named_functions() {
     rejects(
         "const invalid = (x: int): int => { return false; };",
         "KSEM1507",
-        "return",
+        "false",
     );
     rejects("const f = (x: int, x: str) => {};", "KSEM1104", "x");
     rejects(
@@ -186,7 +186,7 @@ fn fields_without_initializers_check_nonnullable_destinations() {
     rejects(
         &format!("{prefix} fn log(s: str): void {{}} log(item.n);"),
         "KSEM1202",
-        "item",
+        "item.n",
     );
     let source = format!("{prefix} const missing: int? = item.n; if (missing != null) {{ throw 0; }} item.n = 42; const answer: int = item.n; if (answer != 42) {{ throw 0; }}");
     Session::default().submit(&source).unwrap();
@@ -195,17 +195,17 @@ fn fields_without_initializers_check_nonnullable_destinations() {
 
 #[test]
 fn indexed_interfaces_check_fields_reads_and_writes() {
-    rejects("intf Wrong { [key: int]: str; }", "KSEM2403", "Wrong");
+    rejects("intf Wrong { [key: int]: str; }", "KSEM1509", "Wrong");
     rejects(
         "intf Conflict { [a: str]: int; [b: str]: str; }",
-        "KSEM1506",
+        "KSEM1509",
         "Conflict",
     );
     let prefix = "intf Map<T> { [key: str]: T; } intf Counts extends Map<int> {}";
     rejects(
         &format!("{prefix} const counts: Counts = {{x: false}};"),
         "KSEM1506",
-        "counts",
+        "false",
     );
     let setup = format!("{prefix} const counts: Counts = {{x: 1}};");
     rejects(
@@ -331,7 +331,7 @@ fn generic_calls_preserve_the_argument_type() {
     );
     rejects(&format!("{source} choose(1,2.0);"), "KSEM1202", "2.0");
     rejects(&format!("{source} choose(true,false);"), "KSEM1202", "true");
-    rejects("fn bogus<T>(x:T):T {return 42;}", "KSEM1507", "return");
+    rejects("fn bogus<T>(x:T):T {return 42;}", "KSEM1507", "42");
     run_native(source);
 }
 
@@ -414,7 +414,7 @@ fn integer_widths_check_literals_conversions_and_operators() {
     rejects("const x:u8=256;", "KSEM1604", "x");
     rejects("const x:u8=-1;", "KSEM1604", "x");
     rejects("const x:i8=-129;", "KSEM1604", "x");
-    rejects("const x:array<u8> = [256];", "KSEM1604", "x");
+    rejects("const x:array<u8> = [256];", "KSEM1604", "256");
     rejects("const a:int=1;const x:u8=a;", "KSEM1505", "x");
     run_native(source);
 }

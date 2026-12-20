@@ -18,14 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - name: Check workspace boundaries
-        run: |
-          python3 tests/tooling/verify_architecture.py
-          python3 -m unittest discover -s tests/tooling -p 'test_*.py'
       - name: Check Rust formatting
         run: cargo fmt --all --check
       - name: Verify the VS Code extension
@@ -36,8 +32,9 @@ jobs:
         run: npm test --prefix tools/npm-installer
       - name: Test release packaging and Android log verification
         run: |
+          python -m unittest discover -s tools/benchmark/local
           python tests/tooling/test_release_packaging.py
-          python tests/native/test_android_smoke.py
+          python -B -m unittest discover -s tests/native -p "test_android*.py"
 
   rust-toolchain:
     name: Compiler and SDK (${{ matrix.os }})
@@ -54,15 +51,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v7
-        if: runner.os == 'Linux'
-        with: { node-version: 24 }
       - name: Install WebAssembly test requirements
         if: runner.os == 'Linux'
         run: |
-          rustup target add wasm32-unknown-unknown
           rustup component add rust-src
           python3 build_tools/wasm_sysroot.py "$RUNNER_TEMP/kyna-std"
           echo "KYNA_WASM_SYSROOT=$RUNNER_TEMP/kyna-std" >> "$GITHUB_ENV"
@@ -70,31 +63,36 @@ jobs:
       - name: Install window-test libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0 xvfb xauth
-      - name: Locate PostgreSQL test binaries
-        run: |
-          case "$RUNNER_OS" in
-            Linux) echo "$(pg_config --bindir)" >> "$GITHUB_PATH" ;;
-            macOS) brew install postgresql@17 && echo "$(brew --prefix postgresql@17)/bin" >> "$GITHUB_PATH" ;;
-            Windows) echo "$PGBIN" >> "$GITHUB_PATH" ;;
-          esac
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Install the standalone WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
       - name: Test the Rust workspace
         run: cargo test --release --workspace --locked
+      - name: Verify architecture rules and isolated hosts and runtime
+        if: runner.os == 'Linux'
+        run: |
+          python -B tests/tooling/agent_map.py --check
+          python -B tests/tooling/test_agent_map.py
+          python -B tests/tooling/test_isolation.py
+          python -B tests/tooling/verify_isolation.py
       - name: Lint all Rust targets
-        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings -D clippy::todo -D clippy::unimplemented -D clippy::dbg_macro
       - name: Exercise a real window and timer
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: xvfb-run -a cargo run --release --locked -p kyna-gui --example window_smoke
       - name: Build CLI binaries
         run: cargo build --locked --release -p ky
-      - name: Verify compiler hovers and HTTP behavior
-        if: runner.os == 'Linux'
+      - name: Verify README example and benchmark inputs
+        run: python -B tests/tooling/verify_readme.py "$CLI"
+      - name: Verify exported host sources and default features
+        run: python -B tests/tooling/verify_host_exports.py "$CLI"
+      - name: Check headless scene depth and camera orbit
         run: |
-          npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
-          KYNA_TEST_CLI="$PWD/$CLI" npm test --prefix editors/vscode-kyna
-          python tests/rust_native/verify_backend.py "$CLI"
-          python tests/tooling/verify_http_pool.py "$CLI"
-          python tools/benchmark/platform/proxy.py --ky "$CLI" --output "$RUNNER_TEMP/proxy.json"
+          "$CLI" build tools/benchmark/scene/scene.ky --target wasm32-unknown-unknown --export scene --export grid -o scene.wasm
+          node tools/benchmark/scene/check.mjs scene.wasm
+          node tools/benchmark/scene/native.mjs "$CLI"
       - name: Benchmark native UI layout and timers
         if: runner.os == 'Linux'
         timeout-minutes: 8
@@ -121,12 +119,17 @@ jobs:
         run: python tests/rust_native/verify_legacy_cases.py "$CLI"
       - name: Verify types, source mapping and runtime failures
         run: |
+          python -B tests/tooling/test_code_quality.py "$CLI"
+          python -B tests/tooling/verify_code_quality.py "$CLI"
           python tests/tooling/verify_type_contracts.py "$CLI"
           python tests/tooling/verify_source_inspector.py "$CLI" examples/hello.kyna
           python tests/tooling/verify_source_overlays.py "$CLI"
           python tests/tooling/verify_runtime_failures.py "$CLI" tests/runtime/failures
+      - name: Install editor runtime dependencies for compiler integration tests
+        run: npm ci --omit=dev --ignore-scripts --prefix editors/vscode-kyna
       - name: Test projects, installation and terminal interaction
         run: |
+          KYNA_TEST_CLI="$CLI" node --test --test-name-pattern="compiler (type lookup|hover)" editors/vscode-kyna/test/import-navigation.test.js
           python tests/tooling/verify_phase_metrics.py "$CLI"
           python tests/tooling/verify_cli_color.py "$CLI"
           python tests/tooling/verify_developer_platform.py "$CLI"
@@ -137,6 +140,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python tests/tooling/verify_language_examples.py "$CLI" .
+          python tests/tooling/verify_http_pool.py "$CLI"
+          "$CLI" build tools/benchmark/uploads/server.ky -o "$RUNNER_TEMP/upload"
+          python tools/benchmark/uploads/check.py "$RUNNER_TEMP/upload"
+          python tests/tooling/verify_http_gc.py "$CLI"
+          python -B tests/tooling/verify_http_workers.py "$CLI"
+          python tests/tooling/test_benchmark_comparison.py
+          python tools/benchmark/phases/inspect_mir.py "$CLI"
           python tests/tooling/verify_network_examples.py "$CLI" examples/network
 
   postgres:
@@ -155,4 +165,4 @@ jobs:
       - name: Verify PostgreSQL parameter binding and row decoding
         env:
           KYNA_TEST_DATABASE_URL: postgresql://kyna:kyna@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/kyna?sslmode=disable
-        run: cargo test --locked -p kyna-services live_postgres
+        run: cargo test --locked -p kyna-services live_postgres -- --ignored

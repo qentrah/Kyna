@@ -3,7 +3,6 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const childProcess = require('child_process');
-const { findProjectRoot } = require('./project-context');
 const { executable } = require('./cli');
 function createDocumentCommands(inspectionOutput, runner = childProcess) {
 let inspection;
@@ -12,7 +11,7 @@ function formatDocument(document, token) {
   if (token.isCancellationRequested) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
     const process = runner.spawn(executable(document),
-      ['fmt', '-', '--no-color', '--no-interactive'],
+      ['fmt', '-'],
       { cwd: path.dirname(document.fileName), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
@@ -47,7 +46,7 @@ const formattingProvider = {
     try {
       return await formatDocument(document, token);
     } catch (error) {
-      vscode.window.showErrorMessage(`Kyna formatting failed: ${error.message}. Set kyna.executable if ky is not on PATH.`);
+      vscode.window.showErrorMessage(`Kyna formatting failed: ${error.message}`);
       return [];
     }
   }
@@ -63,14 +62,15 @@ async function runActive(command) {
   const program = executable(editor.document);
   const arguments = [command, editor.document.fileName, '--color', 'always'];
   const name = command === 'run' ? 'Kyna Run' : 'Kyna Check';
-  for (const execution of vscode.tasks.taskExecutions) {
-    const definition = execution.task.definition;
-    if (definition.type === 'kyna' && definition.file === editor.document.fileName && definition.command === command)
-      execution.terminate();
-  }
+  const staleNames = command === 'run'
+    ? ['Kyna Run', 'Kyna Project', 'Kyna Dev', 'Kyna Watch']
+    : ['Kyna Check'];
+  for (const existing of vscode.window.terminals.filter(terminal =>
+    staleNames.some(stale => terminal.name.includes(stale))))
+    existing.dispose();
   const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
   const task = new vscode.Task(
-    { type: 'kyna', command, file: editor.document.fileName, project: findProjectRoot(editor.document.fileName) },
+    { type: 'kyna', command },
     folder || vscode.TaskScope.Workspace,
     name,
     'Kyna',
@@ -80,7 +80,6 @@ async function runActive(command) {
     ['$kyna']
   );
   task.presentationOptions = {
-    echo: false,
     reveal: vscode.TaskRevealKind.Always,
     panel: vscode.TaskPanelKind.Dedicated,
     clear: true,

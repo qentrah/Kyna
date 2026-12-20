@@ -1,5 +1,3 @@
-include db;
-
 const file = "sqlite:harbor.db";
 db.execute(file, "CREATE TABLE IF NOT EXISTS docks(id INTEGER PRIMARY KEY, name TEXT NOT NULL)");
 const saved = db.transaction(file, [

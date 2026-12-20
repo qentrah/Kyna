@@ -57,13 +57,14 @@ def main() -> int:
         failures.append("Run/Check must retain process output in a managed task terminal")
     if "[command, editor.document.fileName, '--color', 'always']" not in implementation:
         failures.append("Run/Check must request colored terminal diagnostics")
-    if "terminal.sendText(" in implementation:
+    # An interrupt ends a tracked foreground command without evaluating shell text.
+    if "terminal.sendText(" in implementation.replace(r"terminal.sendText('\x03', false)", ""):
         failures.append("Run/Check must not route commands through the user's login shell")
     for required_completion in ("fetchResult", "tryFetch", "responseBinding", "resultBinding"):
         if required_completion not in implementation:
             failures.append(f"missing advanced completion support: {required_completion}")
-    if "vscode.tasks.taskExecutions" not in implementation or "execution.terminate()" not in implementation:
-        failures.append("Run/Check must terminate matching Kyna task executions")
+    if "vscode.window.terminals.filter" not in implementation or "existing.dispose()" not in implementation:
+        failures.append("Run/Check must replace stale terminals from older extension versions")
     if "'target', profile, name" not in implementation:
         failures.append("CLI discovery must search local Cargo builds")
     if "['ky.exe', 'kyna.exe']" not in implementation or "['ky', 'kyna']" not in implementation:

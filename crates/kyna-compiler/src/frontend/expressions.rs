@@ -1,14 +1,18 @@
+mod index;
 use super::lexer::{decode_string, Token};
+use super::literals::{Literal, LiteralValue};
 use super::parser::Parser;
 use super::scope::{Scope, Type};
 use super::{BinaryOp, Comparison, Diagnostic, Expr};
+use std::ops::Range;
 
 pub(super) struct Value {
     pub expr: Expr,
     pub ty: Type,
     pub field_type: Option<Type>,
     pub method: bool,
-    pub argument_start: usize,
+    pub literal: Option<Literal>,
+    pub(super) tokens: Range<usize>,
 }
 
 impl Value {
@@ -18,7 +22,16 @@ impl Value {
             ty,
             field_type: None,
             method: false,
-            argument_start: 0,
+            literal: None,
+            tokens: 0..0,
+        }
+    }
+
+    fn literal_value(&mut self) -> LiteralValue {
+        LiteralValue {
+            ty: self.ty,
+            tokens: self.tokens.clone(),
+            literal: self.literal.take(),
         }
     }
 
@@ -46,265 +59,6 @@ impl Value {
         } else {
             Expr::BoxValue(Box::new(self.expr))
         }
-    }
-
-    pub fn require(self, expected: Type, at: Token<'_>) -> Result<Expr, Diagnostic> {
-        if self.ty == expected || matches!(self.ty, Type::Narrow(_)) && expected == Type::Int {
-            Ok(self.expr)
-        } else if expected == Type::U64
-            && (matches!(self.expr, Expr::Int(n) if n>=0)
-                || matches!(self.ty,Type::Narrow(w) if !w.signed))
-        {
-            Ok(Expr::Builtin(
-                super::Builtin {
-                    result: Type::U64,
-                    runtime: "to_u64",
-                },
-                vec![self.boxed()],
-            ))
-        } else if expected == Type::F32
-            && self.ty == Type::Float
-            && (matches!(self.expr, Expr::Float(_))
-                || matches!(&self.expr,Expr::FloatMul(a,b) if matches!(**a,Expr::Float(-1.0)) && matches!(**b,Expr::Float(_))))
-        {
-            if matches!(self.expr,Expr::Float(n) if !(n as f32).is_finite()) {
-                return Err(at.coded("KSEM1604", "literal outside f32 range"));
-            }
-            Ok(Expr::Builtin(
-                super::Builtin {
-                    result: Type::F32,
-                    runtime: "to_f32",
-                },
-                vec![self.boxed()],
-            ))
-        } else if self.ty == Type::F32 && expected == Type::Float {
-            Ok(Expr::Builtin(
-                super::Builtin {
-                    result: Type::Float,
-                    runtime: "to_f64",
-                },
-                vec![self.expr],
-            ))
-        } else if let Type::Narrow(width) = expected {
-            if self.ty == Type::Any {
-                return Ok(Expr::UnboxValue(expected, Box::new(self.expr)));
-            }
-            if let Type::Narrow(source) = self.ty {
-                if width.contains(source) {
-                    return Ok(self.expr);
-                }
-            }
-            let literal = match &self.expr {
-                Expr::Int(n) => Some(*n),
-                Expr::Sub(a, b) if matches!(**a, Expr::Int(0)) => match **b {
-                    Expr::Int(n) => n.checked_neg(),
-                    _ => None,
-                },
-                _ => None,
-            };
-            if let Some(n) = literal {
-                if !width.range().contains(&n) {
-                    return Err(at.coded(
-                        "KSEM1604",
-                        format!("integer literal outside {expected} range"),
-                    ));
-                }
-                return Ok(self.expr);
-            }
-            Err(at.coded(
-                "KSEM1505",
-                format!("expected {expected}, found {}", self.ty),
-            ))
-        } else if let Type::Optional(inner) = expected {
-            if self.ty == Type::Any {
-                Ok(Expr::UnboxValue(expected, Box::new(self.expr)))
-            } else if inner.accepts(self.ty) {
-                Ok(self.boxed())
-            } else {
-                Err(at.coded(
-                    "KSEM1505",
-                    format!("expected {expected}, found {}", self.ty),
-                ))
-            }
-        } else if expected == Type::Num && self.ty.numeric() {
-            Ok(self.boxed())
-        } else if expected == Type::Array && matches!(self.ty, Type::List(_))
-            || expected == Type::Object && matches!(self.ty, Type::Record(_))
-        {
-            Ok(self.expr)
-        } else if expected == Type::Any {
-            Ok(self.boxed())
-        } else if self.ty == Type::Any {
-            Ok(Expr::UnboxValue(expected, Box::new(self.expr)))
-        } else {
-            Err(at.coded(
-                "KSEM1505",
-                format!("expected {expected}, found {}", self.ty),
-            ))
-        }
-    }
-
-    fn into_number(self, at: Token<'_>) -> Result<Box<Expr>, Diagnostic> {
-        match self.ty {
-            Type::Int => Ok(Box::new(Expr::ToFloat(Box::new(self.expr)))),
-            Type::Float => Ok(Box::new(self.expr)),
-            _ => Err(at.error("division requires numeric operands")),
-        }
-    }
-
-    pub(super) fn binary(self, op: Token<'_>, right: Value) -> Result<Self, Diagnostic> {
-        if matches!(self.ty, Type::U64 | Type::F32 | Type::Bytes)
-            || matches!(right.ty, Type::U64 | Type::F32 | Type::Bytes)
-        {
-            if self.ty != right.ty
-                || matches!(op.text, "&&" | "||")
-                || self.ty == Type::Bytes && !matches!(op.text, "==" | "!=")
-                || self.ty == Type::F32 && op.text == "%"
-            {
-                return Err(op.coded(
-                    "KSEM1602",
-                    "unsupported operation or mismatched operand types",
-                ));
-            }
-            let ty = self.ty;
-            let mut result =
-                Self::new(self.expr, Type::Any).binary(op, Self::new(right.expr, Type::Any))?;
-            if result.ty == Type::Any {
-                if ty == Type::U64 && op.text == "/" {
-                    return Ok(Self::new(
-                        Expr::UnboxValue(Type::Float, Box::new(result.expr)),
-                        Type::Float,
-                    ));
-                }
-                result.ty = ty;
-            }
-            return Ok(result);
-        }
-        if matches!(self.ty, Type::Narrow(_)) || matches!(right.ty, Type::Narrow(_)) {
-            if self.ty != right.ty {
-                return Err(op.coded("KSEM1602", "fixed-width operands must have the same type"));
-            }
-            let width = self.ty;
-            let result =
-                Self::new(self.expr, Type::Int).binary(op, Self::new(right.expr, Type::Int))?;
-            return if result.ty == Type::Int {
-                Ok(Self::new(
-                    Expr::UnboxValue(width, Box::new(result.boxed())),
-                    width,
-                ))
-            } else {
-                Ok(result)
-            };
-        }
-        if matches!(op.text, "&&" | "||") {
-            let left = Box::new(
-                self.require(Type::Bool, op)
-                    .map_err(|e| e.with_code("KSEM1601"))?,
-            );
-            let right = Box::new(
-                right
-                    .require(Type::Bool, op)
-                    .map_err(|e| e.with_code("KSEM1601"))?,
-            );
-            return Ok(Self::new(
-                if op.text == "&&" {
-                    Expr::And(left, right)
-                } else {
-                    Expr::Or(left, right)
-                },
-                Type::Bool,
-            ));
-        }
-        if self.ty.dynamic()
-            || right.ty.dynamic()
-            || matches!(op.text, "==" | "!=")
-                && (self.ty != right.ty && !(self.ty.numeric() && right.ty.numeric())
-                    || matches!(
-                        self.ty,
-                        Type::Array
-                            | Type::List(_)
-                            | Type::Record(_)
-                            | Type::Class(_)
-                            | Type::Object
-                            | Type::Null
-                            | Type::Void
-                    ))
-        {
-            let operator = match op.text {
-                "+" => BinaryOp::Add,
-                "-" => BinaryOp::Sub,
-                "*" => BinaryOp::Mul,
-                "/" => BinaryOp::Div,
-                "%" => BinaryOp::Rem,
-                _ => BinaryOp::Compare(comparison(op.text)),
-            };
-            let ty = if matches!(operator, BinaryOp::Compare(_)) {
-                Type::Bool
-            } else {
-                Type::Any
-            };
-            return Ok(Self::new(
-                Expr::DynamicBinary(operator, Box::new(self.boxed()), Box::new(right.boxed())),
-                ty,
-            ));
-        }
-        if op.text == "+" && (self.ty == Type::Text || right.ty == Type::Text) {
-            return Ok(Self::new(
-                Expr::Concat(Box::new(self.expr), Box::new(right.expr)),
-                Type::Text,
-            ));
-        }
-        if matches!(op.text, "+" | "-" | "*") && (self.ty == Type::Float || right.ty == Type::Float)
-        {
-            let left = self.into_number(op)?;
-            let right = right.into_number(op)?;
-            let expr = match op.text {
-                "+" => Expr::FloatAdd(left, right),
-                "-" => Expr::FloatSub(left, right),
-                _ => Expr::FloatMul(left, right),
-            };
-            return Ok(Self::new(expr, Type::Float));
-        }
-        if matches!(op.text, "+" | "-" | "*" | "%") {
-            if op.text == "%" && (self.ty != Type::Int || right.ty != Type::Int) {
-                return Err(op.coded("KSEM1603", "remainder requires integer operands"));
-            }
-            let left = Box::new(self.require(Type::Int, op)?);
-            let right = Box::new(right.require(Type::Int, op)?);
-            let expr = match op.text {
-                "+" => Expr::Add(left, right),
-                "-" => Expr::Sub(left, right),
-                "%" => Expr::Rem(left, right),
-                _ => Expr::Mul(left, right),
-            };
-            return Ok(Self::new(expr, Type::Int));
-        }
-        if op.text == "/" {
-            return Ok(Self::new(
-                Expr::Div(self.into_number(op)?, right.into_number(op)?),
-                Type::Float,
-            ));
-        }
-        let numeric = Type::numeric;
-        let comparison = comparison(op.text);
-        if !(numeric(self.ty) && numeric(right.ty)
-            || self.ty == right.ty && matches!(comparison, Comparison::Eq | Comparison::Ne))
-        {
-            return Err(op.coded("KSEM1602", "unsupported comparison for these operand types"));
-        }
-        Ok(Self::new(
-            Expr::Compare(
-                comparison,
-                Box::new(self.expr),
-                Box::new(right.expr),
-                if self.ty == Type::Int && right.ty == Type::Int {
-                    super::IntegerComparison::BothIntegers
-                } else {
-                    super::IntegerComparison::Other
-                },
-            ),
-            Type::Bool,
-        ))
     }
 }
 
@@ -334,6 +88,7 @@ impl<'s> Parser<'s> {
         scope: &mut Scope<'s>,
         minimum: u8,
     ) -> Result<Value, Diagnostic> {
+        let start = self.cursor;
         let mut value = self.operand(scope)?;
         loop {
             let op = self.peek();
@@ -353,6 +108,10 @@ impl<'s> Parser<'s> {
             value = value
                 .binary(op, self.expression(scope, precedence + 1)?)?
                 .at(self.site_id(op));
+        }
+        // A parenthesized value already has the inner expression's range.
+        if value.tokens.is_empty() {
+            value.tokens = start..self.cursor;
         }
         Ok(value)
     }
@@ -507,21 +266,45 @@ impl<'s> Parser<'s> {
             ));
         }
         if self.take("[") {
-            let items = self.arguments(scope, "]")?;
+            // Array elements are sibling expressions. Charge the brackets to
+            // the parent, give each item its own budget and keep nesting depth.
+            let parent = self.cursor - self.expression_start;
+            let mut items = Vec::new();
+            if !self.take("]") {
+                loop {
+                    items.push(self.statement_expression(scope)?);
+                    if self.take("]") {
+                        break;
+                    }
+                    self.expect(",")?;
+                }
+                self.expression_start = self.cursor - parent - 1;
+            }
             let ty = items
                 .first()
                 .map(|v| v.ty)
                 .filter(|ty| items.iter().all(|item| item.ty == *ty))
                 .map(|t| self.contracts.list(t))
                 .unwrap_or(Type::Array);
-            let values = items.into_iter().map(Value::boxed).collect();
-            return Ok(Value::new(Expr::Array(values), ty));
+            let mut elements = Vec::with_capacity(items.len());
+            let values = items
+                .into_iter()
+                .map(|mut item| {
+                    elements.push(item.literal_value());
+                    item.boxed()
+                })
+                .collect();
+            let mut value = Value::new(Expr::Array(values), ty);
+            value.literal = Some(Literal::Array(elements));
+            return Ok(value);
         }
         if self.take("{") {
             let mut shape = super::interfaces::Record::default();
             let mut fields = Vec::new();
+            let mut members = Vec::new();
             if !self.take("}") {
                 loop {
+                    let key = self.cursor;
                     let token = self.peek();
                     let name = if token.text.starts_with('"') {
                         self.cursor += 1;
@@ -530,7 +313,7 @@ impl<'s> Parser<'s> {
                         self.identifier()?.text.to_owned()
                     };
                     self.expect(":")?;
-                    let field = self.expression(scope, 0)?;
+                    let mut field = self.expression(scope, 0)?;
                     if shape
                         .fields
                         .insert(name.clone(), (field.ty, false))
@@ -538,6 +321,7 @@ impl<'s> Parser<'s> {
                     {
                         return Err(token.error("duplicate object field"));
                     }
+                    members.push((key, field.literal_value()));
                     fields.push((name, field.boxed()));
                     if self.take("}") {
                         break;
@@ -545,10 +329,9 @@ impl<'s> Parser<'s> {
                     self.expect(",")?;
                 }
             }
-            return Ok(Value::new(
-                Expr::Object(fields),
-                self.interfaces.literal(shape),
-            ));
+            let mut value = Value::new(Expr::Object(fields), self.interfaces.literal(shape));
+            value.literal = Some(Literal::Object(members));
+            return Ok(value);
         }
         if token.text.starts_with('\'') {
             self.cursor += 1;
@@ -617,13 +400,52 @@ impl<'s> Parser<'s> {
             } else {
                 Expr::Local(binding.slot)
             };
-            return Ok(Value::new(expr, binding.ty));
+            if let Type::Optional(inner) = binding.ty {
+                if !global && scope.present(binding.slot) {
+                    let ty = inner.ty();
+                    return Ok(Value::new(Expr::UnboxValue(ty, Box::new(expr)), ty));
+                }
+            }
+            let ty = self
+                .successful
+                .iter()
+                .rev()
+                .find(|(offset, _)| *offset == binding.declaration)
+                .map_or(binding.ty, |(_, ty)| *ty);
+            return Ok(Value::new(expr, ty));
         }
-        self.reference_function(name);
         if self.current_closure == Some(name.text) {
             return Ok(Value::new(Expr::SelfClosure, Type::Any));
         }
-        if self.peek().text == "." {
+        let bundled = self.bundled.get(name.text).copied();
+        if bundled.is_none() {
+            self.reference_function(name);
+        }
+        let mut builtin_at = name;
+        if let Some(namespace) = bundled {
+            if !self.take(".") {
+                return Err(name.coded("K4004", "expected a bundled namespace member"));
+            }
+            let member = self.identifier()?;
+            let canonical =
+                super::builtins::bundled_member(namespace, member.text).ok_or_else(|| {
+                    member.coded(
+                        "KSEM2404",
+                        format!(
+                            "bundled library 'std::{namespace}' has no member '{}'",
+                            member.text
+                        ),
+                    )
+                })?;
+            if self.peek().text == "=" {
+                return Err(member.coded("K4003", "cannot assign to an imported binding"));
+            }
+            builtin_at = member;
+            name = Token {
+                text: canonical,
+                ..member
+            };
+        } else if self.peek().text == "." {
             self.cursor += 1;
             let member = self.identifier()?;
             if let Some(&id) = self.enums.names.get(name.text) {
@@ -633,15 +455,22 @@ impl<'s> Parser<'s> {
                 let value = self.static_member(id, member, scope)?;
                 return Ok(value.at(self.site_id(self.previous())));
             }
-            name.text = crate::namespaces::resolve(name.text, member.text)
+            builtin_at = member;
+            name.text = super::builtins::namespace_builtin(name.text, member.text)
                 .ok_or_else(|| member.coded("KSEM2404", "unknown builtin namespace member"))?;
         }
         if self.take("(") {
             let args = self.arguments(scope, ")")?;
-            let call = self.call(name, args)?;
+            let call = if bundled.is_some()
+                || super::builtins::uses_argument_spans(name.text) && builtin_at.text != name.text
+            {
+                self.call_builtin_at(name, args, builtin_at)?
+            } else {
+                self.call(name, args)?
+            };
             return Ok(call.at(self.site_id(self.previous())));
         }
-        if let Some((id, signature)) = self.function_id(name.text) {
+        if let Some((id, signature)) = self.function_id(name.text).filter(|_| bundled.is_none()) {
             return Ok(Value::new(Expr::Function(id), Type::Func(signature)));
         }
         if let Some((id, sig)) = self.builtin_values.get(name.text).copied() {
@@ -650,12 +479,19 @@ impl<'s> Parser<'s> {
         if let Some((runtime, params, result)) = super::builtins::signature(name.text, 0) {
             // Builtin values carry the same stable function identity and checked
             // signature as a named function. Overloads require a direct call.
-            if (1..=4).any(|arity| {
-                super::builtins::signature(name.text, arity) != Some((runtime, params, result))
-            }) {
-                return Err(
-                    name.error("overloaded builtin value requires an explicit function wrapper")
-                );
+            if super::builtins::math_overload(name.text).is_some()
+                || (1..=4).any(|arity| {
+                    super::builtins::signature(name.text, arity) != Some((runtime, params, result))
+                })
+            {
+                return Err(if bundled.is_some()
+                    || super::builtins::math_overload(name.text).is_some()
+                {
+                    builtin_at
+                } else {
+                    name
+                }
+                .error("overloaded builtin value requires an explicit function wrapper"));
             }
             let body = Expr::Builtin(
                 super::Builtin { runtime, result },
@@ -687,16 +523,14 @@ impl<'s> Parser<'s> {
         let mut args = Vec::new();
         if !self.take(end) {
             loop {
-                let start = self.cursor;
-                let mut value = self.expression(scope, 0)?;
-                value.argument_start = start;
-                args.push(value);
+                args.push(self.expression(scope, 0)?);
                 if self.take(end) {
                     break;
                 }
                 self.expect(",")?;
             }
         }
+        scope.after_call();
         Ok(args)
     }
 
@@ -710,33 +544,24 @@ impl<'s> Parser<'s> {
             .ok_or_else(|| member.error("unknown array method"))?;
         let receiver_ty = receiver.ty;
         let mut values = vec![receiver];
-        let mut result_ty = None;
-        for (index, arg) in args.into_iter().enumerate() {
-            if index == 0 && member.text == "map" {
-                if let Type::Func(id) = arg.ty {
-                    if let Some((_, result)) = self.contracts.signatures.get(id) {
-                        result_ty = Some(self.contracts.list(*result));
-                    }
-                }
-            }
-            values.push(arg);
-        }
-        if matches!(
+        values.extend(args);
+        let preserves_receiver = matches!(
             member.text,
-            "push" | "setAt" | "reverse" | "clear" | "filter" | "slice"
-        ) || member.text == "concat" && values.iter().all(|value| value.ty == receiver_ty)
-        {
-            result_ty = Some(receiver_ty);
-        }
-        let mut call = self.call_builtin(
+            "push" | "setAt" | "reverse" | "clear" | "slice"
+        ) || member.text == "concat"
+            && values.iter().all(|value| value.ty == receiver_ty);
+        // The internal callee can be longer than the source member. Keep the
+        // original token for diagnostics even for zero-argument calls.
+        let mut call = self.call_builtin_at(
             Token {
                 text: canonical,
                 ..member
             },
             values,
+            member,
         )?;
-        if let Some(ty) = result_ty {
-            call.ty = ty;
+        if preserves_receiver {
+            call.ty = receiver_ty;
         }
         Ok(call)
     }
@@ -788,9 +613,31 @@ impl<'s> Parser<'s> {
                         .map(|&sig| Type::Func(sig))
                         .or_else(|| record.fields.get(member.text).map(|(t, _)| *t))
                         .ok_or_else(|| member.error("unknown object member"))?;
-                    let expr = Expr::Member(Box::new(value.expr), member.text.to_owned());
-                    let mut result = self.checked_read(expr, ty, member);
+                    let optional = record
+                        .fields
+                        .get(member.text)
+                        .is_some_and(|(_, optional)| *optional);
+                    let (expr, read_ty) = if optional {
+                        (
+                            Expr::OptionalMember(Box::new(value.expr), member.text.to_owned()),
+                            self.contracts.nullable(ty),
+                        )
+                    } else {
+                        (
+                            Expr::Member(Box::new(value.expr), member.text.to_owned()),
+                            ty,
+                        )
+                    };
+                    let mut result = Value::new(
+                        if !read_ty.dynamic() || optional && matches!(read_ty, Type::Optional(_)) {
+                            Expr::UnboxValue(read_ty, Box::new(expr))
+                        } else {
+                            expr
+                        },
+                        read_ty,
+                    );
                     result.method = record.methods.contains_key(member.text);
+                    result.field_type = Some(ty);
                     value = result.at(self.site_id(member));
                     continue;
                 }
@@ -806,46 +653,7 @@ impl<'s> Parser<'s> {
                 )
                 .at(self.site_id(member));
             } else if self.take("[") {
-                let token = self.peek();
-                let key = self.expression(scope, 0)?;
-                let index = match value.ty {
-                    Type::Bytes | Type::Array | Type::List(_) => key
-                        .require(Type::Int, token)
-                        .map_err(|e| e.with_code("KSEM2403"))?,
-                    Type::Object | Type::Record(_) => key
-                        .require(Type::Text, token)
-                        .map_err(|e| e.with_code("KSEM2403"))?,
-                    Type::Any => key.boxed(),
-                    _ => {
-                        return Err(token.coded("KSEM2402", "indexing requires an array or object"))
-                    }
-                };
-                self.expect("]")?;
-                if value.ty == Type::Bytes {
-                    if self.peek().text == "=" {
-                        return Err(token.coded("KSEM1505", "bytes are immutable"));
-                    }
-                    let byte = Type::Narrow(super::scope::Width::parse("u8").unwrap());
-                    let read = Expr::Index(Box::new(value.expr), Box::new(index), false);
-                    value = Value::new(Expr::UnboxValue(byte, Box::new(read)), byte)
-                        .at(self.site_id(token));
-                    continue;
-                }
-                let array = matches!(value.ty, Type::Array | Type::List(_));
-                let expr = Expr::Index(Box::new(value.expr), Box::new(index), array);
-                let element = match value.ty {
-                    Type::List(id) => Some(self.contracts.elements[id]),
-                    Type::Record(id) => self.interfaces.records[id]
-                        .indexes
-                        .first()
-                        .map(|&(_, ty)| ty),
-                    _ => None,
-                };
-                if let Some(ty) = element {
-                    value = self.checked_read(expr, ty, token);
-                } else {
-                    value = Value::new(expr, Type::Any);
-                }
+                value = self.subscript(value, scope)?;
                 value = value.at(self.site_id(self.previous()));
             } else if self.take("(") {
                 let at = self.peek();
@@ -861,9 +669,14 @@ impl<'s> Parser<'s> {
                         }
                         let args = args
                             .into_iter()
-                            .zip(sig.0.iter())
+                            .zip(&sig.0)
                             .map(|(v, ty)| {
-                                Ok(Value::new(self.coerce_argument(v, *ty)?, *ty).boxed())
+                                Ok(Value::new(
+                                    self.coerce_argument(v, *ty)
+                                        .map_err(|e| e.with_code("KSEM1202"))?,
+                                    *ty,
+                                )
+                                .boxed())
                             })
                             .collect::<Result<_, Diagnostic>>()?;
                         (sig.1, args)
@@ -886,3 +699,5 @@ impl<'s> Parser<'s> {
         }
     }
 }
+
+mod operators;

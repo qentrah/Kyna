@@ -1,6 +1,4 @@
-include http;
 import { HealthStatus } from "../types/health.t.ky";
-
 export fn show(request: object): object {
     const health: HealthStatus = { status: "ok" };
     return http.json(health);

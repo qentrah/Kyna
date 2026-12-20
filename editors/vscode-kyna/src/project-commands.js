@@ -2,51 +2,69 @@
 const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
-const childProcess = require('node:child_process');
 const { executable } = require('./cli');
 const { findProjectRoot, resolveProjectRoot, projectDocument } = require('./project-context');
-function projectRuns(root) {
-  return vscode.tasks.taskExecutions.filter(({task}) => task.definition.type === 'kyna'
-    && task.definition.project === root && ['run', 'dev'].includes(task.definition.command));
-}
-
-async function stopProject(resource) {
-  const root = await resolveProjectRoot(resource);
-  if (root) for (const execution of projectRuns(root)) execution.terminate();
-}
-
-async function generateIcons(resource) {
-  const root = await resolveProjectRoot(resource);
-  if (!root) return;
-  const scope = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
-  if (!scope) return vscode.window.showWarningMessage('Open the project as a workspace to apply Kyna icons.');
-  await vscode.workspace.getConfiguration('workbench').update('iconTheme', 'kyna-project',
-    vscode.ConfigurationTarget.Workspace);
-}
+const { stopProjectShells } = require('./project-shells');
+const pendingLaunches = new Map();
 
 async function runProjectTask(command, resource) {
   const root = await resolveProjectRoot(resource);
   if (!root) return;
-  if (!await vscode.workspace.saveAll(false)) return;
+  const previous = pendingLaunches.get(root) || Promise.resolve();
+  const launch = previous.catch(() => {}).then(() => launchProject(command, root));
+  pendingLaunches.set(root, launch);
+  try { await launch; }
+  finally { if (pendingLaunches.get(root) === launch) pendingLaunches.delete(root); }
+}
+
+async function launchProject(command, root) {
+  if (command !== 'stop' && !await vscode.workspace.saveAll(false)) {
+    vscode.window.showErrorMessage('Kyna could not save the project. Save your changes and run again.');
+    return;
+  }
+  if (command !== 'install') {
+    const running = vscode.tasks.taskExecutions.filter(({ task }) =>
+      task.definition.type === 'kyna' && ['run', 'dev'].includes(task.definition.command) &&
+      (task.definition.project === root || (!task.definition.project && task.execution?.options?.cwd &&
+        findProjectRoot(task.execution.options.cwd) === root)));
+    const stoppedShell = await stopProjectShells(root);
+    if (command === 'stop' && !running.length && !stoppedShell) {
+      vscode.window.setStatusBarMessage('No Kyna project task is running', 4000);
+      return;
+    }
+    await Promise.all(running.map(execution => new Promise(resolve => {
+      const listener = vscode.tasks.onDidEndTask(event => {
+        if (event.execution !== execution) return;
+        listener.dispose();
+        resolve();
+      });
+      execution.terminate();
+    })));
+    if (command === 'stop' || (command === 'dev' && running.some(e => e.task.definition.command === 'dev'))) return;
+  }
   const labels = {
     run: 'Kyna Project · Run',
     dev: 'Kyna Project · Watch & Restart',
     install: 'Kyna Project · Install Dependencies'
   };
   const name = labels[command] || `Kyna ${command}`;
-  if (command !== 'install') for (const execution of projectRuns(root)) execution.terminate();
   const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
+  const npm = command !== 'install' && vscode.workspace.isTrusted &&
+    vscode.workspace.getConfiguration('kyna', vscode.Uri.file(root)).get('useNpmScripts') === true;
+  const execution = npm
+    ? new vscode.ProcessExecution(process.platform === 'win32' ? 'cmd.exe' : 'npm',
+      [...(process.platform === 'win32' ? ['/d', '/c', 'npm'] : []), ...(command === 'dev' ? ['run', 'dev'] : ['start'])], { cwd: root })
+    : new vscode.ProcessExecution(executable(projectDocument(root)),
+      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root });
   const task = new vscode.Task(
     { type: 'kyna', command, project: root },
     folder || vscode.TaskScope.Workspace,
     name,
     'Kyna',
-    new vscode.ProcessExecution(executable(projectDocument(root)),
-      command === 'run' ? [command, '--color', 'always'] : [command], { cwd: root }),
+    execution,
     ['$kyna']
   );
   task.presentationOptions = {
-    echo: false,
     reveal: vscode.TaskRevealKind.Always,
     panel: vscode.TaskPanelKind.Dedicated,
     clear: command !== 'dev',
@@ -69,32 +87,12 @@ async function openProjectFile(fileName, line = 0) {
   await vscode.window.showTextDocument(document, { selection: new vscode.Range(position, position) });
 }
 
-async function openRouteHandler(item) {
-  const route = item?.route || item;
-  if (!route?.file) return;
-  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(route.file));
-  const pattern = new RegExp('\\b(?:fn|func)\\s+' + route.handler + '\\s*\\(');
-  const offset = document.getText().search(pattern);
-  const position = document.positionAt(Math.max(0, offset));
-  await vscode.window.showTextDocument(document, {selection:new vscode.Range(position, position)});
-}
-
 function readServerAddress(root) {
-  let source = '';
-  try { source = fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'); } catch (_) { /* defaults */ }
-  const configuredHost = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-  const host = configuredHost === '0.0.0.0' || configuredHost === '::' ? '127.0.0.1' : configuredHost;
-  const port = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
-  return { host, port };
-}
-
-async function openRequest(resource) {
-  const route = resource?.route || (resource?.registryFile ? resource : { path: '/' });
-  const root = route.registryFile ? path.resolve(path.dirname(route.registryFile), '../..')
-    : await resolveProjectRoot(resource?.root ? vscode.Uri.file(resource.root) : resource);
-  if (!root) return;
-  const { host, port } = readServerAddress(root);
-  require('./api-client').openApiClient(`http://${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`, route);
+  const manifest = require('smol-toml').parse(fs.readFileSync(path.join(root, 'kyna.toml'), 'utf8'));
+  const configuredHost = manifest.server?.host ?? '127.0.0.1';
+  const host = configuredHost === '0.0.0.0' ? '127.0.0.1' : configuredHost === '::' ? '::1' : configuredHost;
+  const port = manifest.server?.port ?? 3000;
+  return { host, port, hasServer: manifest.server !== undefined || manifest.project?.template === 'backend' };
 }
 
 async function openRouteEndpoint(routeOrResource) {
@@ -114,7 +112,7 @@ async function openRouteEndpoint(routeOrResource) {
     endpointPath = endpointPath.replace(`:${parameter}`, encodeURIComponent(value));
   }
   const { host, port } = readServerAddress(root);
-  await vscode.commands.executeCommand('simpleBrowser.show', `http://${host}:${port}${endpointPath}`);
+  await vscode.commands.executeCommand('simpleBrowser.show', `http://${host.includes(':') ? `[${host}]` : host}:${port}${endpointPath}`);
 }
 
 function validateRoutePath(value) {
@@ -174,7 +172,7 @@ async function generateRoute(resource) {
     validateInput: validateRoutePath
   });
   if (!routePath) return;
-  if (!await vscode.workspace.saveAll(false)) return;
+  await vscode.workspace.saveAll(false);
   await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
     title: `Generating ${method} ${routePath}`,
@@ -209,10 +207,8 @@ async function configureProject(resource) {
   const uri = vscode.Uri.file(path.join(root, 'kyna.toml'));
   const document = await vscode.workspace.openTextDocument(uri);
   const source = document.getText();
-  const section = /^\s*\[server\][^\n]*\n([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(source);
-  const body = section?.[1] || '';
-  const currentHost = body.match(/^\s*host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
-  const currentPort = body.match(/^\s*port\s*=\s*(\d+)/m)?.[1] || '3000';
+  const currentHost = source.match(/^host\s*=\s*"([^"]+)"/m)?.[1] || '127.0.0.1';
+  const currentPort = source.match(/^port\s*=\s*(\d+)/m)?.[1] || '3000';
   const host = await vscode.window.showInputBox({ title: 'Kyna Backend Host', value: currentHost });
   if (!host) return;
   const port = await vscode.window.showInputBox({
@@ -221,22 +217,20 @@ async function configureProject(resource) {
       ? undefined : 'Enter a port from 1 to 65535.'
   });
   if (!port) return;
-  const newline = source.includes('\r\n') ? '\r\n' : '\n';
-  let settings = body;
-  for (const [key, value] of [['host', JSON.stringify(host)], ['port', port]]) {
-    const field = new RegExp('^([ \\t]*' + key + '[ \\t]*=[ \\t]*)(?:"[^"]*"|[^#\\s]+)', 'm');
-    if (field.test(settings)) settings = settings.replace(field, (_, prefix) => prefix + value);
-    else settings = key + ' = ' + value + newline + settings;
+  let updated = source;
+  if (/^\[server\]/m.test(updated)) {
+    updated = updated.replace(/^host\s*=\s*"[^"]*"/m, `host = "${host.replace(/"/g, '')}"`);
+    updated = updated.replace(/^port\s*=\s*\d+/m, `port = ${port}`);
+  } else {
+    updated += `\n[server]\nhost = "${host.replace(/"/g, '')}"\nport = ${port}\n`;
   }
-  const updated = section
-    ? source.slice(0, section.index + section[0].length - body.length) + settings + source.slice(section.index + section[0].length)
-    : source.trimEnd() + newline + newline + '[server]' + newline + settings;
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(source.length)), updated);
-  if (!await vscode.workspace.applyEdit(edit) || !await document.save()) return;
+  await vscode.workspace.applyEdit(edit);
+  await document.save();
   vscode.window.showInformationMessage(
     `Kyna backend configured for http://${host}:${port}. kyna.toml now controls Run, Serve, and Dev.`);
 }
 
 
-module.exports = { projectRuns, stopProject, generateIcons, openRouteHandler, openRequest, runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };
+module.exports = { readServerAddress, runProjectTask, openManifest, openProjectFile, openRouteEndpoint, generateRoute, configureProject };

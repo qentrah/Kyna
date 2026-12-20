@@ -1,53 +1,44 @@
-use super::ModuleError;
-use crate::{Diagnostic, SourceToken};
+use super::ModuleReport;
+use crate::{DiagnosticReport, SourceToken};
 use std::path::PathBuf;
 
-struct Origin {
-    offset: usize,
-    module: usize,
-    start: usize,
-    end: usize,
-    line: usize,
-    column: usize,
-}
+pub(super) const ENTRY_PREFIX: &str = "__ky_module_0_";
+
+mod origin;
+use origin::Origin;
+
 #[derive(Default)]
 pub(super) struct Sources {
     pub(super) code: String,
     pub(super) files: Vec<PathBuf>,
     origins: Vec<Origin>,
-    members: Option<std::collections::HashMap<usize, Member>>,
-}
-
-// A qualified name is lowered to one symbol. Preserve the member's location
-// for hovers while keeping the existing diagnostic anchor on the namespace.
-pub(super) struct Member {
-    pub offset: usize,
-    pub length: usize,
-    pub lines: usize,
-    pub column: usize,
+    pub(super) file_starts: Vec<usize>,
 }
 
 impl Sources {
-    pub(super) fn track_members(&mut self) {
-        self.members = Some(Default::default());
+    pub(super) fn dependency_end(&self) -> usize {
+        self.origins
+            .iter()
+            .find(|o| o.module == 0)
+            .map_or(self.code.len(), |o| o.offset)
+    }
+    pub(super) fn has_entry_code(&self) -> bool {
+        self.origins
+            .iter()
+            .any(|o| o.module == 0 && o.start < o.end)
+    }
+    pub(super) fn origin_count(&self) -> usize {
+        self.origins.len()
     }
 
-    pub(super) fn member(&mut self, base: SourceToken<'_>, name: SourceToken<'_>) {
-        if let Some(members) = &mut self.members {
-            members.insert(
-                self.code.len(),
-                Member {
-                    offset: name.offset - base.offset,
-                    length: name.text.len(),
-                    lines: name.line - base.line,
-                    column: name.column,
-                },
-            );
+    pub(super) fn mark_files(&mut self, first: usize, offsets: impl Iterator<Item = usize>) {
+        let origins = &self.origins[first..];
+        for start in offsets {
+            let index = origins.partition_point(|origin| origin.start < start);
+            if let Some(origin) = origins.get(index) {
+                self.file_starts.push(origin.offset);
+            }
         }
-    }
-
-    pub(super) fn member_at(&self, offset: usize) -> Option<&Member> {
-        self.members.as_ref()?.get(&offset)
     }
 
     pub(super) fn token(&mut self, module: usize, t: SourceToken<'_>, spelling: &str) {
@@ -62,48 +53,51 @@ impl Sources {
         self.code.push_str(spelling);
         self.code.push(' ');
     }
-    // Each linked unit ends with an empty EOF token. In an import-only
-    // submission, the previous token is the dependency's EOF. Never insert a
-    // REPL semicolon there or attribute the dependency's error to the prompt.
-    pub(super) fn has_entry_code(&self) -> bool {
-        self.origins
-            .iter()
-            .rev()
-            .nth(1)
-            .is_some_and(|o| o.module == 0)
+    pub(super) fn module_at(&self, at: usize) -> (&std::path::Path, usize) {
+        let origin = origin::lookup(&self.origins, at);
+        (&self.files[origin.module], origin.start)
     }
 
-    pub(super) fn module_at(&self, at: usize) -> (&std::path::Path, usize) {
-        let i = self
-            .origins
-            .partition_point(|origin| origin.offset <= at)
-            .saturating_sub(1);
-        (&self.files[self.origins[i].module], self.origins[i].start)
+    pub(super) fn map_location(
+        &self,
+        site: &mut kyna_compiler::SourceLocation,
+    ) -> &std::path::Path {
+        let at = origin::lookup(&self.origins, site.start);
+        site.start = at.start;
+        site.end = at.end;
+        site.line = at.line;
+        site.column = at.column;
+        &self.files[at.module]
     }
-    pub(super) fn map(&self, d: Diagnostic) -> ModuleError {
-        let i = self
-            .origins
-            .partition_point(|origin| origin.offset <= d.start)
-            .saturating_sub(1);
-        let at = &self.origins[i];
-        let at = if i > 0 && at.module == 0 && at.start == at.end && !self.has_entry_code() {
-            &self.origins[i - 1]
+
+    pub(super) fn map(&self, mut d: DiagnosticReport) -> ModuleReport {
+        let (at, last) = origin::span(&self.origins, d.start, d.end);
+        let prefix = if at.module == 0 {
+            ENTRY_PREFIX.to_owned()
         } else {
-            at
+            format!(
+                "__ky_module_m{:032x}_",
+                super::cache::module_key(&self.files[at.module])
+            )
         };
-        ModuleError {
+        if d.message.contains(&prefix) {
+            d.message = d.message.replace(&prefix, "");
+        }
+        if let Some(binding) = &mut d.binding_origin {
+            if binding.file != "<repl history>" {
+                binding.file = self.map_location(binding).to_string_lossy().into_owned();
+            }
+        }
+        d.start = at.start;
+        d.end = last.end;
+        d.line = at.line;
+        d.column = at.column;
+        ModuleReport {
             file: self.files[at.module].clone(),
             code: d.code,
-            end_line: at.line,
-            end_column: at.column + at.end - at.start,
-            diagnostic: Box::new(Diagnostic {
-                code: d.code,
-                message: d.message,
-                start: at.start,
-                end: at.end,
-                line: at.line,
-                column: at.column,
-            }),
+            end_line: last.line,
+            end_column: last.column + last.end - last.start,
+            diagnostic: Box::new(d),
         }
     }
 }
@@ -111,11 +105,10 @@ impl Sources {
 impl Sources {
     pub(super) fn entry_declarations(
         &self,
-        source: &str,
+        tokens: &[SourceToken<'_>],
         checked: &[kyna_compiler::Declaration],
     ) -> Vec<kyna_compiler::Declaration> {
         use kyna_compiler::Declaration;
-        let tokens = crate::tokenize(source);
         let mut result = Vec::new();
         for d in checked {
             let Ok(i) = self.origins.binary_search_by_key(&d.offset, |o| o.offset) else {
@@ -134,11 +127,7 @@ impl Sources {
                 1
             };
             result.push(Declaration {
-                name: d
-                    .name
-                    .strip_prefix("__ky_module_0_")
-                    .unwrap_or(&d.name)
-                    .into(),
+                name: d.name.strip_prefix(ENTRY_PREFIX).unwrap_or(&d.name).into(),
                 exported: t
                     .checked_sub(decoration)
                     .is_some_and(|i| tokens[i].text == "export"),
@@ -154,12 +143,11 @@ impl Sources {
         for (i, t) in tokens
             .iter()
             .enumerate()
-            .filter(|(i, _)| super::imports::starts(&tokens, *i))
+            .filter(|(i, _)| super::imports::starts(tokens, *i))
         {
-            if let Ok(import) = super::imports::parse(&tokens, i, false) {
+            if let Ok(import) = super::imports::parse(tokens, i) {
                 let name = match import.names {
-                    super::imports::Imported::Namespace(alias)
-                    | super::imports::Imported::Builtin(alias) => alias,
+                    super::imports::Imported::Namespace(alias) => alias,
                     _ => "",
                 };
                 result.push(Declaration {

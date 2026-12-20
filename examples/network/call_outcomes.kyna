@@ -1,0 +1,41 @@
+# Run with the loopback fixture described in docs/call-outcomes.md.
+use std::http;
+
+const options = { timeout: 1000 } ;
+
+fn lookup(url: str): object {
+    const request = http.tryFetch(url, options);
+    if (request.error != null) {
+        return { ok: false, stage: "transport", error: request.error } ;
+    }
+    const response = request.response;
+    if (response.status == 404) {
+        return { ok: true, user: null } ;
+    }
+    if (! response.ok) {
+        return { ok: false, stage: "status", error: { code: "HTTP_STATUS", status: response.status } } ;
+    }
+    try {
+        return { ok: true, user: response.json() } ;
+    } catch (failure) {
+        return { ok: false, stage: "decode", error: failure } ;
+    }
+}
+
+const url: str = processEnv("KYNA_OUTCOME_URL");
+const mode = processEnv("KYNA_OUTCOME_MODE");
+if (mode == "unchecked") {
+    print(fetch(url, options).json().name);
+} else if (mode == "discarded") {
+    http.tryFetch(url, options);
+    print("continued");
+} else {
+    const outcome = lookup(url);
+    if (! outcome.ok) {
+        print(outcome.stage, outcome.error.code);
+    } else if (outcome.user == null) {
+        print("user absent");
+    } else {
+        print(outcome.user.name);
+    }
+}

@@ -11,8 +11,12 @@ import sys
 
 # Native calls and subscripts report the closing delimiter, arithmetic reports the operator.
 EXPECTED = {
+    "abs_overflow.kyna": ("KRT2204", 1, 40, ")"),
+    "clamp_nan.kyna": ("KRT2205", 1, 43, ")"),
+    "clamp_reversed.kyna": ("KRT2205", 1, 25, ")"),
     "array_out_of_bounds.kyna": ("KRT2104", 1, 21, "]"),
     "cyclic_json.kyna": ("K5101", 3, 35, ")"),
+    "direct_fetch_text.kyna": ("KNET2001", 1, 31, ")"),
     "division_by_zero.kyna": ("KRT2201", 1, 17, "/"),
     "empty_replace_needle.kyna": ("KTEXT2003", 1, 40, ")"),
     "empty_split_separator.kyna": ("KTEXT2004", 1, 33, ")"),
@@ -24,10 +28,12 @@ EXPECTED = {
     "invalid_json.kyna": ("K5100", 1, 38, ")"),
     "invalid_json_file.kyna": ("K5100", 7, 5, "throw"),
     "invalid_toml.kyna": ("KFORMAT1001", 1, 38, ")"),
+    "invalid_unicode_scalar.kyna": ("KTEXT2005", 1, 31, ")"),
     "invalid_xml.kyna": ("KFORMAT1101", 1, 34, ")"),
     "missing_file.kyna": ("KFS2001", 1, 71, ")"),
     "negative_sleep.kyna": ("KTIME2002", 1, 9, ")"),
     "remainder_by_zero.kyna": ("KRT2201", 1, 17, "%"),
+    "text_index_out_of_bounds.kyna": ("KTEXT2006", 1, 30, ")"),
     "text_slice_out_of_bounds.kyna": ("KTEXT2002", 1, 36, ")"),
     "write_missing_parent.kyna": ("KFS2002", 1, 76, ")"),
 }
