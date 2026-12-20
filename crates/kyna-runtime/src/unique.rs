@@ -1,19 +1,23 @@
 fn unique_keys<'a, K: Copy + Eq + std::hash::Hash>(
     values: &'a VecDeque<Value>,
+    scan_prefix: bool,
     key: impl Fn(&'a Value) -> Option<K>,
 ) -> Option<Vec<Value>> {
     const SMALL: usize = 8;
-    let first = values.front()?;
+    let mut items = values.iter();
+    let first = items.next()?;
     let mut small = [key(first)?; SMALL];
-    // Scan contiguous queue segments directly for a single distinct key.
-    let (front, back) = values.as_slices();
-    let differs = |v: &'a Value| key(v) != Some(small[0]);
-    let start = front.iter().position(differs)
-        .or_else(|| back.iter().position(differs).map(|i| i + front.len()));
-    let Some(start) = start else {
-        return Some(vec![first.clone()]);
-    };
-    let mut items = values.range(start..);
+    if scan_prefix {
+        // Scan contiguous queue segments directly for a single distinct key.
+        let (front, back) = values.as_slices();
+        let differs = |v: &'a Value| key(v) != Some(small[0]);
+        let start = front.iter().position(differs)
+            .or_else(|| back.iter().position(differs).map(|i| i + front.len()));
+        let Some(start) = start else {
+            return Some(vec![first.clone()]);
+        };
+        items = values.range(start..);
+    }
     let mut out = Vec::with_capacity(values.len().min(16));
     out.push(first.clone());
     // Repeated runs of the same keys often follow first-seen order.
@@ -61,11 +65,11 @@ pub fn unique(a: Array) -> Array {
     let values = a.0.borrow();
     if values.len() >= 16 {
         let distinct = match values.front() {
-            Some(Value::Int(_)) => unique_keys(&values, |v| match v {
+            Some(Value::Int(_)) => unique_keys(&values, false, |v| match v {
                 Value::Int(n) => Some(*n),
                 _ => None,
             }),
-            Some(Value::Text(_)) => unique_keys(&values, |v| match v {
+            Some(Value::Text(_)) => unique_keys(&values, true, |v| match v {
                 Value::Text(s) => Some(s.as_ref()),
                 _ => None,
             }),

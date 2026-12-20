@@ -175,3 +175,19 @@ try { print(len(textLower(textSlice("a", 3)))); } catch(e) { print(e.code); }
 KTEXT2002",
     );
 }
+
+#[test]
+fn array_handles_observe_resize_and_preserve_argument_order() {
+    check_both(
+        r#"var current:array<int> = [1];
+const original = current;
+fn replaceQueue():int { current = [9]; return 2; }
+fn sizes(a:array<int>, b:array<int>):void { print(len(a)); push(b, 3); print(len(a)); }
+push(current, replaceQueue());
+print(original, current);
+sizes(original, original);
+print(unique([0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,4]));
+"#,
+        "[1, 2] [9]\n2\n3\n[0, 1, 2, 3, 4]",
+    );
+}

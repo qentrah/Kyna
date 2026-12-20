@@ -277,11 +277,28 @@ pub fn set_index(v: Value, k: Value, new: Value) {
     }
 }
 
+impl Globals {
+    // Clone only the shared handle. Release the borrow before evaluating
+    // any following argument, which may rebind the global.
+    #[inline]
+    pub fn get_array(&self, id: usize) -> Array {
+        if let Some(Some(Value::Array(array))) = self.0.borrow().get(id) {
+            return array.clone();
+        }
+        coerce(self.get(id))
+    }
+}
+
+#[inline]
+pub fn array_len(array: &Array) -> i64 {
+    array.0.borrow().len() as i64
+}
+
 pub fn value_len(v: Value) -> i64 {
     match v {
         Value::Bytes(b) => b.len() as i64,
         Value::Text(t) => text_len(t),
-        Value::Array(a) => a.0.borrow().len() as i64,
+        Value::Array(a) => array_len(&a),
         Value::Object(o) => o.0.borrow().len() as i64,
         _ => fail("KSTD2003", "len requires a string, array, or object"),
     }

@@ -88,6 +88,10 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
         }
         Expr::UnboxValue(ty, e) => {
             if let Expr::Global(id) = e.as_ref() {
+                if matches!(ty, Type::Array | Type::List(_)) {
+                    write!(out, "globals.get_array({id})").unwrap();
+                    return;
+                }
                 if out
                     .private_scalars
                     .get(id)

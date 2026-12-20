@@ -43,6 +43,7 @@ struct Source {
 }
 #[derive(Default)]
 struct Frame {
+    array_params: std::collections::BTreeSet<usize>,
     cached_arrays: std::collections::BTreeSet<usize>,
     cells: std::collections::BTreeSet<usize>,
     loops: Vec<usize>,
@@ -99,6 +100,14 @@ fn emit_function_body(out: &mut Source, f: &Function) {
     writeln!(out, "let _frame=TRACE.then(|| rt::frame({name:?}));").unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
+        array_params: f
+            .params
+            .iter()
+            .enumerate()
+            .filter_map(|(i, ty)| {
+                (matches!(ty, Type::Array | Type::List(_)) && !f.cells.contains(&i)).then_some(i)
+            })
+            .collect(),
         local_arrays: if out.observes_heap {
             Default::default()
         } else {

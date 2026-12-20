@@ -29,6 +29,13 @@ pub(super) fn emit_immediate_len(out: &mut Source, args: &[Expr]) -> bool {
     let [Expr::BoxValue(value)] = args else {
         return false;
     };
+    // Borrow only for this read. An alias can resize the array between calls.
+    if let Expr::Local(slot) = value.as_ref() {
+        if out.frame.array_params.contains(slot) {
+            write!(out, "rt::array_len(&v{slot})").unwrap();
+            return true;
+        }
+    }
     let Expr::At(site, inner) = value.as_ref() else {
         return false;
     };
@@ -62,4 +69,12 @@ fn immediate_lengths_do_not_materialize_text() {
     let source = crate::backend::emit(&program);
     assert_eq!(source.code.matches("rt::text_len(").count(), 2);
     assert!(source.code.contains("rt::text_trim_len("));
+}
+
+#[test]
+fn array_parameter_lengths_borrow_the_current_handle() {
+    let program =
+        crate::frontend::parse("fn size(xs:array<float>):int { return len(xs); }").unwrap();
+    let source = crate::backend::emit(&program);
+    assert!(source.code.contains("rt::array_len(&v0)"));
 }
