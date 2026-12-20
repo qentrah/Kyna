@@ -58,6 +58,17 @@ fn quote_diagnostic(s: &str) -> String {
 pub fn json_diagnostics() -> bool {
     std::env::var_os("KYNA_DIAGNOSTIC_FORMAT").as_deref() == Some(std::ffi::OsStr::new("json"))
 }
+// Keep session allocation and drop glue in the shared runtime. The module
+// frame must outlive the globals so shutdown retains its diagnostic context.
+#[inline(never)]
+pub fn run_module(plain: fn(&Globals), traced: fn(&Globals)) {
+    let trace = json_diagnostics();
+    let _frame = trace.then(|| frame("<module>"));
+    let globals = Globals::default();
+    let entry = if trace { traced } else { plain };
+    entry(&globals);
+}
+
 fn report_error(code: &str, message: &str) -> ! {
     if json_diagnostics() {
         let (site, frames)=CALLS.with_borrow(|calls|{
@@ -78,4 +89,17 @@ fn report_error(code: &str, message: &str) -> ! {
         eprintln!("{code}: {message}");
     }
     std::process::exit(1)
+}
+
+#[test]
+fn each_module_run_owns_fresh_globals_and_balances_frames() {
+    fn check(globals: &Globals) {
+        assert!(globals.0.borrow().is_empty());
+        globals.set(0, Value::Int(42));
+        CALLS.with_borrow(|calls| assert_eq!(calls.len(), usize::from(json_diagnostics())));
+    }
+    for _ in 0..2 {
+        run_module(check, check);
+        CALLS.with_borrow(|calls| assert!(calls.is_empty()));
+    }
 }

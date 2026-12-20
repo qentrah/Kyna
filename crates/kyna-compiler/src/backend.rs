@@ -216,13 +216,8 @@ fn emit_program(program: &Program, library: bool) -> Source {
     if library {
         out.push_str("fn initialize<const TRACE: bool>(globals:&rt::Globals){let depth:usize=0;\n");
     } else {
-        // Select tracing once at process entry so plain-text execution pays no
-        // per-operation stack bookkeeping. Both paths use the same checked IR.
-        out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
-        out.push_str(
-            "fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n",
-        );
-        out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+        out.push_str("fn main() { rt::run_module(run::<false>, run::<true>) }\n");
+        out.push_str("fn run<const TRACE: bool>(globals:&rt::Globals) {\nlet depth:usize=0;\n");
     }
     out.frame = Frame {
         cells: program.cells.clone(),
@@ -313,4 +308,19 @@ impl Source {
         }
         self.push_str("\n}\n");
     }
+}
+
+#[test]
+fn standalone_startup_uses_the_runtime_and_wasm_keeps_host_state() {
+    let program = crate::frontend::parse("var data = []; push(data, 1);").unwrap();
+    let native = emit(&program);
+    assert!(native
+        .code
+        .contains("rt::run_module(run::<false>, run::<true>)"));
+    assert!(!native.code.contains("Globals::default()"));
+    let library = emit_library(&program);
+    assert!(!library.code.contains("rt::run_module("));
+    assert!(library
+        .code
+        .contains("fn initialize<const TRACE: bool>(globals:&rt::Globals)"));
 }
