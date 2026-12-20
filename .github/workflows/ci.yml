@@ -53,11 +53,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
+      - name: Install the standalone WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
       - name: Install WebAssembly test requirements
         if: runner.os == 'Linux'
         run: |
           rustup component add rust-src
-          python3 build_tools/wasm_sysroot.py "$RUNNER_TEMP/kyna-std"
+          # Exercise Cargo with intermediate files outside the target directory.
+          CARGO_BUILD_BUILD_DIR="$RUNNER_TEMP/kyna-std-build" \
+            python3 build_tools/wasm_sysroot.py "$RUNNER_TEMP/kyna-std"
           echo "KYNA_WASM_SYSROOT=$RUNNER_TEMP/kyna-std" >> "$GITHUB_ENV"
           echo "KYNA_REQUIRE_WASM=1" >> "$GITHUB_ENV"
       - name: Install window-test libraries
@@ -65,8 +69,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0 xvfb xauth
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - name: Install the standalone WebAssembly target
-        run: rustup target add wasm32-unknown-unknown
       - name: Test the Rust workspace
         run: cargo test --release --workspace --locked
       - name: Verify architecture rules and isolated hosts and runtime
