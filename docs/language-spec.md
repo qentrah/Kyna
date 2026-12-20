@@ -98,14 +98,7 @@ For runnable examples of array declarations, typed rows, and slicing, see the
 
 ## Functions and control flow
 
-Parameters always have types and calls always use parentheses. Return annotations are optional for safely inferred functions and mandatory contracts when present. `if` requires a parenthesized condition and braced branches and supports `else if` chains. `while`, `for (init; condition; increment)` and `loop (init; condition; increment)` are statements. The counted forms have identical semantics. A `continue` executes the increment before checking the condition again. An initializer binding stays inside the loop. Both semicolons are required even for omitted clauses. A function or method named `for` remains callable. `break` and `continue` may name a loop label. `switch` selects among constant case values: each arm is `case VALUE: { ... }`, the optional `default` arm must come last, and control does not fall through. `await expr` is a unary prefix operator that binds a pending result (currently a synchronous pass-through that lets `await fetch(...)` style code read naturally; see `examples/language/await_and_network.kyna`). `throw value;` raises a typed `Error`; non-Error values become an Error whose `cause` is the original value. `catch (failure)` receives that Error and may inspect `failure.code`, `failure.message`, and `failure.cause`. `finally` runs on normal completion, return, caught failure, and rethrow. VM-generated failures use the same exception path and are catchable. `if` is expression-capable; loops are not.
-
-### Match expressions
-
-A `match` arm has the form `pattern => result;`. A pattern is either `_`
-(the wildcard) or an expression whose type fits the subject type. Numeric
-subject and pattern types may also be compared with one another. An
-expression pattern uses the same equality rules as `==`.
+Parameters always have types and calls always use parentheses. Return annotations are optional for safely inferred functions and mandatory contracts when present. `if` requires a parenthesized condition and braced branches and supports `else if` chains. `while (condition)`, `loop { ... }` and `for (init; condition; step)` are loop statements. `break` and `continue` may name a loop label. `switch` selects among constant case values: each arm is `case VALUE: { ... }`, the optional `default` arm must come last, and control does not fall through. A top-level `async fn` call produces a lazy `Future<T>`. An await or scheduled dispatch runs the body and caches its outcome. Awaiting an ordinary value returns it unchanged. See [typed results and deferred calls](type-system.md#tagged-results-and-deferred-calls). `match` accepts enum variants, literals and `_` arms; arms use `=>` and terminate with `;`. `throw value;` raises a typed `Error`; non-Error values become an Error whose `cause` is the original value. `catch (failure)` receives that Error and may inspect `failure.code`, `failure.message`, and `failure.cause`. `finally` runs on normal completion, return, caught failure, and rethrow. VM-generated failures use the same exception path and are catchable. `if` is expression-capable; loops are not.
 
 `match` evaluates its subject once, then evaluates expression patterns in
 source order until one compares equal to the subject. Only the selected
@@ -163,10 +156,9 @@ An annotated field can omit its initializer. It holds `null` until a
 successful assignment, even if its declared write type is non-nullable.
 The constructor can read that value before assigning the field, and an
 accessible field can still read as `null` after construction if it was
-never assigned. Annotated class field reads are dynamic. A use that
+never assigned. Fields with initializers keep their checked type on reads. An uninitialized field may still produce a dynamic null. A use that
 requires conversion of `null` to a non-nullable type can fail at runtime.
 
-`intf` declares a structural shape. Classes opt in with `implements A, B`; closed object values are checked structurally when used as interface values. Imports create immutable namespaces and expose only declarations explicitly marked `export`. Nested functions are lexical closures: captured bindings remain alive after their declaring call returns, mutable captures are shared by cell, and separate closure factories produce independent state. Traits, generics, richer patterns, and streaming/async networking remain future work.
 
 ### Parameterless void callbacks
 
@@ -177,4 +169,44 @@ const shutdown = () => {
     console.log("Shutting down...");
 };
 shutdown();
+```
+
+`intf` declares a structural shape. Classes opt in with `implements A, B`; closed object values are checked structurally when used as interface values. A top-level `include os;` declares a standard namespace. A local [module](modules.md) can be included by name or path, with an optional `as` alias. Imports create immutable namespaces and expose only declarations explicitly marked `export`. Nested functions are lexical closures: captured bindings remain alive after their declaring call returns, mutable captures are shared by cell, and separate closure factories produce independent state. Interfaces support type parameters. See the [type system](type-system.md) for typed block arrows, callbacks and inherited contracts.
+
+## Numeric operations
+
+`int` and `i64` denote signed 64-bit integers. `float` and `f64` denote
+binary64 values. Integer addition, subtraction, multiplication and negation
+raise catchable `KRT2204` on overflow. Division with `/` produces a float.
+Converting an integer to binary64 can lose precision beyond 53 significant
+bits. `intDiv` truncates toward zero and checks signed overflow. Division
+and remainder by zero raise `KRT2201`.
+
+The [width proposal (#30)](https://github.com/qentrah/Kyna/issues/30)
+defines `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64`.
+`byte` aliases `u8`. Widths below 64 bits use checked integer ranges
+and share the dynamic `int` tag. `u64` retains an unsigned tag and supports
+the full range from zero through 18446744073709551615. Declare a literal
+above the signed maximum with an explicit `u64` destination.
+
+Use matching operand types for fixed-width arithmetic. Overflow and failed
+range conversions raise `KRT2204`. Unsigned negation is a checker error.
+Use `u64(n)`, `i64(n)` or a narrower integer conversion to check a numeric
+value explicitly. Float-to-integer conversions require a finite integral
+value in range. `f32` arithmetic rounds to binary32 and `f64` arithmetic
+uses binary64. Conversion to `f32` can lose precision. A finite value that
+would become infinite raises a range error during explicit conversion.
+
+## Immutable bytes
+
+`utf8Encode(text)` produces immutable `bytes`. `len(b)` counts octets and
+`b[i]` reads a zero-based `u8`. `bytesFromArray` and `bytesToArray` copy
+between immutable storage and a mutable `array<u8>`. `utf8Decode(b)` checks
+the full sequence. Invalid text raises `KTEXT2001` with the byte offset.
+
+```kyna
+const data: bytes = utf8Encode("猫");
+const copy = bytesToArray(data);
+copy[0] = 0;
+print(utf8Decode(data)); # 猫
 ```

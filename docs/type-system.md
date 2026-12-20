@@ -169,3 +169,105 @@ In [the REPL](https://github.com/qentrah/Kyna/issues/127), if an initializer
 throws, enter the corrected declaration again with the same name. Earlier
 completed statements keep their effects. Resubmit any statements that followed
 the failed initializer.
+
+The same lexical capture rules apply to arrows and nested named functions.
+Extracting a bound method such as `const transform = instance.apply;` preserves
+its parameter and return types. A bare `func` annotation accepts a callable
+without specifying its signature. Prefer a typed contract for callbacks.
+Aliases, classes and interfaces share the type namespace.
+
+## Assignment boundaries
+
+- [Union bindings, arguments and returns (#129)](https://github.com/qentrah/Kyna/issues/129)
+  check dynamic inputs against their alternatives. A string entering
+  `int | bool` raises `KRT2200`. When runtime tags cannot establish a contract
+  such as a typed callback signature, the checker rejects the dynamic conversion.
+- [Writable interfaces (#130)](https://github.com/qentrah/Kyna/issues/130)
+  preserve the types of existing fields. A fresh object literal can initialize
+  a `num` field with an integer. An existing object with an inferred `int`
+  field cannot expose that field as writable `num` through a second reference.
+- [Nullable scalars (#131)](https://github.com/qentrah/Kyna/issues/131)
+  accept either spelling, including `int?`, `int | null` and `null | int`.
+  An `int?` or `float?` can widen to `num?`. A nullable source still requires
+  a null check before use as a non-null scalar.
+- A void expression cannot initialize a variable or constant.
+
+## Generic declarations
+
+A top-level function such as `fn first<T>(xs: array<T>): T { return xs[0]; }`
+infers its type arguments from the argument types. Repeated
+uses of the same parameter require the same type. Write an explicit result
+type. A bound such as `T: num` limits the accepted arguments. Generic functions
+require direct calls. Use a typed wrapper to pass one as a callback.
+
+Use `class Box<T>` and `new Box<int>(42)` to specialize instance fields,
+constructors and methods. Provide explicit class type arguments. Generic
+classes currently support instance members and cannot serve as base classes.
+The compiler shares the boxed implementation between specializations.
+Generic aliases such as `type Grid<T> = array<array<T>>;` can be used in
+signatures. The checker substitutes parameters in nested arrays, callbacks,
+futures, unions, generic classes and interfaces. It checks the resulting
+signature at the call site. For example, when passed a `Grid<int>`,
+`fn cell<T>(g: Grid<T>): T { return g[0][0]; }` returns an `int`.
+
+## Tagged results and deferred calls
+
+[The typed results example](../examples/language/typed_results.kyna) combines
+these features in Kyna. Run `ky examples/language/typed_results.kyna`.
+The expected output is `42` followed by `KRT2204`. No external library is
+needed. The Rust frontend checks the program and lowers enum construction
+and matching to objects and branches. The native runtime and interactive
+evaluator share the future and width checks.
+
+Declare closed variants with `enum Reading { Sample(int), Missing }`.
+Construct each variant with parentheses, including `Reading.Missing()`.
+Match arms bind payloads only within the selected arm. Cover every variant
+or finish with `_`. Duplicate or unreachable arms are errors. Declare an
+enum before signatures using it. Patterns currently unpack one level.
+
+A top-level `async fn read(): int` returns `Future<int>` to its caller.
+Calling it evaluates the arguments immediately. The body starts on first
+await or when the session dispatches the scheduled future. Later awaits
+reuse its result or rethrow its error. A self-await raises `KRT2302`.
+Ordinary calls stay synchronous and awaiting an ordinary value returns it.
+
+The scheduler runs cooperatively on the session thread. `schedule(f)`
+enqueues a pending future once and returns the same future. `runNext()`
+dispatches one ready task, in queue order, and returns false for an empty
+queue. `runTasks()` drains the queue. Awaiting a queued future drives the
+queue until that future finishes. A failed scheduled task keeps its error
+for the caller to catch on await.
+
+`delay(ms)` creates a timer with a deadline measured from creation. Other
+ready tasks run while the timer waits. When only timers remain, the scheduler
+waits for the nearest deadline. `cancel(f)` returns true if it cancelled
+a pending, queued or running future. Repeated cancellation and cancellation
+after completion return false. Awaiting a cancelled future raises `KRT2303`.
+
+A running future checks cancellation on scheduler returns, at loop
+checkpoints and before publishing its result. Every 256 loop iterations,
+it offers another ready task a turn. Call `yieldTask()` to do so sooner
+without waiting for an unexpired timer. Nested dispatch uses the session
+stack, so automatic yields are bounded. A blocking host call must return
+before the session can process a cancellation.
+
+Native programs and the REPL can schedule `readFileAsync(path)`,
+`writeFileAsync(path, text)` and `fetchAsync(url, options?)`. The first
+schedule or await submits work to a pool of four workers. Only owned data
+crosses threads. A full or unavailable queue raises `KRT2304` on await.
+Cancellation discards the result. A submitted write or HTTP request can
+still take effect. Existing synchronous calls continue to block.
+
+```kyna
+const a = schedule(readFileAsync("a.txt"));
+const b = schedule(readFileAsync("b.txt"));
+print(await a, await b);
+```
+
+```kyna
+async fn double(n: int): int { return n * 2; }
+const timer = schedule(delay(1000));
+const job = schedule(double(21));
+print(await job);
+print(cancel(timer));
+```

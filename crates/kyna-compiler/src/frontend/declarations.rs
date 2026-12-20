@@ -17,7 +17,10 @@ pub(super) fn declaration(tokens: &[Token<'_>], first_assignment: bool) -> Decla
     let first = tokens[0];
     let second = tokens.get(1).copied().unwrap_or(first);
     let (kind, name, at) = match first.text {
+        "include" if second.kind == "identifier" => ("include", second.text, first),
+        "async" if matches!(second.text, "fn" | "func") => ("function", tokens[2].text, tokens[2]),
         "fn" | "func" => ("function", second.text, second),
+        "enum" => ("enum", second.text, second),
         "class" => ("class", second.text, second),
         "intf" => ("interface", second.text, second),
         "type" => ("type", second.text, second),

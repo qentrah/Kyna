@@ -72,7 +72,7 @@ Additional checked-contract codes:
 | KSEM1507 | incompatible function return type |
 | KSEM1604 | numeric literal outside its representable range |
 | KSEM1505 | incompatible binding or assignment |
-| KSEM1506 | incompatible structural interface field or public method |
+| KSEM1506 | unknown parent interface, conflicting inherited members or an incompatible structural contract |
 | KSEM1601–KSEM1603 | incompatible logical, ordered comparison, or remainder operand |
 | KCLI1001 | invalid CLI usage (exit 2) |
 | KNATIVE1001 | native module loading/registration failed (exit 2) |
@@ -94,3 +94,9 @@ files use bounded temporary source overlays. Checks containing overlays bypass
 persistent export-cache reads and writes, preserving the disk contract cache.
 
 Repository generation uses `KPROJECT1001` for invalid names/remotes or existing directories, `KPROJECT1002` for Git/GitHub CLI failures, and `KPROJECT1003` for file writes. These use exit status 2 and the existing JSON diagnostic schema.
+
+## Identifier type queries
+
+Use `ky check main.kyna --types` for [compiler-resolved identifier hover](https://github.com/qentrah/Kyna/issues/64). On success, stdout contains a `kyna.types/v1` JSON object. Each entry in `identifiers` gives the use's `start` and `end`, its checked `type`, its binding `kind` and a `declaration` with the defining file, byte range, line and column. Byte ranges are zero-based, UTF-8 and end-exclusive. Lines and columns start at one. The CLI returns entry-file identifiers, including references to declarations in dependencies. Existing `--source-name`, `--source-overlay` and `--diagnostic-format json` options also work with this flag.
+
+Rust callers can use `ModuleProgram::check_with_types` once and query `program.type_at(path, byte_offset)` repeatedly, including within loaded modules. Regular checks and builds leave the optional index empty. Source expressions with errors continue to return the usual checker diagnostic.

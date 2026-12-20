@@ -9,16 +9,24 @@ import-list   ::= "import" "{" import-specifier ("," import-specifier)* "}" "fro
 import-specifier ::= IDENT ("as" IDENT)? ;
 import-default   ::= "import" IDENT "from" STRING ";" ;
 import-namespace ::= "import" "*" "as" IDENT "from" STRING ";" ;
-declaration   ::= "export"? ( variable | function | class | interface )
+declaration   ::= "export"? ( variable | function | class | interface | enum | alias )
                 | ("abstract" | "final") class | name-assignment | statement ;
+name-assignment ::= IDENT (":" type)? "=" expression ";" ;
 export-list   ::= "export" "{" IDENT ("," IDENT)* "}" ";" ;
 export-default-var ::= "export" "default" (variable | function | class | interface) ;
 variable      ::= ("var" | "const") IDENT (":" type)? ("=" expression)? ";" ;
-name-assignment ::= IDENT (":" type)? "=" expression ";" ;
-function      ::= "fn" IDENT "(" parameters? ")" (":" type)? block ;
+function      ::= ("fn" | "func") IDENT "(" parameters? ")" (":" type)? block
+                | ("fn" | "func") IDENT generics "(" parameters? ")" ":" type block
+                | "async" ("fn" | "func") IDENT "(" parameters? ")" ":" type block ;
+alias         ::= "type" IDENT generics? "=" type ";" ;
+generics      ::= "<" generic ("," generic)* ">" ;
+generic       ::= IDENT (":" type)? ;
+enum          ::= "enum" IDENT "{" variant ("," variant)* ","? "}" ;
+variant       ::= IDENT ("(" (type ("," type)*)? ")")? ;
+arrow-expr    ::= "(" parameters? ")" (":" type)? "=>" block ;
 parameters    ::= IDENT ":" type ("," IDENT ":" type)* ;
-class         ::= "class" IDENT ("extends" IDENT)? ("implements" type-arg ("," type-arg)*)? "{" class-member* "}" ;
-class-member  ::= modifiers* ("init" | "fn" IDENT) "(" parameters? ")" (":" type)? (block | ";")
+class         ::= "class" IDENT generics? ("extends" IDENT)? ("implements" type-arg ("," type-arg)*)? "{" class-member* "}" ;
+class-member  ::= modifiers* ("init" | ("fn" | "func") IDENT) "(" parameters? ")" (":" type)? (block | ";")
                 | modifiers* IDENT (":" type ("=" expression)? | "=" expression) ";" ;
 interface     ::= "intf" IDENT ("<" type-param ("," type-param)* ">")?
                   ("extends" type-arg ("," type-arg)*)? "{" interface-member* "}" ;

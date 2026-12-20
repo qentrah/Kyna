@@ -32,7 +32,7 @@ fn reject_invalid_abi_and_host_operations_before_publishing() {
         (pure, vec!["value", "value"], "KWASM1001"),
         ("fn memory(): int {return 0;}", vec!["memory"], "KWASM1001"),
         (
-            "fn value(x: str): int { return len(x); }",
+            "fn value(x: array<int>): int { return len(x); }",
             vec!["value"],
             "KWASM1001",
         ),
@@ -62,7 +62,7 @@ fn reject_invalid_abi_and_host_operations_before_publishing() {
         if text.contains("readFile") {
             assert_eq!(d["range"]["start"]["line"], 2);
         }
-        if text.contains("x: str") {
+        if text.contains("x: array<int>") {
             assert_eq!(d["range"]["bytes"]["start"], 3);
         }
         assert_eq!(fs::read(&file).unwrap(), b"keep");

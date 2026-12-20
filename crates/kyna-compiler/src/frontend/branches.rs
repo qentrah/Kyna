@@ -99,6 +99,9 @@ impl<'s> Parser<'s> {
         let subject = self.expression(scope, 0)?;
         self.expect(")")?;
         self.expect("{")?;
+        if let Type::Enum(id) = subject.ty {
+            return self.match_enum(scope, subject, id, start);
+        }
         let slot = self.temp();
         let mut arms = Vec::new();
         let mut default = None;

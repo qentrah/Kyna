@@ -220,6 +220,7 @@ fn object_key(key: Value) -> Text {
 }
 pub fn index(v: Value, k: Value) -> Value {
     match v {
+        Value::Bytes(b) => Value::Int(b[checked_array_slot(integer_array_key(&k),b.len())].into()),
         Value::Array(a) => array_index_value(&a, integer_array_key(&k)),
         Value::Object(o) => {
             let k = object_key(k);
@@ -276,10 +277,28 @@ pub fn set_index(v: Value, k: Value, new: Value) {
     }
 }
 
+impl Globals {
+    // Clone only the shared handle. Release the borrow before evaluating
+    // any following argument, which may rebind the global.
+    #[inline]
+    pub fn get_array(&self, id: usize) -> Array {
+        if let Some(Some(Value::Array(array))) = self.0.borrow().get(id) {
+            return array.clone();
+        }
+        coerce(self.get(id))
+    }
+}
+
+#[inline]
+pub fn array_len(array: &Array) -> i64 {
+    array.0.borrow().len() as i64
+}
+
 pub fn value_len(v: Value) -> i64 {
     match v {
+        Value::Bytes(b) => b.len() as i64,
         Value::Text(t) => text_len(t),
-        Value::Array(a) => a.0.borrow().len() as i64,
+        Value::Array(a) => array_len(&a),
         Value::Object(o) => o.0.borrow().len() as i64,
         _ => fail("KSTD2003", "len requires a string, array, or object"),
     }
@@ -372,65 +391,4 @@ pub fn set_member(v: Value, k: &str, new: Value) {
             &format!("member assignment requires an object, got '{}'", v.name()),
         )
     }
-}
-
-pub fn array_push(a: Array, v: Value) -> Array {
-    a.0.borrow_mut().push_back(v);
-    a
-}
-pub fn array_last(a: Array) -> Value {
-    a.0.borrow().back().cloned().unwrap_or(Value::Null(Null))
-}
-pub fn array_get(a: Array, i: i64) -> Value {
-    usize::try_from(i)
-        .ok()
-        .and_then(|i| a.0.borrow().get(i).cloned())
-        .unwrap_or(Value::Null(Null))
-}
-pub fn array_set(a: Array, i: i64, v: Value) -> Array {
-    let mut data = a.0.borrow_mut();
-    let slot = usize::try_from(i)
-        .ok()
-        .and_then(|i| data.get_mut(i))
-        .unwrap_or_else(|| fail("KRT2104", &format!("array index {i} out of bounds")));
-    *slot = v;
-    drop(data);
-    a
-}
-pub fn array_contains(a: Array, value: Value) -> bool {
-    a.0.borrow().contains(&value)
-}
-pub fn array_index(a: Array, value: Value) -> i64 {
-    a.0.borrow()
-        .iter()
-        .position(|item| item == &value)
-        .map_or(-1, |i| i as i64)
-}
-pub fn array_clear(a: Array) -> Array {
-    a.0.borrow_mut().clear();
-    a
-}
-pub fn array_reverse(a: Array) -> Array {
-    a.0.borrow_mut().make_contiguous().reverse();
-    a
-}
-pub fn array_join(a: Array, sep: Text) -> Text {
-    a.0.borrow()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(&sep)
-        .into()
-}
-pub fn array_join_plain(a: Array) -> Text {
-    array_join(a, "".into())
-}
-pub fn array_concat(args: Vec<Value>) -> Array {
-    let mut items = Vec::new();
-    for v in args {
-        if let Value::Array(a) = v {
-            a.append_to(&mut items);
-        }
-    }
-    array(items)
 }

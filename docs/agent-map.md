@@ -19,7 +19,7 @@ See [the architecture guide](architecture.md) for the replacement procedure.
 | Area | Paths | Responsibility | Check |
 |---|---|---|---|
 | workspace | .gitignore, Cargo.lock, Cargo.toml, LICENSE, Makefile, kyna-stdlib-test.txt, rules.json, containers/, .devcontainer/ | Workspace metadata and reproducible environments | cargo metadata --no-deps --locked --format-version 1 |
-| delivery | .github/, build_tools/, tools/npm-installer/, tools/package-vscode.sh, install.sh, install.ps1 | CI, release archives and installers. Preserve native payloads and checksums. | Verify the affected workflow or installer against a staged archive. |
+| delivery | .github/, build_tools/, tools/npm-installer/, tools/wasm/, tools/package-vscode.sh, install.sh, install.ps1 | CI, release archives and installers. Preserve native payloads and checksums. | Verify the affected workflow or installer against a staged archive. |
 | editor | editors/ | Editor integration through CLI diagnostics and source ranges | npm --prefix editors/vscode-kyna test |
 | examples | examples/, templates/ | Runnable Kyna programs and generated projects | Run ky check and the relevant example or generated project. |
 | tests | tests/ | Regression cases, consumers and architecture checks | Run the fixture through its owning test harness. |
@@ -50,6 +50,7 @@ Retest ky
 | [repl/editor.rs](../crates/ky/src/repl/editor.rs) | — | — |
 | [run_child.rs](../crates/ky/src/run_child.rs) | — | — |
 | [scaffold.rs](../crates/ky/src/scaffold.rs) | — | — |
+| [scaffold/route.rs](../crates/ky/src/scaffold/route.rs) | — | — |
 | [self_manage.rs](../crates/ky/src/self_manage.rs) | — | — |
 | [source_tools.rs](../crates/ky/src/source_tools.rs) | — | — |
 | [source_tools/format.rs](../crates/ky/src/source_tools/format.rs) | — | — |
@@ -89,6 +90,7 @@ Retest kyna-compiler → kyna-sdk → ky
 | [backend.rs](../crates/kyna-compiler/src/backend.rs) | — | — |
 | [backend/expressions.rs](../crates/kyna-compiler/src/backend/expressions.rs) | — | — |
 | [backend/expressions/immediate.rs](../crates/kyna-compiler/src/backend/expressions/immediate.rs) | — | — |
+| [backend/expressions/operators.rs](../crates/kyna-compiler/src/backend/expressions/operators.rs) | — | — |
 | [backend/integers.rs](../crates/kyna-compiler/src/backend/integers.rs) | — | — |
 | [backend/literals.rs](../crates/kyna-compiler/src/backend/literals.rs) | — | — |
 | [backend/local_arrays.rs](../crates/kyna-compiler/src/backend/local_arrays.rs) | — | — |
@@ -98,12 +100,14 @@ Retest kyna-compiler → kyna-sdk → ky
 | [backend/local_arrays/rows.rs](../crates/kyna-compiler/src/backend/local_arrays/rows.rs) | — | — |
 | [backend/local_arrays/scaled_add.rs](../crates/kyna-compiler/src/backend/local_arrays/scaled_add.rs) | — | — |
 | [backend/local_arrays/slices.rs](../crates/kyna-compiler/src/backend/local_arrays/slices.rs) | — | — |
+| [backend/local_arrays/tests.rs](../crates/kyna-compiler/src/backend/local_arrays/tests.rs) | — | — |
 | [backend/local_arrays/windows.rs](../crates/kyna-compiler/src/backend/local_arrays/windows.rs) | — | — |
 | [backend/loop_arrays.rs](../crates/kyna-compiler/src/backend/loop_arrays.rs) | — | — |
 | [backend/native.rs](../crates/kyna-compiler/src/backend/native.rs) | — | — |
 | [backend/native/precompiled.rs](../crates/kyna-compiler/src/backend/native/precompiled.rs) | — | — |
 | [backend/native/toolchain.rs](../crates/kyna-compiler/src/backend/native/toolchain.rs) | — | — |
 | [backend/native/wasm.rs](../crates/kyna-compiler/src/backend/native/wasm.rs) | — | — |
+| [backend/native/wasm/exports.rs](../crates/kyna-compiler/src/backend/native/wasm/exports.rs) | — | — |
 | [backend/native/wasm/validate.rs](../crates/kyna-compiler/src/backend/native/wasm/validate.rs) | — | — |
 | [backend/selection.rs](../crates/kyna-compiler/src/backend/selection.rs) | — | — |
 | [backend/statements.rs](../crates/kyna-compiler/src/backend/statements.rs) | — | — |
@@ -111,18 +115,23 @@ Retest kyna-compiler → kyna-sdk → ky
 | [evaluator.rs](../crates/kyna-compiler/src/evaluator.rs) | — | — |
 | [evaluator/builtins.rs](../crates/kyna-compiler/src/evaluator/builtins.rs) | — | — |
 | [evaluator/expression.rs](../crates/kyna-compiler/src/evaluator/expression.rs) | — | — |
+| [evaluator/tests.rs](../crates/kyna-compiler/src/evaluator/tests.rs) | — | — |
 | [frontend.rs](../crates/kyna-compiler/src/frontend.rs) | — | — |
 | [frontend/branches.rs](../crates/kyna-compiler/src/frontend/branches.rs) | — | — |
 | [frontend/builtins.rs](../crates/kyna-compiler/src/frontend/builtins.rs) | — | — |
 | [frontend/classes.rs](../crates/kyna-compiler/src/frontend/classes.rs) | — | — |
+| [frontend/classes/members.rs](../crates/kyna-compiler/src/frontend/classes/members.rs) | — | — |
 | [frontend/closures.rs](../crates/kyna-compiler/src/frontend/closures.rs) | — | — |
 | [frontend/contracts.rs](../crates/kyna-compiler/src/frontend/contracts.rs) | — | — |
 | [frontend/declarations.rs](../crates/kyna-compiler/src/frontend/declarations.rs) | — | — |
 | [frontend/decoded.rs](../crates/kyna-compiler/src/frontend/decoded.rs) | — | — |
+| [frontend/enums.rs](../crates/kyna-compiler/src/frontend/enums.rs) | — | — |
 | [frontend/expressions.rs](../crates/kyna-compiler/src/frontend/expressions.rs) | — | — |
 | [frontend/expressions/index.rs](../crates/kyna-compiler/src/frontend/expressions/index.rs) | — | — |
+| [frontend/expressions/operators.rs](../crates/kyna-compiler/src/frontend/expressions/operators.rs) | — | — |
 | [frontend/extra_builtins.rs](../crates/kyna-compiler/src/frontend/extra_builtins.rs) | — | — |
 | [frontend/flow.rs](../crates/kyna-compiler/src/frontend/flow.rs) | — | — |
+| [frontend/generics.rs](../crates/kyna-compiler/src/frontend/generics.rs) | — | — |
 | [frontend/inspection.rs](../crates/kyna-compiler/src/frontend/inspection.rs) | — | — |
 | [frontend/interfaces.rs](../crates/kyna-compiler/src/frontend/interfaces.rs) | — | — |
 | [frontend/interfaces/members.rs](../crates/kyna-compiler/src/frontend/interfaces/members.rs) | — | — |
@@ -131,10 +140,12 @@ Retest kyna-compiler → kyna-sdk → ky
 | [frontend/literals.rs](../crates/kyna-compiler/src/frontend/literals.rs) | — | — |
 | [frontend/loops.rs](../crates/kyna-compiler/src/frontend/loops.rs) | — | — |
 | [frontend/parser.rs](../crates/kyna-compiler/src/frontend/parser.rs) | — | — |
+| [frontend/parser/calls.rs](../crates/kyna-compiler/src/frontend/parser/calls.rs) | — | — |
 | [frontend/parser/collections.rs](../crates/kyna-compiler/src/frontend/parser/collections.rs) | — | — |
 | [frontend/scientific_builtins.rs](../crates/kyna-compiler/src/frontend/scientific_builtins.rs) | — | — |
 | [frontend/scope.rs](../crates/kyna-compiler/src/frontend/scope.rs) | — | — |
 | [frontend/service_builtins.rs](../crates/kyna-compiler/src/frontend/service_builtins.rs) | — | — |
+| [frontend/tests.rs](../crates/kyna-compiler/src/frontend/tests.rs) | — | — |
 | [gui_project.rs](../crates/kyna-compiler/src/gui_project.rs) | — | — |
 | [host.rs](../crates/kyna-compiler/src/host.rs) | — | — |
 | [lib.rs](../crates/kyna-compiler/src/lib.rs) | — | — |
@@ -151,13 +162,17 @@ Retest kyna-runtime → kyna-compiler → kyna-sdk → ky
 
 | Source | Standalone test | Immediate caller |
 |---|---|---|
+| [array_methods.rs](../crates/kyna-runtime/src/array_methods.rs) | — | — |
 | [array_slices.rs](../crates/kyna-runtime/src/array_slices.rs) | — | — |
+| [binary.rs](../crates/kyna-runtime/src/binary.rs) | — | — |
 | [callbacks.rs](../crates/kyna-runtime/src/callbacks.rs) | — | — |
+| [coercion.rs](../crates/kyna-runtime/src/coercion.rs) | — | — |
 | [collections.rs](../crates/kyna-runtime/src/collections.rs) | — | — |
 | [diagnostics.rs](../crates/kyna-runtime/src/diagnostics.rs) | — | — |
 | [extra_natives.rs](../crates/kyna-runtime/src/extra_natives.rs) | — | — |
 | [float.rs](../crates/kyna-runtime/src/float.rs) | — | — |
 | [float_rows.rs](../crates/kyna-runtime/src/float_rows.rs) | — | — |
+| [futures.rs](../crates/kyna-runtime/src/futures.rs) | — | — |
 | [gc.rs](../crates/kyna-runtime/src/gc.rs) | — | — |
 | [host.rs](../crates/kyna-runtime/src/host.rs) | — | — |
 | [integer.rs](../crates/kyna-runtime/src/integer.rs) | — | — |

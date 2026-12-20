@@ -21,7 +21,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky build <source> --target wasm32-unknown-unknown --export NAME... -o <library.wasm>\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
+const USAGE: &str = "Usage: ky check [<source>|-] [--source-name PATH] [--diagnostic-format json]\n       ky build [<source>] [-o <executable> | --bundle <directory> | --gui-project <directory>]\n       ky build <source> --target wasm32-unknown-unknown --export NAME... -o <library.wasm>\n       ky [run] <source> [-- <arguments>]\n       ky dev\n       ky repl\n       ky serve [--host <address>] [--port <port>]\n       ky tokens|inspect|ast|hir|mir <source>|- [--json]\n       ky fmt [--check] <path>\n       ky create|new|init [directory] [--template minimal|backend]\n       ky generate repo|route NAME [options]\n       ky doctor [--json]\n       ky add|remove NAME [options]\n       ky install [--locked]\n       ky self update|uninstall [--prefix PATH]";
 
 const CHECK_HELP: &str = "Usage: ky check [<source>|-] [options]
 

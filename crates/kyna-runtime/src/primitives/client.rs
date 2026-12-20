@@ -13,6 +13,19 @@ fn request_response(
         None => ServiceData::Object(Default::default()),
     };
     let data = kyna_services::request(&url, &options)?;
+    Ok(fetch_response(data))
+}
+pub fn service_fetch_url_async(g:&super::Globals,d:usize,url:Text)->Value {
+    service_fetch_async(g,d,url,object(vec![]))
+}
+pub fn service_fetch_async(g:&super::Globals,_depth:usize,url:Text,options:Object)->Value {
+    let url=url.to_string();
+    let options=service_data(&options.into());
+    super::io_task(g,move || kyna_services::request(&url,&options?), |result| {
+        fetch_response(result.unwrap_or_else(|e|fail(e.code,&e.message))).into()
+    })
+}
+fn fetch_response(data:ServiceData)->Object {
     let response = Object::from_value(service_value(data));
     // Reuse the converted text without retaining the response in its own closures.
     let body = match response.0.borrow().get("__kynaResponseBody") {
@@ -27,7 +40,7 @@ fn request_response(
     });
     response.0.borrow_mut().insert("text".into(), read_text);
     response.0.borrow_mut().insert("json".into(), read_json);
-    Ok(response)
+    response
 }
 pub fn service_fetch_url(url: Text) -> Object {
     request_response(url, None).unwrap_or_else(|error| fail(error.code, &error.message))

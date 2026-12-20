@@ -1,0 +1,114 @@
+{
+  "schema": "proxy/v1",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "warmups": 3,
+  "samples": [
+    {
+      "route": "/local",
+      "clients": 1,
+      "bytes": 2,
+      "requests_s": 7080.460583934023,
+      "count": 300,
+      "median_ms": 0.101771,
+      "p95_ms": 0.262709,
+      "upstream_connections": 0,
+      "process_cpu_ms": 18.0
+    },
+    {
+      "route": "/proxy",
+      "clients": 1,
+      "bytes": 2,
+      "requests_s": 6620.713909638602,
+      "count": 300,
+      "median_ms": 0.1457085,
+      "p95_ms": 0.180708,
+      "upstream_connections": 1,
+      "process_cpu_ms": 19.707999999999995
+    },
+    {
+      "route": "/local",
+      "clients": 4,
+      "bytes": 2,
+      "requests_s": 15282.730515398649,
+      "count": 300,
+      "median_ms": 0.247812,
+      "p95_ms": 0.367625,
+      "upstream_connections": 0,
+      "process_cpu_ms": 7.037999999999999
+    },
+    {
+      "route": "/proxy",
+      "clients": 4,
+      "bytes": 2,
+      "requests_s": 9104.980424189402,
+      "count": 300,
+      "median_ms": 0.433687,
+      "p95_ms": 0.498958,
+      "upstream_connections": 1,
+      "process_cpu_ms": 19.076
+    },
+    {
+      "route": "/local",
+      "clients": 1,
+      "bytes": 131072,
+      "requests_s": 9385.913470937874,
+      "count": 300,
+      "median_ms": 0.1031665,
+      "p95_ms": 0.11825,
+      "upstream_connections": 0,
+      "process_cpu_ms": 18.449
+    },
+    {
+      "route": "/proxy",
+      "clients": 1,
+      "bytes": 131072,
+      "requests_s": 4857.699757674279,
+      "count": 300,
+      "median_ms": 0.201229,
+      "p95_ms": 0.228333,
+      "upstream_connections": 1,
+      "process_cpu_ms": 39.059999999999995
+    },
+    {
+      "route": "/local",
+      "clients": 4,
+      "bytes": 131072,
+      "requests_s": 13012.361743849318,
+      "count": 300,
+      "median_ms": 0.290334,
+      "p95_ms": 0.431208,
+      "upstream_connections": 0,
+      "process_cpu_ms": 16.083
+    },
+    {
+      "route": "/proxy",
+      "clients": 4,
+      "bytes": 131072,
+      "requests_s": 6405.3177459722965,
+      "count": 300,
+      "median_ms": 0.612833,
+      "p95_ms": 0.666208,
+      "upstream_connections": 1,
+      "process_cpu_ms": 38.138
+    },
+    {
+      "route": "/wait",
+      "clients": 2,
+      "bytes": 2,
+      "health_before_release": false,
+      "health_ms": 105.3835,
+      "slow_ms": 105.674041,
+      "hold_ms": 100,
+      "upstream_connections": 1,
+      "process_cpu_ms": 2.9949999999999997
+    }
+  ],
+  "sha256": {
+    "proxy.py": "40d0309c33d109a82f393e71fd70430b70233c0efd7691e8ea3284d2ca13b9b3",
+    "proxy.ky": "866e4dd21976481d15470a12dc151e3bcf57830b9e4a94a257be144fce4218fb",
+    "ky": "f831b1c70df979693c31f3dea8805acfefa2b8191812ae216456151dda50774e",
+    "app": "1349649a7f432f6ae5cee3ec566a7aefe3cf2f8895ee7a100ea0a69c9ac4f7a6"
+  },
+  "checkout": "17d7668a0662d85eb7b6c4894d88e0d3ca29cecb",
+  "dirty": true
+}

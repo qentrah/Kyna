@@ -138,14 +138,11 @@
   "sourceReviewLines": 400,
   "legacySourceLimits": {
     "crates/ky/src/lib.rs": 442,
-    "crates/ky/src/scaffold.rs": 416,
-    "crates/kyna-compiler/src/backend/local_arrays.rs": 647,
-    "crates/kyna-compiler/src/frontend/classes.rs": 662,
-    "crates/kyna-compiler/src/frontend/expressions.rs": 772,
-    "crates/kyna-compiler/src/frontend/parser.rs": 1187,
-    "crates/kyna-compiler/src/frontend.rs": 452,
-    "crates/kyna-runtime/src/collections.rs": 436,
-    "crates/kyna-runtime/src/value.rs": 440,
+    "crates/kyna-compiler/src/backend/local_arrays.rs": 545,
+    "crates/kyna-compiler/src/frontend/classes.rs": 596,
+    "crates/kyna-compiler/src/frontend/expressions.rs": 703,
+    "crates/kyna-compiler/src/frontend/parser.rs": 1140,
+    "crates/kyna-runtime/src/value.rs": 405,
     "crates/kyna-sdk/src/modules/loader.rs": 729
   },
   "agentMap": {
@@ -179,6 +176,7 @@
           ".github/",
           "build_tools/",
           "tools/npm-installer/",
+          "tools/wasm/",
           "tools/package-vscode.sh",
           "install.sh",
           "install.ps1"
@@ -303,10 +301,6 @@
       "templates/backend/src/middleware/request_logger.kyna": {
         "signature": "export fn handle(request: any): any",
         "reason": "HTTP middleware reads the request and returns null to continue."
-      },
-      "templates/backend/src/routes/health.kyna": {
-        "signature": "export fn show(request: any): any",
-        "reason": "Health handler uses the server request and response contract."
       },
       "templates/backend/src/routes/home.kyna": {
         "signature": "export fn show(request: any): any",

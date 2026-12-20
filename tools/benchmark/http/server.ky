@@ -1,0 +1,8 @@
+include http;
+
+const app = http.server({workers: 8});
+fn health(req: any): any { return http.response("ok"); }
+fn echoBody(req: any): any { return http.response(req.body); }
+app.get("/health", health);
+app.post("/echo", echoBody);
+app.listen();

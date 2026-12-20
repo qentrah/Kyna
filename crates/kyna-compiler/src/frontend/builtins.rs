@@ -16,6 +16,7 @@ pub(super) fn uses_argument_spans(name: &str) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub struct Builtin {
     pub runtime: &'static str,
+    pub result: Type,
 }
 impl Builtin {
     pub fn gui(self) -> bool {
@@ -24,7 +25,17 @@ impl Builtin {
     pub fn needs_session(self) -> bool {
         matches!(
             self.runtime,
-            "gui_button"
+            "delay"
+                | "service_fetch_async"
+                | "service_fetch_url_async"
+                | "read_file_async"
+                | "write_file_async"
+                | "yield_task"
+                | "schedule"
+                | "cancel"
+                | "run_tasks"
+                | "run_next"
+                | "gui_button"
                 | "gui_checkbox"
                 | "gui_after"
                 | "gui_on_lifecycle"
@@ -71,7 +82,8 @@ pub(super) fn array_method(member: &str) -> Option<&'static str> {
 pub(crate) fn bundled_namespace(namespace: &str) -> bool {
     matches!(
         namespace,
-        "io" | "http"
+        "io" | "fs"
+            | "http"
             | "collections"
             | "console"
             | "crypto"
@@ -119,6 +131,9 @@ pub(super) fn namespace_builtin(namespace: &str, member: &str) -> Option<&'stati
         ("text", "fromCodePoint") => "textFromCodePoint",
         ("terminal", "interactive") => "terminalIsInteractive",
         ("terminal", "supportsColor") => "terminalSupportsColor",
+        ("fs", "readAsync") => "readFileAsync",
+        ("fs", "writeAsync") => "writeFileAsync",
+        ("http", "fetchAsync") => "fetchAsync",
         ("fs", "read") => "readFile",
         ("fs", "write") => "writeFile",
         ("fs", "exists") => "fileExists",
@@ -185,6 +200,7 @@ pub(super) fn call<'s>(
             Expr::Builtin(
                 Builtin {
                     runtime: "array_concat",
+                    result: Array,
                 },
                 values,
             ),
@@ -194,7 +210,13 @@ pub(super) fn call<'s>(
     if matches!(name.text, "log" | "print") {
         let values = args.into_iter().map(Value::boxed).collect();
         return Ok(Value::new(
-            Expr::Builtin(Builtin { runtime: "log" }, values),
+            Expr::Builtin(
+                Builtin {
+                    runtime: "log",
+                    result: Void,
+                },
+                values,
+            ),
             Void,
         ));
     }
@@ -236,7 +258,7 @@ pub(super) fn call<'s>(
         })
         .collect::<Result<_, _>>()?;
     Ok(Value::new(
-        Expr::Builtin(Builtin { runtime }, operands),
+        Expr::Builtin(Builtin { runtime, result }, operands),
         result,
     ))
 }
@@ -244,6 +266,17 @@ pub(super) fn call<'s>(
 pub(super) fn signature(name: &str, arity: usize) -> Option<(&'static str, &'static [Type], Type)> {
     use Type::{Any, Array, Bool, Float, Int, Object, Text, Void};
     Some(match name {
+        "yieldTask" => ("yield_task", &[], Void),
+        "runNext" => ("run_next", &[], Bool),
+        "runTasks" => ("run_tasks", &[], Void),
+        "utf8Encode" => ("utf8_encode", &[Text], Type::Bytes),
+        "utf8Decode" => ("utf8_decode", &[Type::Bytes], Text),
+        "bytesFromArray" => ("bytes_from_array", &[Array], Type::Bytes),
+        "bytesToArray" => ("bytes_to_array", &[Type::Bytes], Array),
+        "u64" => ("to_u64", &[Any], Type::U64),
+        "f32" => ("to_f32", &[Any], Type::F32),
+        "i64" => ("to_i64", &[Any], Int),
+        "f64" => ("to_f64", &[Any], Float),
         "@array.push" => ("array_push", &[Array, Any], Array),
         "@array.last" => ("array_last", &[Array], Any),
         "@array.get" => ("array_get", &[Array, Int], Any),

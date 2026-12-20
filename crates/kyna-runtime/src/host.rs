@@ -53,6 +53,9 @@ pub fn read_file(path: Text) -> Text {
             &format!("read file '{path}': path is missing or permission was denied"),
         )
     });
+    decode_file(data)
+}
+fn decode_file(data:Vec<u8>)->Text {
     String::from_utf8(data)
         .unwrap_or_else(|e| {
             fail(

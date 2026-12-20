@@ -1,0 +1,9 @@
+const line = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const count = argInt(0);
+var checksum = 0;
+loop (var i = 0; i < count; i = i + 1) {
+    const item = "item-" + i;
+    const middle = textSlice(line, 10, -10);
+    checksum = checksum + len(item) + len(middle);
+}
+print(checksum);

@@ -1,0 +1,3 @@
+fn inner(n: int): int { return 17 % n; }
+fn outer(n: int): int { return inner(n); }
+print(outer(0));

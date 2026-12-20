@@ -5,6 +5,7 @@ impl Frame<'_> {
         use Expr::*;
         Ok(match expr {
             At(_, inner) => self.expr(inner)?,
+            Uint(v) => Value::Uint(*v),
             Int(v) => (*v).into(),
             Float(v) => rt::Float(*v).into(),
             Bool(v) => (*v).into(),
@@ -36,6 +37,7 @@ impl Frame<'_> {
                     })
             }
             BoxValue(e) => self.expr(e)?,
+            CheckUnion(arms, e) => rt::coerce_union(self.expr(e)?, arms),
             UnboxValue(t, e) => checked(*t, self.expr(e)?),
             Array(items) => rt::array(self.arguments(items)?).into(),
             Object(fields) => rt::object(self.fields(fields)?).into(),
@@ -69,6 +71,10 @@ impl Frame<'_> {
                 let args = self.arguments(operands)?;
                 let mut nested = Frame::new(self.program.clone(), self.globals, self.depth + 1);
                 nested.call_index(*i, args)
+            }
+            Defer(f, operands) => {
+                let f = self.expr(f)?;
+                rt::defer_call(self.globals, f, self.arguments(operands)?)
             }
             Invoke(f, operands) => {
                 let f = self.expr(f)?;

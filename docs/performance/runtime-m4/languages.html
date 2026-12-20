@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kyna and six other languages · Apple M4</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#182425,#e5ecec));--sub:color-mix(in srgb,var(--ink) 69%,transparent);--line:color-mix(in srgb,var(--ink) 14%,transparent);--quiet:color-mix(in srgb,var(--ink) 7%,transparent);--ky:var(--chart-2,light-dark(#007867,#3ed1b4));--bar:color-mix(in srgb,var(--ink) 44%,transparent)}
+*{box-sizing:border-box}body{font:14px/1.42 var(--font-sans,system-ui,sans-serif);font-variant-numeric:tabular-nums;margin:0 auto;color:var(--ink);max-width:820px}
+header,.cap,.row,.meta,.filters{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{font-size:12px;color:var(--sub);padding:5px 0 12px;flex-wrap:wrap}
+header strong{font-weight:650;color:var(--ink)}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--ky)}
+section{border-top:1px solid var(--line);padding:17px 0 18px}
+h2{font-weight:650;letter-spacing:-.03em;font-size:18px;margin:0}
+.cap,.filters{flex-wrap:wrap}.filters{justify-content:flex-start}.cap{margin-bottom:6px}
+button,select{font:inherit;font-size:12px;color:var(--ink);cursor:pointer}
+select{padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--quiet);max-width:100%}option{color:CanvasText;background:Canvas}
+.switch{display:inline-flex;padding:3px;gap:1px;border-radius:8px;background:var(--quiet)}
+button{background:transparent;border:0;border-radius:5px;color:var(--sub);padding:4px 9px;white-space:nowrap}
+button[aria-pressed=true]{color:var(--ink);background:var(--background,Canvas);font-weight:650;box-shadow:0 1px 3px #0002}
+button:hover{color:var(--ink)}:focus-visible{outline:2px solid var(--ky);outline-offset:3px}
+.meta,footer,p{color:var(--sub);font-size:12px;margin:0}
+.meta{margin-bottom:11px}.meta span:last-child{text-align:right}
+.row{display:grid;grid-template-columns:98px minmax(45px,1fr) 79px;gap:12px;height:28px;font-size:13px}
+.row.ky{font-weight:700}.track{position:relative;height:10px;background:var(--quiet);border-radius:3px}
+.fill{height:100%;border-radius:3px;background:var(--bar)}.ky .fill{background:var(--ky)}
+.num{text-align:right}.insight{margin-top:10px;font-size:13px;color:var(--ink);line-height:1.5}
+table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:13px;text-align:right}
+td,th{padding:7px 6px;line-height:1.4}tbody tr+tr{border-top:1px solid var(--quiet)}th{color:var(--sub);font-size:12px;font-weight:500}
+tr>:first-child{text-align:left;padding-left:0;width:26%}tr>:last-child{padding-right:0}
+td.ky,th.ky{font-weight:700;background:color-mix(in srgb,var(--ky) 11%, transparent)}
+tr.ky td{font-weight:700;background:color-mix(in srgb,var(--ky) 11%, transparent)}
+tr.ky td:first-child{padding-left:6px}tr.ky td:last-child{padding-right:6px}
+td.best{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--sub)}
+footer{border-top:1px solid var(--line);padding:12px 0 6px}footer p+p{margin-top:6px}
+@media(max-width:525px){h2{font-size:17px}.cap{align-items:flex-start;flex-direction:column}.row{grid-template-columns:80px minmax(35px,1fr) 67px;gap:7px;font-size:12px}.meta{font-size:11px}.filters{gap:5px}button{padding:4px 6px}td,th{padding:7px 3px}table{font-size:12px}th{font-size:11px}tr>:first-child{width:27%}.insight{font-size:12px}header{gap:3px}}
+</style></head>
+<body>
+<header><strong><i class="dot"></i>Kyna 1.0.16 · Apple M4</strong><span>13 Dec 2026 · Median of verified runs</span></header>
+<section>
+<div class="cap"><h2>Native programs</h2>
+<select id="native" aria-label="Native program and input size">
+<option value="large">32,768 actors × 240 frames</option>
+<option value="medium">8,192 actors × 240 frames</option>
+<option value="small">1,024 actors × 240 frames</option>
+<option value="primes">Primes through 1 million</option>
+<option value="array">Append and sum 4 million integers</option>
+</select></div>
+<div class="meta"><span>Elapsed time · 16 runs</span><span>Lower is better ↓</span></div>
+<div id="nativeRows" aria-live="polite"></div><p id="nativeNote" class="insight"></p>
+</section>
+<section>
+<div class="cap"><h2>JSON task list</h2><div id="tasks" class="switch" role="group" aria-label="Task list size"><button value="120" aria-pressed="true">120 tasks</button><button value="12" aria-pressed="false">12 tasks</button></div></div>
+<div class="meta"><span id="taskCount"></span><span>Lower is better ↓</span></div>
+<div id="taskRows" aria-live="polite"></div><p id="taskNote" class="insight"></p>
+</section>
+<section>
+<div class="cap"><h2>HTTP server</h2>
+<div class="filters"><div id="endpoint" class="switch" role="group" aria-label="HTTP route"><button value="health" aria-pressed="true">Health</button><button value="echo" aria-pressed="false">64 KiB echo</button></div>
+<select id="connection" aria-label="HTTP connection policy"><option value="keep">Keep-alive</option><option value="fresh">Fresh connections</option></select></div></div>
+<div class="meta"><span id="batch"></span><span>8 clients · 8 runs</span></div>
+<table aria-label="HTTP medians by server"><thead><tr><th>Server</th><th>Req/s ↑</th><th>CPU ms ↓</th><th>p95 µs ↓</th></tr></thead><tbody id="httpRows" aria-live="polite"></tbody></table>
+<p class="insight" id="httpNote"></p>
+</section>
+<section>
+<div class="cap"><h2>Integer arithmetic</h2><div class="switch" id="arithmetic" role="group" aria-label="Arithmetic metric"><button value="rate" aria-pressed="true">Million ops/s</button><button value="ms" aria-pressed="false">Time (ms)</button></div></div>
+<div class="meta"><span>20 million iterations · 12 runs</span><span id="direction"></span></div>
+<table aria-label="Integer operations by language"><thead><tr><th>Operation</th><th class="ky">Kyna</th><th>Rust</th><th>Zig</th></tr></thead><tbody id="mathRows" aria-live="polite"></tbody></table>
+<p class="insight" id="mathNote"></p>
+</section>
+<footer><p>Underlines mark the best median in each table comparison. The arrows show which direction is better. Small differences can change between runs.</p>
+<p>macOS 27.2.1 · Rust 1.98.1 · Zig 0.15.2 · Apple Clang 21 · Go 1.26.7 · Python 3.14.3 · Node.js 24.17.0</p>
+<p>Native and task timings include startup and exclude builds. HTTP runs used loopback. CPU covers the entire server batch including startup and 80 warmups. Rate and latency exclude warmups. Each comparison uses only languages with matching programs.</p></footer>
+<script>
+const data={"native":{"small":{"Kyna":2.0527705,"Zig":1.9593955,"Rust":2.0350625,"C++":1.8399999999999999},"medium":{"Kyna":6.360354,"Zig":9.2043965,"Rust":9.421313,"C++":8.7458335},"large":{"Kyna":21.5405205,"Zig":24.338791,"Rust":24.4687285,"C++":23.5502085},"primes":{"Kyna":40.4834375,"Zig":41.433353999999994,"Rust":41.9981255,"C++":42.0946665},"array":{"Kyna":4.364229,"Zig":8.870354}},"tasks":{"12":{"Kyna":4.1036665,"Rust":2.8842295,"C++":2.8676665000000003,"Python":20.682104000000002,"JavaScript":25.414271},"120":{"Kyna":7.6360205,"Rust":6.0670415,"C++":6.5602705,"Python":27.5757295,"JavaScript":29.1552505}},"math":{"Addition":[29.253,24.653667,19.962021],"Subtraction":[29.325979,24.7026045,24.4902915],"Multiply":[40.1487705,38.568771,38.44175],"Remainder":[75.57439550000001,75.2029795,75.21410399999999]},"http":{"keep":{"health":{"Go net/http":[96593.34270019791,331.1089999999997,133.5],"Rust Hyper":[113827.34136252911,119.3550000000001,110.5],"Kyna":[118850.64639118912,136.70300000000026,103.0]},"echo":{"Go net/http":[17984.572367440807,1364.475500000001,795.0],"Rust Hyper":[23657.69646001075,328.89950000000033,623.0],"Kyna":[24787.175260450567,293.18800000000243,599.5]}},"fresh":{"health":{"Go net/http":[20254.779504566002,44.2495,512.5],"Rust Hyper":[18626.575790973693,31.832000000000026,563.5],"Kyna":[20511.422234484467,25.156500000000026,504.0]},"echo":{"Go net/http":[11714.21953553017,117.51350000000005,1034.5],"Rust Hyper":[12419.7199935471,55.114000000000104,1002.0],"Kyna":[12372.52684408084,42.5095000000002,982.5]}}}};
+const el=id=>document.getElementById(id);
+const fixed=(n,d=2)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const selected=id=>el(id).querySelector('[aria-pressed=true]').value;
+const sorted=obj=>Object.entries(obj).sort((a,b)=>a[1]-b[1]);
+function bars(id,values){
+ const rows=sorted(values),max=rows.at(-1)[1];
+ el(id).innerHTML=rows.map(([name,v])=>'<div class="row '+(name==='Kyna'?'ky':'')+'"><span>'+name+'</span><div class="track"><div class="fill" style="width:'+v/max*100+'%"></div></div><span class="num">'+fixed(v)+' ms</span></div>').join('');
+}
+function diff(v,ref){return fixed(Math.abs(v/ref-1)*100,1)+'% '+(v<ref?'less':'more')}
+function drawNative(){
+ const key=el('native').value, row=data.native[key]; bars('nativeRows',row);
+ const [name,t]=sorted(row).find(x=>x[0]!=='Kyna');
+ el('nativeNote').textContent='Kyna took '+diff(row.Kyna,t)+' time than '+name+'. '+({
+ large:'The ranking changes at 1,024 actors.',medium:'All four programs produced the same simulation checksum.',small:'At this size, all four programs finished in about 2 ms.',primes:'All four counted 78,498 primes by trial division.',array:'Kyna reserves space once. Zig uses the default growable array.'
+ })[key];
+}
+function drawTasks(){
+ const n=selected('tasks'), row=data.tasks[n];bars('taskRows',row);
+ el('taskCount').textContent=(n==='120'?200:20)+' saves on a RAM disk · 10 runs';
+ el('taskNote').textContent='Kyna took '+diff(row.Kyna,row.Rust)+' time than Rust and '+diff(row.Kyna,row['C++'])+' than C++. Python took '+fixed(row.Python/row.Kyna)+'× as long as Kyna.';
+}
+function drawHTTP(){
+ const route=selected('endpoint'),policy=el('connection').value,vals=data.http[policy][route];
+ el('batch').textContent=(policy==='keep'?'10,000':'500')+' requests per batch';
+ const rows=Object.entries(vals).sort((a,b)=>b[1][0]-a[1][0]);
+ const best=[0,1,2].map(i=>(i===0?Math.max:Math.min)(...rows.map(x=>x[1][i])));
+ el('httpRows').innerHTML=rows.map(([name,nums])=>'<tr class="'+(name==='Kyna'?'ky':'')+'"><td>'+name+'</td>'+nums.map((v,i)=>'<td class="'+(v===best[i]?'best':'')+'">'+fixed(v,[0,2,1][i])+'</td>').join('')+'</tr>').join('');
+ const k=vals.Kyna,r=vals['Rust Hyper'];
+ el('httpNote').textContent='Compared with Rust Hyper, Kyna handled '+fixed(Math.abs(k[0]/r[0]-1)*100,1)+'% '+(k[0]<r[0]?'fewer':'more')+' requests per second and used '+diff(k[1],r[1])+' server CPU time.';
+}
+function drawMath(){
+ const rate=selected('arithmetic')==='rate';
+ el('direction').textContent=rate?'Higher is better ↑':'Lower is better ↓';
+ el('mathRows').innerHTML=Object.entries(data.math).map(([label,ms])=>{
+ const row=ms.map(m=>rate?20000/m:m),best=(rate?Math.max:Math.min)(...row);
+ return '<tr><td>'+label+'</td>'+row.map((v,i)=>'<td class="'+(i===0?'ky ':'')+(v===best?'best':'')+'">'+fixed(v)+'</td>').join('')+'</tr>'}).join('');
+ el('mathNote').textContent='Zig leads on addition. All three remainder rates are within 1%. Kyna uses checked integers. The loops include branches and checksum work.';
+}
+function bind(id,fn){el(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{for(const x of el(id).querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b));fn()})}
+bind('tasks',drawTasks);bind('endpoint',drawHTTP);bind('arithmetic',drawMath);
+el('native').onchange=drawNative;el('connection').onchange=drawHTTP;
+drawNative();drawTasks();drawHTTP();drawMath();
+</script></body></html>

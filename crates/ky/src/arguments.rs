@@ -17,8 +17,8 @@ pub(super) fn normalize(args: &mut [OsString]) {
             | "--source-name"
             | "--diagnostic-format" => i += 2,
             "check" | "build" | "run" | "serve" | "dev" | "tokens" | "inspect" | "fmt" | "self"
-            | "doctor" | "generate" | "ast" | "hir" | "mir" | "new" | "init" | "add" | "remove"
-            | "install" | "repl"
+            | "doctor" | "generate" | "ast" | "hir" | "mir" | "create" | "new" | "init" | "add"
+            | "remove" | "install" | "repl"
                 if i > 0 =>
             {
                 args[..=i].rotate_right(1);

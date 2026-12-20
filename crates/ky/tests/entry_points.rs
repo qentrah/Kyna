@@ -492,12 +492,12 @@ fn check_stdin_preserves_other_literal_and_array_checks() {
         (
             "intf Team { scores: array<int>; }\nvar team: Team = {};",
             "KSEM1506",
-            "object does not satisfy interface field requirements",
+            "missing required field 'scores'",
         ),
         (
             r#"var words: array<str> = ["x"]; var scores: array<int> = words;"#,
             "KSEM1505",
-            "expected array, found array",
+            "expected array<int>, found array<str>",
         ),
         (
             r#"var scores: array<int> = []; scores[0] = "x";"#,

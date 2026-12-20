@@ -90,9 +90,12 @@ Kyna includes the following standard-library functions.
 
 - `print(value, ...)`, `log(value, ...)`, `console.log(value, ...)`, `logColor(color, message)`, and `typeOf(value)`
 - Structured backend logging: `slogInfo(message, fields?)`, `slogWarn`, `slogError`, and the `slog.info` / `slog.warn` / `slog.error` object (JSON lines). Prefer these over `print` in services.
+- `utf8Encode`, `utf8Decode`, `bytesFromArray`, `bytesToArray` and `len(bytes)` for [immutable buffers](language-spec.md#immutable-bytes)
+- `schedule`, `cancel`, `yieldTask`, `runNext`, `runTasks` and `delay` for [cooperative scheduling](type-system.md#tagged-results-and-deferred-calls)
 - `len`, `push`, `pop`, and `keys` for arrays, strings, and closed objects
 - Queue helpers: `createQueue()`, `enqueue(queue, value)`, `dequeue(queue)`, `peekQueue(queue)`, `queueIsEmpty(queue)`
 - `textContains`, `textFind`, `textSlice`, `textReplace`, `textSplit`, `textTrim`, `textLower`, and `textUpper` for UTF-8 text; indices and `len(string)` count Unicode code points rather than bytes
+- `readFileAsync`, `writeFileAsync` and `fetchAsync` return futures. The namespace forms are `fs.readAsync`, `fs.writeAsync` and `http.fetchAsync`.
 - `readFile(path)`, `writeFile(path, content)`, `readJsonFile(path)`, and `writeJsonFile(path, value)`
 - `copyFile(source, destination)` streams bytes in 64KiB chunks (does not load the whole file)
 - `createDirectory(path)`, `fileExists(path)`, `removePath(path)`, and `listDirectory(path)`

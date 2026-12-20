@@ -1,0 +1,218 @@
+{
+  "cold_build_ms": 631.578125,
+  "results": {
+    "warm_build": {
+      "samples_ms": [
+        89.465583,
+        88.768084,
+        88.023167,
+        88.916958,
+        89.386,
+        88.655875,
+        88.99875,
+        88.766041,
+        88.965917
+      ],
+      "median_ms": 88.916958,
+      "units_per_sample": 1,
+      "unit": "invocations",
+      "per_second": 11.246448624569457
+    },
+    "cli_check": {
+      "samples_ms": [
+        4.061459,
+        3.859,
+        3.8915,
+        3.647791,
+        3.764667,
+        3.800666,
+        3.5805,
+        3.656125,
+        3.681417
+      ],
+      "median_ms": 3.764667,
+      "units_per_sample": 1,
+      "unit": "invocations",
+      "per_second": 265.6277434365377
+    },
+    "format": {
+      "samples_ms": [
+        3.554375,
+        3.698541,
+        3.689625,
+        3.739208,
+        3.516417,
+        3.637125,
+        3.973291,
+        3.721333,
+        3.502833
+      ],
+      "median_ms": 3.689625,
+      "units_per_sample": 1,
+      "unit": "invocations",
+      "per_second": 271.03025375207505
+    },
+    "type_diagnostic": {
+      "samples_ms": [
+        3.594208,
+        3.669042,
+        3.662542,
+        3.552917,
+        3.536458,
+        3.805792,
+        3.999375,
+        3.659208,
+        3.558625
+      ],
+      "median_ms": 3.659208,
+      "units_per_sample": 1,
+      "unit": "invocations",
+      "per_second": 273.2831804040656
+    },
+    "runtime_error_tree": {
+      "samples_ms": [
+        2.814375,
+        2.393583,
+        2.170041,
+        2.254416,
+        2.294375,
+        2.256292,
+        2.494334,
+        2.274417,
+        2.3345
+      ],
+      "median_ms": 2.294375,
+      "units_per_sample": 1,
+      "unit": "invocations",
+      "per_second": 435.8485426314356
+    },
+    "stdout_stream": {
+      "samples_ms": [
+        18.350083,
+        17.6305,
+        15.926084,
+        18.119417,
+        16.277667,
+        16.305959,
+        16.400291,
+        16.239166,
+        17.156833
+      ],
+      "median_ms": 16.400291,
+      "units_per_sample": 50000,
+      "unit": "lines",
+      "per_second": 3048726.391501224
+    },
+    "sdk_valid_and_invalid": {
+      "samples_ms": [
+        9.092625,
+        8.114209,
+        7.528208,
+        7.633208,
+        7.242667,
+        7.83425,
+        7.591875,
+        6.477083,
+        6.70775
+      ],
+      "median_ms": 7.591875,
+      "units_per_sample": 2000,
+      "unit": "checks",
+      "per_second": 263439.53239483
+    },
+    "hmac_valid_and_changed": {
+      "samples_ms": [
+        7.543,
+        6.291,
+        6.592208,
+        5.820958,
+        5.754583,
+        5.98725,
+        5.349375,
+        5.267458,
+        5.1175
+      ],
+      "median_ms": 5.820958,
+      "units_per_sample": 10000,
+      "unit": "verifications",
+      "per_second": 1717930.2788303918
+    },
+    "live_postgres": {
+      "samples_ms": [
+        31.989875,
+        30.083416,
+        29.364833,
+        29.450417,
+        29.56325,
+        29.345375,
+        29.719208,
+        29.641125,
+        29.057583
+      ],
+      "median_ms": 29.56325,
+      "units_per_sample": 25,
+      "unit": "queries",
+      "per_second": 845.644507961743
+    },
+    "http_health": {
+      "samples_ms": [
+        14.361666,
+        10.007958,
+        8.741875,
+        8.598833,
+        7.624958,
+        7.51375,
+        8.109209,
+        8.247416,
+        7.892625
+      ],
+      "median_ms": 8.247416,
+      "units_per_sample": 100,
+      "unit": "requests",
+      "per_second": 12125.009821257956
+    },
+    "chunked_echo": {
+      "samples_ms": [
+        2.405792,
+        2.429584,
+        2.415542,
+        2.356917,
+        2.361916,
+        2.361958,
+        2.300917,
+        2.360459,
+        2.586292
+      ],
+      "median_ms": 2.361958,
+      "units_per_sample": 2,
+      "unit": "MiB uploaded",
+      "per_second": 846.7551074151191
+    }
+  },
+  "checks": {
+    "http_oversized_body": 413,
+    "format_idempotent": true,
+    "type_error": "KSEM1202",
+    "runtime_error": "KRT2201",
+    "frames": [
+      "inner",
+      "outer",
+      "<module>"
+    ]
+  },
+  "source_sha256": {
+    "consumer.rs": "7ab1a8e5e57cc92a5dc4d236846bffee02ec84cd8b65a5f10e8fe707a3bf697e",
+    "error_tree.ky": "5ef0801516fba72e3751af2d5dbb63884b36e8e16745b8367d7917211095d875",
+    "measure.py": "d6bc05af175c4fd1231296b24053025bd36607ec5a054362d0bb52d6842a7710",
+    "postgres.ky": "7c45f98d8d11a4c705389c854fb9b290157f5d60ca78fb895d1fa1fe50b363d4",
+    "security.ky": "232e4244548ef707080754edb1b02e92af3a0e73f673c116a0733be5bf029e4d",
+    "services.py": "8c701045d057bff5158410abad6485fe92f779bed03fb61d21ba0f3c6e0608cf",
+    "stream.ky": "fa8eda1116ff3fd582deba13445d1b29e3e8c38b6e007b5de8b011d0d9113cae"
+  },
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "rounds": 9,
+  "warmups": 1,
+  "ky_sha256": "02f00b3d5bb1496f0411ee1054dfa1f80c220b945b47550952c1e08267b7de9c",
+  "postgres": "postgres (PostgreSQL) 17.11 (Homebrew)",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+}

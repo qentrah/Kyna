@@ -186,7 +186,8 @@ fn expression(expr: &Expr) -> Exits {
     let mut exits = match expr {
         Block(body, value) => return statements(body).then(|| expression(value)),
         At(_, value) | BoxValue(value) => return expression(value),
-        UnboxValue(_, value)
+        CheckUnion(_, value)
+        | UnboxValue(_, value)
         | Member(value, _)
         | OptionalMember(value, _)
         | Not(value)
@@ -215,11 +216,13 @@ fn expression(expr: &Expr) -> Exits {
         | FloatMul(left, right)
         | Concat(left, right) => sequence([left.as_ref(), right.as_ref()], expression),
         Array(values) | Call(_, values) | Builtin(_, values) => sequence(values, expression),
-        Invoke(callee, values) => expression(callee).then(|| sequence(values, expression)),
+        Defer(callee, values) | Invoke(callee, values) => {
+            expression(callee).then(|| sequence(values, expression))
+        }
         Object(fields) | Instance(_, fields, _) => {
             sequence(fields.iter().map(|(_, value)| value), expression)
         }
-        Int(_) | Char(_) | Global(_) | Float(_) | Null | Function(_) | SelfClosure
+        Uint(_) | Int(_) | Char(_) | Global(_) | Float(_) | Null | Function(_) | SelfClosure
         | Closure(..) | Bool(_) | Text(_) | Local(_) => Exits::next(),
     };
     // Keep catch paths conservative without trying to prove that an evaluated

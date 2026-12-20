@@ -215,7 +215,11 @@ pub(super) fn emit_statements(out: &mut Source, statements: &[Stmt]) {
                     }
                 }
                 let outer = std::mem::replace(&mut out.frame.cached_arrays, cached);
-                writeln!(out, "'loop{id}: loop {{").unwrap();
+                writeln!(
+                    out,
+                    "'loop{id}: loop {{ if HAS_FUTURES {{ rt::loop_checkpoint(globals,depth); }}"
+                )
+                .unwrap();
                 if let Some(condition) = condition {
                     out.push_str("if !(");
                     emit_expr(out, condition);

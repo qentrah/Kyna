@@ -4,7 +4,7 @@ import http.client
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import signal
 import socket
 import subprocess
@@ -31,13 +31,12 @@ def request(port, method, path, body=None, headers=None):
 
 def main():
     ky = Path(sys.argv[1]).resolve()
-    template = Path(__file__).resolve().parents[2] / "templates/backend"
     with tempfile.TemporaryDirectory() as directory:
         project = Path(directory) / "backend"
-        shutil.copytree(template, project)
+        subprocess.run([ky, "create", project, "--template", "backend", "--no-git"], check=True)
         port = free_port()
         manifest = project / "kyna.toml"
-        manifest.write_text(manifest.read_text().replace("port = 3000", f"port = {port}"))
+        manifest.write_text(re.sub(r"(?m)^port = [0-9]+$", f"port = {port}", manifest.read_text(), count=1))
         routes = project / "src/routes/index.kyna"
         public = project / "public"
         public.mkdir()

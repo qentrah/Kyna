@@ -23,6 +23,16 @@ def main():
             assert result.returncode == 0, (source, result.stderr)
         return diagnostics
 
+    # Exercise the unmodified historical source as well as the valid
+    # optional-member case used by the cross-version CLI comparison.
+    interface = 'intf WithOptional { required: int; optional?: str; } class Slim implements WithOptional '
+    check(interface + '{ public required: int = 0; }')
+    check(interface + '{ public required: int = 0; public optional: str = "ok"; }')
+    for body in ('{ required: int = 0; }', '{}', '{ public required: str = "wrong"; }'):
+        diagnostics = check(interface + body, 'KSEM1506')
+        span = next(d['range']['bytes'] for d in diagnostics if d['code'] == 'KSEM1506')
+        assert (interface + body)[span['start']:span['end']] == 'WithOptional'
+
     cases = [
         ('var x: int = null;', 'KSEM1505'),
         ('var x: int? = 1; var y: int = x;', 'KSEM1505'),
@@ -34,7 +44,8 @@ def main():
         ('switch(1){case "1":{}}', 'KSEM1307'),
         ('fn f(): int { return null; }', 'KSEM1507'),
         ('fn f(x: int?): int { return x; }', 'KSEM1507'),
-        ('var big = 9223372036854775808;', 'KSEM1604'),
+        ('var big:int = 9223372036854775808;', 'KSEM1505'),
+        ('var big = 18446744073709551616;', 'KSEM1604'),
         ('switch(0){case 0:{} case -0.0:{}}', 'KSEM1306'),
         ('fn f(x: int): int { return x; } var g = f; g("bad");', 'KSEM1202'),
         ('fn f(x: int) { return x; } var g = f; g();', 'KSEM1201'),
@@ -63,6 +74,7 @@ def main():
     for source in [
         'var x: int? = null; var y: int? = 1;',
         'var minimum:int = -9223372036854775808;',
+        'var big = 9223372036854775808; var maximum:u64 = 18446744073709551615;',
         'switch(9223372036854775807){case 9223372036854775806:{} case 9223372036854775807:{}}',
         'switch(9007199254740992.0){case 9007199254740993:{} case 9007199254740992.0:{}}',
         'type Count = int; fn f(x: Count) { return x + 1; } var g = f; var result: Count = g(1);',

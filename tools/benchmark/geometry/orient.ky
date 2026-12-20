@@ -1,0 +1,17 @@
+fn sample(count: int): int {
+    const a = [0, 0];
+    const b = [1, 0];
+    var c = [2, 0];
+    var sum = 0;
+    loop (var i = 0; i < count; i = i + 1) {
+        c[1] = (i % 5) - 1;
+        sum = sum + geometryOrientation(a, b, c);
+    }
+    return sum;
+}
+const count = argInt(0);
+const start = timeNow();
+const total = sample(count);
+const elapsed = timeNow() - start;
+print(total);
+print(elapsed);

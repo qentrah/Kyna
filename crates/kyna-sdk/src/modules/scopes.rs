@@ -55,7 +55,9 @@ impl<'a> LocalNames<'a> {
             if token.text == "(" {
                 let named_function = i >= 2 && tokens[i - 2].kind == "fn";
                 let handler = prev == Some("catch");
-                if named_function || handler || in_class && prev == Some("init") {
+                let arrow = text(i + 2) == Some(":")
+                    || text(i + 1) == Some(")") && text(i + 2) == Some("=>");
+                if named_function || handler || arrow || in_class && prev == Some("init") {
                     let end = close[i];
                     if text(end + 1) == Some(":") {
                         result.annotation(tokens, end + 2);

@@ -1,4 +1,5 @@
 //! Scalar ABI with checked copies of explicitly exported float arrays.
+mod exports;
 mod validate;
 use super::{BuildDir, Program};
 use crate::frontend::{Declaration, SourceLocation, Type};
@@ -36,7 +37,9 @@ impl WasmError {
 }
 fn scalar(t: Type) -> Option<&'static str> {
     match t {
-        Type::Int => Some("i64"),
+        Type::Int | Type::Narrow(_) => Some("i64"),
+        Type::U64 => Some("u64"),
+        Type::F32 => Some("f32"),
         Type::Float => Some("f64"),
         Type::Bool => Some("i32"),
         _ => None,
@@ -67,7 +70,8 @@ fn wrappers(
             "specify at least one --export function".into(),
         ));
     }
-    for &name in names {
+    let mut buffers = false;
+    for (ordinal, &name) in names.iter().enumerate() {
         let declaration = declarations
             .iter()
             .find(|d| d.kind == "function" && d.name == name);
@@ -84,59 +88,83 @@ fn wrappers(
         if !seen.insert(name) {
             return Err(error(format!("duplicate WebAssembly export '{name}'")));
         }
-        if name == "memory" || name.starts_with("__") {
+        if matches!(name, "memory" | "kyna_bytes_ptr" | "kyna_bytes_reserve")
+            || name.starts_with("kyna_host_")
+            || name.starts_with("__")
+        {
             return Err(error(format!("reserved WebAssembly export '{name}'")));
         }
         let linked = format!("{prefix}{name}");
-        let (id, function) = program
+        let (id, f) = program
             .functions
             .iter()
             .enumerate()
             .find(|(_, f)| f.name == linked && declaration.is_some())
             .ok_or_else(|| error(format!("no entry function '{name}' to export")))?;
         let invalid = || {
-            error(format!("'{name}' requires int, float or bool parameters and a scalar, void or array<float> result for WebAssembly"))
+            error(format!("'{name}' requires scalar, str or bytes parameters and a scalar, str, bytes, void or array<float> result for WebAssembly"))
         };
         write!(
             code,
-            "#[export_name={name:?}] pub extern \"C\" fn export_{id}("
+            "#[export_name=\"__kyna_export_{ordinal}\"] pub extern \"C\" fn export_{id}("
         )
         .unwrap();
         let mut args = String::new();
-        for (index, &ty) in function.params.iter().enumerate() {
-            write!(code, "p{index}:{},", scalar(ty).ok_or_else(invalid)?).unwrap();
+        for (i, &ty) in f.params.iter().enumerate() {
+            if matches!(ty, Type::Bytes | Type::Text) {
+                buffers = true;
+                write!(code, "offset{i}:u32,len{i}:u32,").unwrap();
+                if ty == Type::Text {
+                    write!(args, ",rt::utf8_decode(load_bytes(offset{i},len{i}))").unwrap();
+                } else {
+                    write!(args, ",load_bytes(offset{i},len{i})").unwrap();
+                }
+                continue;
+            }
+            write!(code, "a{i}:{},", scalar(ty).ok_or_else(invalid)?).unwrap();
             let arg = match ty {
-                Type::Float => format!("rt::Float(p{index})"),
-                Type::Bool => format!("p{index}!=0"),
-                _ => format!("p{index}"),
+                Type::Bool => format!("a{i}!=0"),
+                Type::Float => format!("rt::Float(a{i})"),
+                Type::U64 => format!("rt::Value::Uint(a{i})"),
+                Type::F32 => format!("rt::Value::Single(a{i})"),
+                Type::Narrow(w) => {
+                    format!("rt::checked_width(a{i}.into(),{},{})", w.bits, w.signed)
+                }
+                _ => format!("a{i}"),
             };
             write!(args, ",{arg}").unwrap();
         }
-        if matches!(function.result, Type::List(index) if program.array_elements[index] == Type::Float)
-        {
+        if matches!(f.result, Type::List(index) if program.array_elements[index] == Type::Float) {
             snapshot = true;
             writeln!(code, "capacity:i64)->i64 {{STATE.with(|g|snapshot_f64(f{id}::<false>(g,0{args}),capacity))}}").unwrap();
             continue;
         }
-        let result = if function.result == Type::Void {
+        let call = format!("f{id}::<false>(g,0{args})");
+        let result = if matches!(f.result, Type::Bytes | Type::Text) {
+            buffers = true;
+            "u32"
+        } else if f.result == Type::Void {
             "()"
         } else {
-            scalar(function.result).ok_or_else(invalid)?
+            scalar(f.result).ok_or_else(invalid)?
         };
-        let convert = match function.result {
-            Type::Float => ".0",
-            Type::Bool => " as i32",
-            Type::Void => ";",
-            _ => "",
+        let body = match f.result {
+            Type::Bytes => format!("store_bytes({call})"),
+            Type::Text => format!("store_bytes(rt::utf8_encode({call}))"),
+            Type::Void => format!("{{{call};}}"),
+            Type::Bool => format!("{call} as i32"),
+            Type::Float => format!("{call}.0"),
+            Type::U64 => format!("match {call}{{rt::Value::Uint(x)=>x,_=>unreachable!()}}"),
+            Type::F32 => format!("match {call}{{rt::Value::Single(x)=>x,_=>unreachable!()}}"),
+            _ => call,
         };
-        writeln!(
-            code,
-            ")-> {result} {{STATE.with(|g|{{ f{id}::<false>(g,0{args}){convert} }})}}"
-        )
-        .unwrap();
+        writeln!(code, ")-> {result} {{STATE.with(|g|{body})}}").unwrap();
     }
     if snapshot {
         code.push_str(include_str!("wasm/snapshot.rs.in"));
+    }
+    if buffers {
+        code.push_str(include_str!("wasm/buffers.rs.in"));
     }
     Ok(code)
 }
@@ -152,52 +180,74 @@ pub(crate) fn build(
     let mut source = super::super::emit_library(program);
     source.append_runtime();
     source.push_str(&exports);
+    compile(source, output, names).map_err(WasmError::build)
+}
+fn compile(generated: super::super::Source, output: &Path, names: &[&str]) -> Result<(), String> {
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let dir = BuildDir::create(parent).map_err(WasmError::build)?;
-    let input = dir.0.join("library.rs");
-    let binary = dir.0.join("library.wasm");
-    fs::write(&input, source.code).map_err(WasmError::build)?;
-    let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
-    super::omit_error_handlers(&mut rustc);
-    rustc.args([
-        "--edition=2021",
-        "--crate-type=cdylib",
-        "--target=wasm32-unknown-unknown",
-        "-Copt-level=3",
-        "-Clto=fat",
-        "-Cstrip=symbols",
-        "-Awarnings",
-    ]);
-    if let Some(home) = std::env::home_dir() {
-        rustc
-            .arg("--remap-path-prefix")
-            .arg(format!("{}=home", home.display()));
-    }
-    // Panic locations otherwise embed the staging directory, including the
-    // current process ID. Apply this more specific rule after the home rule.
-    let mut staging = dir.0.as_os_str().to_owned();
-    staging.push("=kyna");
-    rustc.arg("--remap-path-prefix").arg(staging);
-    let result = rustc
-        .arg("-o")
+    let work = BuildDir::create(parent).map_err(|e| e.to_string())?;
+    let input = work.0.join("library.rs");
+    fs::write(&input, generated.code).map_err(|e| e.to_string())?;
+    let mut binary = work.0.join("library.wasm");
+    let mut cmd;
+    let sysroot = std::env::var_os("KYNA_WASM_SYSROOT");
+    if generated.uses_error_handlers && sysroot.is_none() {
+        // The distributed wasm32 std is abort-only. Build std in the isolated
+        // staging package so a caught Kyna error can unwind to its handler.
+        fs::write(work.0.join("Cargo.toml"),"[package]\nname='kyna_wasm'\nversion='0.0.0'\nedition='2021'\n[workspace]\n[lib]\npath='library.rs'\ncrate-type=['cdylib']\n[profile.dev]\ndebug=0\nincremental=false\n").map_err(|e|e.to_string())?;
+        cmd = Command::new("cargo");
+        cmd.current_dir(&work.0)
+            .args([
+                "build",
+                "--target",
+                "wasm32-unknown-unknown",
+                "-Zbuild-std=std,panic_unwind",
+                "--target-dir",
+                "target",
+            ])
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env("RUSTC_BOOTSTRAP", "1")
+            .env(
+                "RUSTFLAGS",
+                "-Awarnings -Cpanic=unwind -Ctarget-feature=+exception-handling",
+            );
+        binary = work
+            .0
+            .join("target/wasm32-unknown-unknown/debug/kyna_wasm.wasm");
+    } else {
+        cmd = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+        if let Some(root) = sysroot.filter(|_| generated.uses_error_handlers) {
+            cmd.arg("--sysroot")
+                .arg(root)
+                .args(["-Cpanic=unwind", "-Ctarget-feature=+exception-handling"]);
+        }
+        if !generated.uses_error_handlers {
+            super::omit_error_handlers(&mut cmd);
+        }
+        let mut staging = work.0.as_os_str().to_owned();
+        staging.push("=kyna");
+        cmd.arg("--remap-path-prefix").arg(staging);
+        cmd.args([
+            "--edition=2021",
+            "--crate-type=cdylib",
+            "--target=wasm32-unknown-unknown",
+            "-Copt-level=2",
+            "-Cstrip=symbols",
+            "-Awarnings",
+            "-o",
+        ])
         .arg(&binary)
         .arg("--")
-        .arg(&input)
-        .output()
-        .map_err(WasmError::build)?;
-    if !result.status.success() {
-        let msg = String::from_utf8_lossy(&result.stderr);
-        let hint = if msg.contains("E0463") {
-            "Install the target with rustup target add wasm32-unknown-unknown. "
-        } else {
-            ""
-        };
-        return Err(WasmError::build(format!(
-            "{hint}WebAssembly compilation failed: {msg}"
-        )));
+        .arg(input);
     }
-    fs::rename(binary, output).map_err(WasmError::build)
+    let result = cmd.output().map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(format!("WebAssembly build failed (requires wasm32-unknown-unknown and rust-src for exceptions): {}",String::from_utf8_lossy(&result.stderr)));
+    }
+    let module = fs::read(&binary).map_err(|e| e.to_string())?;
+    let renamed = exports::rename(&module, names).ok_or("missing or malformed Wasm exports")?;
+    fs::write(&binary, renamed).map_err(|e| e.to_string())?;
+    fs::rename(binary, output).map_err(|e| e.to_string())
 }

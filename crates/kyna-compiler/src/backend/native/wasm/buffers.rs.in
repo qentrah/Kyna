@@ -1,0 +1,29 @@
+std::thread_local! {
+    static TRANSFER: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+#[no_mangle]
+pub extern "C" fn kyna_bytes_reserve(size:u32)->*mut u8 {
+    TRANSFER.with_borrow_mut(|b|{
+        b.resize(size as usize,0);
+        b.as_mut_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn kyna_bytes_ptr()->*const u8 {
+    TRANSFER.with_borrow(|b|b.as_ptr())
+}
+fn load_bytes(start:u32,len:u32)->rt::Value {
+    TRANSFER.with_borrow(|b|{
+        let start=start as usize;
+        let end=start.checked_add(len as usize).expect("invalid byte length");
+        rt::Value::Bytes(b[start..end].into())
+    })
+}
+fn store_bytes(value:rt::Value)->u32 {
+    let rt::Value::Bytes(bytes)=value else {unreachable!()};
+    TRANSFER.with_borrow_mut(|b|{
+        b.clear();
+        b.extend_from_slice(&bytes);
+        b.len() as u32
+    })
+}

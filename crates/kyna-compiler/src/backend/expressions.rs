@@ -23,7 +23,7 @@ pub(super) fn without_site(mut expr: &Expr) -> &Expr {
 }
 
 mod immediate;
-use immediate::{emit_fetch_text, emit_slice_len};
+use immediate::{emit_fetch_text, emit_immediate_len};
 
 pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
     if let Some(literal) = fold_literal(expr) {
@@ -81,8 +81,17 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str("])");
         }
         Expr::BoxValue(e) => emit_boxed(out, e),
+        Expr::CheckUnion(arms, e) => {
+            out.push_str("rt::coerce_union(");
+            emit_expr(out, e);
+            write!(out, ", &{arms:?})").unwrap();
+        }
         Expr::UnboxValue(ty, e) => {
             if let Expr::Global(id) = e.as_ref() {
+                if matches!(ty, Type::Array | Type::List(_)) {
+                    write!(out, "globals.get_array({id})").unwrap();
+                    return;
+                }
                 if out
                     .private_scalars
                     .get(id)
@@ -137,6 +146,15 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.call_wrappers[*id] = Some(CallWrapper::Value);
             write!(out, "func{id}::<TRACE>()").unwrap();
         }
+        Expr::Defer(f, args) => {
+            out.futures = true;
+            out.uses_error_handlers = true;
+            out.push_str("rt::defer_call(globals,");
+            emit_expr(out, f);
+            out.push_str(",vec![");
+            emit_list(out, args);
+            out.push_str("])");
+        }
         Expr::Invoke(f, args) => {
             if args.is_empty() && !out.observes_heap && emit_fetch_text(out, f) {
                 return;
@@ -164,6 +182,7 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             BinaryOp::Div => emit_binary(out, "dynamic_div", a, b),
             BinaryOp::Rem => emit_binary(out, "dynamic_rem", a, b),
         },
+        Expr::Uint(n) => write!(out, "rt::Value::Uint({n}u64)").unwrap(),
         Expr::Char(c) => write!(out, "{c:?}").unwrap(),
         Expr::Int(_) | Expr::Bool(_) => unreachable!("literals are emitted above"),
         Expr::Text(value) => write!(out, "rt::Text::from({value:?})").unwrap(),
@@ -190,7 +209,7 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str(" })");
         }
         Expr::Builtin(builtin, args) => {
-            if builtin.runtime == "value_len" && emit_slice_len(out, args) {
+            if builtin.runtime == "value_len" && emit_immediate_len(out, args) {
                 return;
             }
             if let Some((slot, operation)) = local_arrays::array_builtin(builtin.runtime, args) {
@@ -218,6 +237,46 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
                     }
                     return;
                 }
+            }
+            let deferred = builtin.runtime.ends_with("_async");
+            out.uses_error_handlers |= deferred || builtin.runtime == "delay";
+            if out.wasm
+                && (builtin.gui()
+                    || ["service_", "ml_", "geometry_"]
+                        .iter()
+                        .any(|prefix| builtin.runtime.starts_with(prefix))
+                    || matches!(
+                        builtin.runtime,
+                        "read_file"
+                            | "write_file"
+                            | "file_exists"
+                            | "remove_path"
+                            | "create_directory"
+                            | "list_directory"
+                            | "read_file_async"
+                            | "write_file_async"
+                    ))
+            {
+                out.host_imports = true;
+
+                let call = if deferred {
+                    "host_future(globals,"
+                } else {
+                    "host_call("
+                };
+                let name = builtin
+                    .runtime
+                    .strip_suffix("_async")
+                    .unwrap_or(builtin.runtime);
+                emit_coercion(out, builtin.result, |out| {
+                    write!(out, "rt::{call}{name:?},vec![").unwrap();
+                    for arg in args {
+                        emit_boxed(out, arg);
+                        out.push(',');
+                    }
+                    out.push_str("])");
+                });
+                return;
             }
             out.gui |= builtin.gui();
             out.services |= builtin.runtime.starts_with("service_");
@@ -334,37 +393,5 @@ pub(super) fn emit_array_index(
     emit_expr(out, key);
 }
 
-fn emit_fields(out: &mut Source, fields: &[(String, Expr)]) {
-    for (name, expr) in fields {
-        write!(out, "(rt::Text::from({name:?}),").unwrap();
-        emit_expr(out, expr);
-        out.push_str("),");
-    }
-}
-fn emit_compare(out: &mut Source, comparison: &Comparison, a: &Expr, b: &Expr) {
-    let operator = match comparison {
-        Comparison::Eq => "==",
-        Comparison::Ne => "!=",
-        Comparison::Lt => "<",
-        Comparison::Le => "<=",
-        Comparison::Gt => ">",
-        Comparison::Ge => ">=",
-    };
-    emit_infix(out, operator, a, b);
-}
-
-fn emit_infix(out: &mut Source, op: &str, a: &Expr, b: &Expr) {
-    out.push('(');
-    emit_expr(out, a);
-    write!(out, " {op} ").unwrap();
-    emit_expr(out, b);
-    out.push(')');
-}
-
-fn emit_binary(out: &mut Source, op: &str, a: &Expr, b: &Expr) {
-    write!(out, "rt::{op}(").unwrap();
-    emit_expr(out, a);
-    out.push(',');
-    emit_expr(out, b);
-    out.push(')');
-}
+mod operators;
+use operators::*;

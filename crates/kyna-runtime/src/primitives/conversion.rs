@@ -24,7 +24,11 @@ pub(super) fn encode_service_data(
             Value::Null(_) => ServiceData::Null,
             Value::Char(c) => ServiceData::String(c.to_string()),
             Value::Text(s) => ServiceData::String(s.to_string()),
-            Value::Int(i) => (*i).into(),
+            Value::Uint(i)=>(*i).into(),
+Value::Bytes(b)=>ServiceData::Array(b.iter().map(|x|(*x).into()).collect()),
+Value::Single(x) if x.is_finite()=>(*x).into(),
+Value::Single(_)=>return Err(("K5101","JSON cannot encode a non-finite number".into())),
+Value::Int(i) => (*i).into(),
             Value::Float(f) if f.0.is_finite() => f.0.into(),
             Value::Float(_) => {
                 return Err(("K5101", "JSON cannot encode a non-finite number".into()))
@@ -82,7 +86,7 @@ pub(super) fn service_value(data: ServiceData) -> Value {
         ServiceData::Bool(b) => b.into(),
         ServiceData::Number(n) => n
             .as_i64()
-            .map(Value::Int)
+            .map(Value::Int).or_else(||n.as_u64().map(Value::Uint))
             .unwrap_or_else(|| Float(n.as_f64().unwrap()).into()),
         ServiceData::String(s) => Value::Text(s.into()),
         ServiceData::Array(v) => array(v.into_iter().map(service_value).collect()).into(),

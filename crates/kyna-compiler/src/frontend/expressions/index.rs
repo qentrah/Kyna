@@ -22,7 +22,7 @@ impl<'s> Parser<'s> {
             _ => None,
         };
         let index = match value.ty {
-            Type::Array | Type::List(_) => key
+            Type::Bytes | Type::Array | Type::List(_) => key
                 .require(Type::Int, token)
                 .map_err(|e| e.with_code("KSEM2403"))?,
             Type::Object | Type::Record(_) => key
@@ -32,6 +32,14 @@ impl<'s> Parser<'s> {
             _ => return Err(token.coded("KSEM2402", "indexing requires an array or object")),
         };
         self.expect("]")?;
+        if value.ty == Type::Bytes {
+            if self.peek().text == "=" {
+                return Err(token.coded("KSEM1505", "bytes are immutable"));
+            }
+            let byte = Type::Narrow(super::super::scope::Width::parse("u8").unwrap());
+            let read = Expr::Index(Box::new(value.expr), Box::new(index), false);
+            return Ok(Value::new(Expr::UnboxValue(byte, Box::new(read)), byte));
+        }
         let array = matches!(value.ty, Type::Array | Type::List(_));
         let optional = matches!(contract, Some((_, true)));
         let expr = match index {
@@ -44,14 +52,7 @@ impl<'s> Parser<'s> {
             } else {
                 write
             };
-            let mut item = Value::new(
-                if ty.dynamic() && !matches!(ty, Type::Num | Type::Optional(_)) {
-                    expr
-                } else {
-                    Expr::UnboxValue(ty, Box::new(expr))
-                },
-                ty,
-            );
+            let mut item = self.checked_read(expr, ty, token);
             item.field_type = Some(write);
             value = item;
         } else {

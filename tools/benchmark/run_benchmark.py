@@ -47,7 +47,7 @@ def expected_output(source: pathlib.Path) -> str:
     try:
         return path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError) as error:
-        raise RuntimeError(f"cannot read independent reference {path.name}: {error}") from error
+        raise RuntimeError(f"missing output oracle or unreadable independent reference {path.name}: {error}") from error
 
 
 def measure(binary: str, source: pathlib.Path, reps: int, root: pathlib.Path,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the interactive `ky new` wizard through a pseudo-terminal."""
+"""Exercise the interactive project wizard through a pseudo-terminal."""
 
 from __future__ import annotations
 
@@ -22,15 +22,22 @@ def main() -> int:
         print("ky new terminal verification skipped on Windows")
         return 0
 
+    cli = pathlib.Path(sys.argv[1]).resolve()
+    run_wizard(cli, ["new"], b"hello-professional\r\r", "hello-professional", "run")
+    run_wizard(cli, ["create", "api"], b"unknown\r2\r", "api", "dev")
+    print("ky new and create terminal verification passed")
+    return 0
+
+
+def run_wizard(cli: pathlib.Path, args: list[str], answers: bytes, name: str, command: str) -> None:
     import pty
 
-    cli = pathlib.Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="ky-new-") as temporary:
         root = pathlib.Path(temporary)
         pid, terminal = pty.fork()
         if pid == 0:
             os.chdir(root)
-            os.execv(str(cli), [str(cli), "new", "--no-git"])
+            os.execv(str(cli), [str(cli), *args, "--no-git"])
 
         captured = bytearray()
 
@@ -50,9 +57,7 @@ def main() -> int:
 
         try:
             drain(0.6)
-            os.write(terminal, b"hello-professional\r")
-            drain(0.8)
-            os.write(terminal, b"\r")  # Select the default minimal template.
+            os.write(terminal, answers)
 
             deadline = time.monotonic() + 8
             status = None
@@ -70,15 +75,16 @@ def main() -> int:
             os.close(terminal)
 
         rendered = captured.decode("utf-8", errors="replace")
-        project = root / "hello-professional"
+        project = root / name
         require(os.waitstatus_to_exitcode(status) == 0, rendered[-3000:])
         require((project / "kyna.toml").is_file(), "wizard did not create the manifest")
         require((project / "src/main.kyna").is_file(), "wizard did not create the entry file")
-        require("Created hello-professional" in rendered, "creation summary was not rendered")
-        require("ky run" in rendered, "next-step command was not rendered")
+        require(f"Created {name}" in rendered, "creation summary was not rendered")
+        require(f"ky {command}" in rendered, "next-step command was not rendered")
 
-    print("ky new terminal verification passed")
-    return 0
+        if args[0] == "create":
+            require("Choose 1 for minimal" in rendered, "invalid selection did not retry")
+            require((project / "kyna.lock").is_file(), "missing dependency lock")
 
 
 if __name__ == "__main__":

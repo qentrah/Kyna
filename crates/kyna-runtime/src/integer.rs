@@ -15,6 +15,14 @@ pub fn int_clamp(value: i64, low: i64, high: i64) -> i64 {
     }
     value.clamp(low, high)
 }
+pub fn checked_width(value: Value, bits: u8, signed: bool) -> i64 {
+    let n=coerce::<i64>(value);
+    let limit=1i64 << (bits - u8::from(signed));
+    if n < (if signed {-limit} else {0}) || n >= limit {
+        fail("KRT2204", &format!("integer overflow for {}{bits}",if signed {"i"}else{"u"}));
+    }
+    n
+}
 
 pub fn argument_int(index: i64) -> i64 {
     let position = usize::try_from(index)

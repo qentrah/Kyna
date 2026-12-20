@@ -206,6 +206,10 @@
         "title": "Kyna: Test Route"
       },
       {
+        "command": "kyna.openApiClient",
+        "title": "Kyna: Open API Client"
+      },
+      {
         "command": "kyna.openRoute",
         "title": "Kyna: Open Route Handler",
         "icon": "$(go-to-file)"
@@ -235,6 +239,10 @@
       "commandPalette": [
         {
           "command": "kyna.testRoute",
+          "when": "false"
+        },
+        {
+          "command": "kyna.openApiClient",
           "when": "false"
         }
       ],
@@ -354,6 +362,11 @@
           "command": "kyna.testRoute",
           "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
           "group": "kyna@1"
+        },
+        {
+          "command": "kyna.openApiClient",
+          "when": "view == kyna.routes && viewItem =~ /^kynaRoute(Get)?$/",
+          "group": "kyna@2"
         },
         {
           "command": "kyna.openRoute",

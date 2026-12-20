@@ -1,4 +1,6 @@
-use kyna_runtime::{text_lower, text_slice, text_tail, text_trim, text_upper, Text};
+use kyna_runtime::{
+    text_lower, text_slice, text_slice_len, text_tail, text_tail_len, text_trim, text_upper, Text,
+};
 use std::rc::Rc;
 
 fn check_ranges(input: &str, bounds: &[i64]) {
@@ -10,9 +12,11 @@ fn check_ranges(input: &str, bounds: &[i64]) {
         let a = normalize(start) as usize;
         let expected: String = chars[a..].iter().collect();
         assert_eq!(&*text_tail(source.clone(), start), expected, "from {start}");
+        assert_eq!(text_tail_len(source.clone(), start), length - a as i64);
         for &end in bounds {
             let b = normalize(end) as usize;
             if a <= b {
+                assert_eq!(text_slice_len(source.clone(), start, end), (b - a) as i64);
                 let expected: String = chars[a..b].iter().collect();
                 assert_eq!(
                     &*text_slice(source.clone(), start, end),

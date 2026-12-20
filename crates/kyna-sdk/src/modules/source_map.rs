@@ -151,7 +151,11 @@ impl Sources {
                     _ => "",
                 };
                 result.push(Declaration {
-                    kind: "import",
+                    kind: if t.text == "include" {
+                        "include"
+                    } else {
+                        "import"
+                    },
                     name: name.into(),
                     exported: false,
                     offset: t.offset,

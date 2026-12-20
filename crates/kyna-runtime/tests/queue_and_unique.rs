@@ -146,3 +146,27 @@ fn split_preserves_empty_fields_and_separator_boundaries() {
         assert!(actual.elements() == expected);
     }
 }
+
+#[test]
+fn uniform_prefix_stops_at_a_new_key_or_a_different_type() {
+    let mut values = vec![Value::Text("same".into()); 4096];
+    check_unique(values.clone());
+    values.push(Value::Int(1));
+    check_unique(values.clone());
+    values.pop();
+    values.push(Value::Text("other".into()));
+    check_unique(values);
+}
+
+#[test]
+fn unique_finds_a_new_key_after_queue_wrap() {
+    let queue = array(vec![Value::Int(3); 64]);
+    for _ in 0..32 {
+        dequeue(queue.clone());
+        push(queue.clone(), Value::Int(3));
+    }
+    assert!(unique(queue.clone()).elements() == vec![Value::Int(3)]);
+    dequeue(queue.clone());
+    push(queue.clone(), Value::Int(4));
+    assert!(unique(queue).elements() == vec![Value::Int(3), Value::Int(4)]);
+}

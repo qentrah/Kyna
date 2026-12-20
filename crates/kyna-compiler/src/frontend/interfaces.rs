@@ -2,7 +2,7 @@
 use super::lexer::Token;
 use super::literals::Literal;
 use super::parser::Parser;
-use super::{Diagnostic, Type};
+use super::{Diagnostic, Expr, Type};
 mod members;
 use super::intern::TypeTable;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -35,7 +35,7 @@ impl<'s> Interfaces<'s> {
     pub fn contains(&self, name: &str) -> bool {
         self.offsets.contains_key(name)
     }
-    pub fn name(&self, id: usize) -> Option<(&str, &[Type])> {
+    pub fn name(&self, id: usize) -> Option<(&'s str, &[Type])> {
         self.instances.iter().find_map(|((name, args), &instance)| {
             (instance == id).then_some((*name, args.as_slice()))
         })
@@ -91,7 +91,7 @@ impl<'s> Parser<'s> {
         }
         self.instantiate_interface(name, args)
     }
-    fn instantiate_interface(
+    pub(super) fn instantiate_interface(
         &mut self,
         name: Token<'s>,
         args: Vec<Type>,
@@ -207,7 +207,7 @@ impl<'s> Parser<'s> {
         let left = &self.interfaces.records[actual];
         let right = &self.interfaces.records[expected];
         let fits = |key: &str, actual: Type, expected: Type| {
-            if self.contracts.fits(actual, expected) {
+            if actual == expected || literal.is_some() && self.contracts.fits(actual, expected) {
                 return true;
             }
             let field = literal.and_then(|lit| lit.field(self, key));
@@ -237,5 +237,74 @@ impl<'s> Parser<'s> {
                     (!*maybe || *optional) && fits(k, *ty, *expected)
                 })
             })
+    }
+    pub(super) fn check_record(
+        &self,
+        actual: usize,
+        expected: usize,
+        mut expr: &Expr,
+    ) -> Result<(), String> {
+        while let Expr::At(_, inner) | Expr::BoxValue(inner) = expr {
+            expr = inner;
+        }
+        // A fresh literal can adopt its destination's field types. An alias
+        // retains a second writable view, so both must agree on each field.
+        let fresh = matches!(expr, Expr::Object(_));
+        let left = &self.interfaces.records[actual];
+        let right = &self.interfaces.records[expected];
+        if !right.calls.iter().all(|sig| left.calls.contains(sig)) {
+            return Err("missing required call signature".into());
+        }
+        if let Some(&(_, element)) = right.indexes.first() {
+            if left.indexes.first().is_some_and(|&(_, ty)| ty != element) {
+                return Err("incompatible index signature".into());
+            }
+            for (name, &(ty, _)) in &left.fields {
+                if !self.contracts.fits(ty, element) || (!fresh && ty != element) {
+                    return Err(format!("field '{name}' expected {element}, found {ty}"));
+                }
+            }
+            for (name, &sig) in &left.methods {
+                if !self.contracts.fits(Type::Func(sig), element) {
+                    return Err(format!("method '{name}' does not match index signature"));
+                }
+            }
+        }
+        for (name, sig) in &right.methods {
+            if left.methods.get(name) != Some(sig) {
+                return Err(format!("missing or incompatible method '{name}'"));
+            }
+        }
+        for (name, (expected, optional)) in &right.fields {
+            let Some((ty, maybe)) = left.fields.get(name) else {
+                if *optional {
+                    continue;
+                }
+                return Err(format!("missing required field '{name}'"));
+            };
+            if *maybe && !*optional {
+                return Err(format!("required field '{name}' is optional"));
+            }
+            if let (Type::Record(a), Type::Record(b)) = (*ty, *expected) {
+                if !fresh && self.interfaces.records[a] != self.interfaces.records[b] {
+                    return Err(format!(
+                        "field '{name}' has an incompatible writable record type"
+                    ));
+                }
+                let nested = match expr {
+                    Expr::Object(fields) => fields
+                        .iter()
+                        .find(|(key, _)| key == name)
+                        .map(|(_, v)| v)
+                        .unwrap_or(expr),
+                    _ => expr,
+                };
+                self.check_record(a, b, nested)
+                    .map_err(|reason| format!("in field '{name}', {reason}"))?;
+            } else if !self.contracts.fits(*ty, *expected) || (!fresh && ty != expected) {
+                return Err(format!("field '{name}' expected {expected}, found {ty}"));
+            }
+        }
+        Ok(())
     }
 }

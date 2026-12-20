@@ -30,16 +30,20 @@ struct Source {
     code: String,
     referenced_sites: Vec<bool>,
     call_wrappers: Vec<Option<CallWrapper>>,
+    wasm: bool,
+    host_imports: bool,
     gui: bool,
     science: bool,
     services: bool,
     observes_heap: bool,
     uses_error_handlers: bool,
+    futures: bool,
     private_scalars: std::collections::BTreeMap<usize, PrivateBinding>,
     frame: Frame,
 }
 #[derive(Default)]
 struct Frame {
+    array_params: std::collections::BTreeSet<usize>,
     cached_arrays: std::collections::BTreeSet<usize>,
     cells: std::collections::BTreeSet<usize>,
     loops: Vec<usize>,
@@ -96,6 +100,14 @@ fn emit_function_body(out: &mut Source, f: &Function) {
     writeln!(out, "let _frame=TRACE.then(|| rt::frame({name:?}));").unwrap();
     out.frame = Frame {
         cells: f.cells.clone(),
+        array_params: f
+            .params
+            .iter()
+            .enumerate()
+            .filter_map(|(i, ty)| {
+                (matches!(ty, Type::Array | Type::List(_)) && !f.cells.contains(&i)).then_some(i)
+            })
+            .collect(),
         local_arrays: if out.observes_heap {
             Default::default()
         } else {
@@ -126,7 +138,15 @@ fn emit_scalar_initializer(out: &mut Source, value: &Expr) {
 }
 
 fn emit_coercion(out: &mut Source, ty: Type, emit_value: impl FnOnce(&mut Source)) {
-    if matches!(ty, Type::Optional(_)) {
+    if matches!(ty, Type::U64 | Type::F32 | Type::Bytes) {
+        out.push_str("rt::coerce_union(");
+        emit_value(out);
+        write!(out, ", &[{:?}])", ty.to_string()).unwrap();
+    } else if let Type::Narrow(width) = ty {
+        out.push_str("rt::checked_width(");
+        emit_value(out);
+        write!(out, ",{},{})", width.bits, width.signed).unwrap();
+    } else if matches!(ty, Type::Optional(_)) {
         out.push_str("rt::coerce_optional(");
         emit_value(out);
         write!(out, ",{:?})", ty.to_string()).unwrap();
@@ -143,12 +163,21 @@ fn emit_coercion(out: &mut Source, ty: Type, emit_value: impl FnOnce(&mut Source
 
 fn rust_type(ty: &Type) -> &'static str {
     match ty {
-        Type::Any | Type::Optional(_) | Type::Num | Type::Func(_) | Type::Union(_) => "rt::Value",
+        Type::U64
+        | Type::F32
+        | Type::Bytes
+        | Type::Future(_)
+        | Type::Parameter(_)
+        | Type::Any
+        | Type::Optional(_)
+        | Type::Num
+        | Type::Func(_)
+        | Type::Union(_) => "rt::Value",
         Type::Null | Type::Void => "rt::Null",
         Type::Array | Type::List(_) => "rt::Array",
         Type::Char => "char",
-        Type::Object | Type::Class(_) | Type::Record(_) => "rt::Object",
-        Type::Int => "i64",
+        Type::Enum(_) | Type::Object | Type::Class(_) | Type::Record(_) => "rt::Object",
+        Type::Int | Type::Narrow(_) => "i64",
         Type::Float => "rt::Float",
         Type::Bool => "bool",
         Type::Text => "rt::Text",
@@ -164,6 +193,7 @@ fn emit_library(program: &Program) -> Source {
 fn emit_program(program: &Program, library: bool) -> Source {
     let mut out = Source {
         linked: program.linked,
+        wasm: library,
         referenced_sites: vec![false; program.sites.len()],
         call_wrappers: vec![None; program.functions.len()],
         observes_heap: local_arrays::observes_heap(program),
@@ -186,13 +216,8 @@ fn emit_program(program: &Program, library: bool) -> Source {
     if library {
         out.push_str("fn initialize<const TRACE: bool>(globals:&rt::Globals){let depth:usize=0;\n");
     } else {
-        // Select tracing once at process entry so plain-text execution pays no
-        // per-operation stack bookkeeping. Both paths use the same checked IR.
-        out.push_str("#[cold] #[inline(never)] fn traced() { run::<true>() }\n");
-        out.push_str(
-            "fn main() { if rt::json_diagnostics() { traced() } else { run::<false>() } }\n",
-        );
-        out.push_str("fn run<const TRACE: bool>() {\nlet _frame=TRACE.then(|| rt::frame(\"<module>\"));let depth:usize=0;let globals=&rt::Globals::default();\n");
+        out.push_str("fn main() { rt::run_module(run::<false>, run::<true>) }\n");
+        out.push_str("fn run<const TRACE: bool>(globals:&rt::Globals) {\nlet depth:usize=0;\n");
     }
     out.frame = Frame {
         cells: program.cells.clone(),
@@ -260,6 +285,8 @@ fn emit_program(program: &Program, library: bool) -> Source {
         )
         .unwrap();
     }
+    let futures = out.futures;
+    writeln!(out, "const HAS_FUTURES:bool={futures};").unwrap();
     out
 }
 
@@ -267,6 +294,9 @@ impl Source {
     fn append_runtime(&mut self) {
         self.push_str("mod rt {\n");
         self.push_str(kyna_runtime::RUNTIME_SOURCE);
+        if self.host_imports {
+            self.push_str(include_str!("backend/native/wasm/host.rs.in"));
+        }
         if self.services {
             self.push_str(kyna_runtime::SERVICES_SOURCE);
         }
@@ -278,4 +308,19 @@ impl Source {
         }
         self.push_str("\n}\n");
     }
+}
+
+#[test]
+fn standalone_startup_uses_the_runtime_and_wasm_keeps_host_state() {
+    let program = crate::frontend::parse("var data = []; push(data, 1);").unwrap();
+    let native = emit(&program);
+    assert!(native
+        .code
+        .contains("rt::run_module(run::<false>, run::<true>)"));
+    assert!(!native.code.contains("Globals::default()"));
+    let library = emit_library(&program);
+    assert!(!library.code.contains("rt::run_module("));
+    assert!(library
+        .code
+        .contains("fn initialize<const TRACE: bool>(globals:&rt::Globals)"));
 }

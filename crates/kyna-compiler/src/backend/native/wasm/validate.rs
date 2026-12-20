@@ -36,7 +36,18 @@ impl Check<'_> {
             match stmt {
                 Site(id) => self.site = Some(*id),
                 Print(_) => return Err(self.reject("print")),
-                Try { .. } | Throw(_) => return Err(self.reject("exception handling")),
+                Try {
+                    body,
+                    catch,
+                    finally,
+                } => {
+                    self.block(body)?;
+                    if let Some((_, block)) = catch {
+                        self.block(block)?;
+                    }
+                    self.block(finally)?;
+                }
+                Throw(v) => self.expr(v)?,
                 Let(_, v)
                 | DefineGlobal(_, v)
                 | AssignGlobal(_, v)
@@ -97,7 +108,27 @@ impl Check<'_> {
             ArgInt(_) => return Err(self.reject("argInt")),
             Builtin(b, args) => {
                 match b.runtime {
-                    "value_len"
+                    name if ["gui_", "service_", "geometry_", "ml_"]
+                        .iter()
+                        .any(|prefix| name.starts_with(prefix)) => {}
+                    "schedule"
+                    | "delay"
+                    | "run_next"
+                    | "run_tasks"
+                    | "cancel"
+                    | "yield_task"
+                    | "read_file_async"
+                    | "write_file_async"
+                    | "utf8_encode"
+                    | "utf8_decode"
+                    | "bytes_from_array"
+                    | "bytes_to_array"
+                    | "to_u64"
+                    | "to_i64"
+                    | "to_f32"
+                    | "to_f64"
+                    | "negate_single"
+                    | "value_len"
                     | "type_of"
                     | "int_div"
                     | "float_sqrt"
@@ -156,11 +187,12 @@ impl Check<'_> {
             Member(v, _)
             | OptionalMember(v, _)
             | BoxValue(v)
+            | CheckUnion(_, v)
             | UnboxValue(_, v)
             | Not(v)
             | ToFloat(v) => self.expr(v)?,
             Array(values) | Call(_, values) => self.list(values)?,
-            Invoke(f, args) => {
+            Defer(f, args) | Invoke(f, args) => {
                 self.expr(f)?;
                 self.list(args)?;
             }
@@ -191,8 +223,8 @@ impl Check<'_> {
                 self.expr(a)?;
                 self.expr(b)?;
             }
-            Int(_) | Char(_) | Global(_) | Float(_) | Null | Function(_) | SelfClosure
-            | Bool(_) | Text(_) | Local(_) => {}
+            Uint(_) | Int(_) | Char(_) | Global(_) | Float(_) | Null | Function(_)
+            | SelfClosure | Bool(_) | Text(_) | Local(_) => {}
         }
         self.site = saved;
         Ok(())

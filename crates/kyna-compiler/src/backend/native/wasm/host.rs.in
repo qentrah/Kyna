@@ -1,0 +1,133 @@
+// Postorder value streams keep integer precision and avoid a second JSON
+// implementation. Only the host may write to the public transfer buffer.
+#[link(wasm_import_module = "kyna")]
+extern "C" {
+    fn send(tag: u32, n: i64, x: f64, data: *const u8, len: usize);
+    fn call(name: *const u8, len: usize) -> i32;
+}
+thread_local! {
+    static RESPONSES:RefCell<Vec<Value>>=const{RefCell::new(Vec::new())};
+    static CALLBACKS:RefCell<BTreeMap<usize,Value>>=const{RefCell::new(BTreeMap::new())};
+    static NEXT_CALLBACK:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
+}
+fn send_value(v: Value, depth: usize) {
+    if depth > 128 {
+        fail("KHOST2010", "cyclic or deeply nested host argument");
+    }
+    let push = |tag, n, x, data: &[u8]| {
+        // The host copies any borrowed bytes synchronously.
+        unsafe { send(tag, n, x, data.as_ptr(), data.len()) }
+    };
+    match v {
+        Value::Null(_) => push(0, 0, 0., &[]),
+        Value::Bool(b) => push(1, b as i64, 0., &[]),
+        Value::Int(n) => push(2, n, 0., &[]),
+        Value::Float(f) => push(3, 0, f.0, &[]),
+        Value::Text(s) => push(4, 0, 0., s.as_bytes()),
+        Value::Char(c) => push(4, 0, 0., c.to_string().as_bytes()),
+        Value::Array(a) => {
+            let items = a.0.borrow().clone();
+            let n = items.len();
+            for item in items {
+                send_value(item, depth + 1);
+            }
+            push(5, n as i64, 0., &[]);
+        }
+        Value::Object(o) => {
+            let fields = o.0.borrow().clone();
+            let n = fields.len();
+            for (key, item) in fields {
+                send_value(key.into(), depth + 1);
+                send_value(item, depth + 1);
+            }
+            push(6, n as i64, 0., &[]);
+        }
+        Value::Uint(n) => push(7, n as i64, 0., &[]),
+        Value::Bytes(b) => push(8, 0, 0., &b),
+        Value::Single(n) => push(3, 0, n as f64, &[]),
+        callback => {
+            let id = NEXT_CALLBACK.with(|next| {
+                let id = next.get();
+                next.set(id.checked_add(1).expect("callback limit reached"));
+                id
+            });
+            CALLBACKS.with_borrow_mut(|v| v.insert(id, callback));
+            push(9, id as i64, 0., &[]);
+        }
+    }
+}
+thread_local! {
+    static RESULT_BYTES:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
+}
+#[no_mangle]
+pub extern "C" fn kyna_host_reserve(n: usize) -> *mut u8 {
+    RESULT_BYTES.with_borrow_mut(|bytes| {
+        bytes.resize(n, 0);
+        bytes.as_mut_ptr()
+    })
+}
+fn load_result(n: usize) -> Value {
+    RESULT_BYTES.with_borrow(|bytes| Value::Bytes(bytes[..n].into()))
+}
+#[no_mangle]
+pub extern "C" fn kyna_host_push(tag: u32, n: i64, x: f64) {
+    RESPONSES.with_borrow_mut(|stack| {
+        let v = match tag {
+            0 => Null.into(),
+            1 => (n != 0).into(),
+            2 => n.into(),
+            3 => Float(x).into(),
+            4 => utf8_decode(load_result(n as usize)).into(),
+            5 => array(stack.split_off(stack.len() - n as usize)).into(),
+            6 => {
+                let mut fields = stack.split_off(stack.len() - 2 * n as usize).into_iter();
+                let mut pairs = Vec::new();
+                while let Some(key) = fields.next() {
+                    pairs.push((coerce(key), fields.next().unwrap()));
+                }
+                object(pairs).into()
+            }
+            7 => Value::Uint(n as u64),
+            8 => load_result(n as usize),
+            _ => unreachable!(),
+        };
+        stack.push(v);
+    });
+}
+#[no_mangle]
+pub extern "C" fn kyna_host_release(id: usize) {
+    CALLBACKS.with_borrow_mut(|v| {
+        v.remove(&id);
+    });
+}
+#[no_mangle]
+pub extern "C" fn kyna_host_invoke(id: usize, count: usize) {
+    let f = CALLBACKS.with_borrow(|v| v[&id].clone());
+    let args = RESPONSES.with_borrow_mut(|v| v.split_off(v.len() - count));
+    super::STATE.with(|g| send_value(native_callback(g, f, 0, args), 0));
+}
+pub fn host_call(name: &'static str, args: Vec<Value>) -> Value {
+    // Start a fresh argument frame even after a failed conversion.
+    unsafe { send(10, 0, 0., std::ptr::null(), 0) };
+    for arg in args {
+        send_value(arg, 0);
+    }
+    // Host writes one result or one error message before returning.
+    let status = unsafe { call(name.as_ptr(), name.len()) };
+    let result = RESPONSES
+        .with_borrow_mut(|v| v.pop())
+        .unwrap_or_else(|| fail("KHOST2010", "missing host result"));
+    if status != 0 {
+        fail("KHOST2010", &result.to_string());
+    }
+    result
+}
+pub fn host_future(g: &Globals, name: &'static str, args: Vec<Value>) -> Value {
+    defer_call(
+        g,
+        closure(args.len(), vec![], move |_, _, _, args| {
+            host_call(name, args)
+        }),
+        args,
+    )
+}

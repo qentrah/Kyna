@@ -4,6 +4,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 
+const { needsSemicolon } = require('./src/statement-ending');
 const languageSelector = { language: 'kyna', scheme: 'file' };
 const manifestSelector = { language: 'kyna-manifest', scheme: 'file' };
 const { executable } = require('./src/cli');
@@ -99,6 +100,14 @@ function activate(context) {
     vscode.commands.registerCommand('kyna.configureProject', resource => configureProject(resource).then(() => projectProvider.refresh())),
     vscode.commands.registerCommand('kyna.openManifest', resource => openManifest(resource)),
     vscode.commands.registerCommand('kyna.openProjectFile', (file, line) => openProjectFile(file, line)),
+    vscode.commands.registerCommand('kyna.openApiClient', item => {
+      const route = item?.route || item;
+      if (!route?.registryFile) return;
+      const root = path.resolve(path.dirname(route.registryFile), '../..');
+      const { host, port } = readServerAddress(root);
+      const address = host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host;
+      require('./src/api-client').openApiClient(new URL('http://' + address + ':' + port).origin, route);
+    }),
     vscode.commands.registerCommand('kyna.testRoute', item => {
       const route = item?.route || item;
       if (!route?.registryFile) return;
@@ -118,6 +127,15 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider(languageSelector, completionProvider, '.', '"', '/', '(', '{', ','),
     vscode.languages.registerCompletionItemProvider(manifestSelector, manifestCompletionProvider, '[', '=', ' '),
     vscode.languages.registerSignatureHelpProvider(languageSelector, signatureProvider, '(', ','),
+    vscode.languages.registerOnTypeFormattingEditProvider(languageSelector, {
+      provideOnTypeFormattingEdits(document, position) {
+        if (!position.line) return [];
+        const previous = document.lineAt(position.line - 1);
+        const before = document.getText(new vscode.Range(new vscode.Position(0, 0), previous.range.end));
+        if (!needsSemicolon(before, document.lineAt(position.line).text)) return [];
+        return [vscode.TextEdit.insert(new vscode.Position(position.line - 1, previous.text.trimEnd().length), ';')];
+      }
+    }, '\n'),
     vscode.languages.registerDefinitionProvider(languageSelector, definitionProvider),
     vscode.languages.registerHoverProvider(languageSelector, hoverProvider),
     vscode.languages.registerDocumentSymbolProvider(languageSelector, symbolProvider),

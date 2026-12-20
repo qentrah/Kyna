@@ -1,0 +1,9 @@
+fn checksum(n: int): int {
+    var ids: array<int> = [];
+    loop (var i = 0; i < n; i = i + 1) { push(ids, i); }
+    var total = 0;
+    loop (var i = 0; i < len(ids); i = i + 1) { total = total + ids[i]; }
+    return total;
+}
+
+print(checksum(argInt(0)));
