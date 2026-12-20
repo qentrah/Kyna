@@ -102,11 +102,16 @@ def invoke(binary, mode, file):
     return completed.returncode, completed.stdout, errors, completed.stderr
 
 
-def cli_source(source):
+def cli_source(source: str) -> str:
     # fc361b3's parser-only fixture checks the shape of the declaration.
     # Supply the missing parent for semantic checking on both sides.
     if source == 'intf Named<T> extends Base { name?: str; value: T; (a: int): str; [key: str]: int; }':
         return 'intf Base {}\n' + source
+    # The old optional-member fixture used a default-private field. Both
+    # compilers must accept omission of the optional member with a public one.
+    if source == ('intf WithOptional { required: int; optional?: str; } '
+                  'class Slim implements WithOptional { required: int = 0; }'):
+        return source.replace('required: int = 0;', 'public required: int = 0;')
     return source
 
 
