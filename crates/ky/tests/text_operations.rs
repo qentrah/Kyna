@@ -160,3 +160,18 @@ true true",
             .contains("found int?"));
     }
 }
+
+#[test]
+fn immediate_text_lengths_preserve_scalars_and_evaluate_once() {
+    check_both(
+        r#"var calls = 0;
+fn take():str { calls = calls + 1; return "  İß🙂  "; }
+print(len(textLower(take())), len(textUpper(take())), len(textTrim(take())), calls);
+print(len(textTrim("")), len(textTrim("   ")), len(textTrim("　é　")));
+try { print(len(textLower(textSlice("a", 3)))); } catch(e) { print(e.code); }
+"#,
+        "7 7 3 3
+0 0 1
+KTEXT2002",
+    );
+}

@@ -25,7 +25,7 @@ pub(super) fn emit_fetch_text(out: &mut Source, callee: &Expr) -> bool {
     true
 }
 
-pub(super) fn emit_slice_len(out: &mut Source, args: &[Expr]) -> bool {
+pub(super) fn emit_immediate_len(out: &mut Source, args: &[Expr]) -> bool {
     let [Expr::BoxValue(value)] = args else {
         return false;
     };
@@ -35,16 +35,31 @@ pub(super) fn emit_slice_len(out: &mut Source, args: &[Expr]) -> bool {
     let Expr::Builtin(op, bounds) = inner.as_ref() else {
         return false;
     };
-    if op.runtime != "array_slice" {
-        return false;
-    }
+    let helper = match op.runtime {
+        "array_slice" => "array_slice_len",
+        // Kyna case conversion maps each scalar to exactly one scalar.
+        "text_lower" | "text_upper" => "text_len",
+        "text_trim" => "text_trim_len",
+        _ => return false,
+    };
     out.referenced_sites[*site] = true;
     write!(
         out,
-        "{{let _operation=TRACE.then(|| rt::operation(SITE{site}));rt::array_slice_len("
+        "{{let _operation=TRACE.then(|| rt::operation(SITE{site}));rt::{helper}("
     )
     .unwrap();
     emit_list(out, bounds);
     out.push_str(")}");
     true
+}
+
+#[test]
+fn immediate_lengths_do_not_materialize_text() {
+    let program = crate::frontend::parse(
+        r#"fn sizes(s:str):int { return len(textLower(s))+len(textUpper(s))+len(textTrim(s)); }"#,
+    )
+    .unwrap();
+    let source = crate::backend::emit(&program);
+    assert_eq!(source.code.matches("rt::text_len(").count(), 2);
+    assert!(source.code.contains("rt::text_trim_len("));
 }

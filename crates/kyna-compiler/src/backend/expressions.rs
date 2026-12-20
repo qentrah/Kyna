@@ -23,7 +23,7 @@ pub(super) fn without_site(mut expr: &Expr) -> &Expr {
 }
 
 mod immediate;
-use immediate::{emit_fetch_text, emit_slice_len};
+use immediate::{emit_fetch_text, emit_immediate_len};
 
 pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
     if let Some(literal) = fold_literal(expr) {
@@ -205,7 +205,7 @@ pub(super) fn emit_expr(out: &mut Source, expr: &Expr) {
             out.push_str(" })");
         }
         Expr::Builtin(builtin, args) => {
-            if builtin.runtime == "value_len" && emit_slice_len(out, args) {
+            if builtin.runtime == "value_len" && emit_immediate_len(out, args) {
                 return;
             }
             if let Some((slot, operation)) = local_arrays::array_builtin(builtin.runtime, args) {

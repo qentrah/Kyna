@@ -28,9 +28,21 @@ pub fn text_contains(text: Text, needle: Text) -> bool {
     text.contains(&*needle)
 }
 
-pub fn text_trim(text: Text) -> Text {
+fn trimmed_text(text: &str) -> &str {
+    // Printable ASCII at both ends rules out any trimming.
+    if let [b'!'..=b'~', .., b'!'..=b'~'] = text.as_bytes() {
+        return text;
+    }
     // utf8proc's separators and ASCII whitespace exclude NEXT LINE (U+0085).
-    let trimmed = text.trim_matches(|c: char| c != '\u{85}' && c.is_whitespace());
+    text.trim_matches(|c: char| c != '\u{85}' && c.is_whitespace())
+}
+
+pub fn text_trim_len(text: Text) -> i64 {
+    trimmed_text(&text).chars().count() as i64
+}
+
+pub fn text_trim(text: Text) -> Text {
+    let trimmed = trimmed_text(&text);
     if trimmed.len() == text.len() {
         text
     } else {
