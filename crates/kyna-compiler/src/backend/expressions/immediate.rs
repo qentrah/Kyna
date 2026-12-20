@@ -46,6 +46,8 @@ pub(super) fn emit_immediate_len(out: &mut Source, args: &[Expr]) -> bool {
         "array_slice" => "array_slice_len",
         // Kyna case conversion maps each scalar to exactly one scalar.
         "text_lower" | "text_upper" => "text_len",
+        "text_slice" => "text_slice_len",
+        "text_tail" => "text_tail_len",
         "text_trim" => "text_trim_len",
         _ => return false,
     };
@@ -63,12 +65,14 @@ pub(super) fn emit_immediate_len(out: &mut Source, args: &[Expr]) -> bool {
 #[test]
 fn immediate_lengths_do_not_materialize_text() {
     let program = crate::frontend::parse(
-        r#"fn sizes(s:str):int { return len(textLower(s))+len(textUpper(s))+len(textTrim(s)); }"#,
+        r#"fn sizes(s:str):int { return len(textLower(s))+len(textUpper(s))+len(textTrim(s))+len(textSlice(s,0,1))+len(textSlice(s,-1)); }"#,
     )
     .unwrap();
     let source = crate::backend::emit(&program);
     assert_eq!(source.code.matches("rt::text_len(").count(), 2);
     assert!(source.code.contains("rt::text_trim_len("));
+    assert!(source.code.contains("rt::text_slice_len("));
+    assert!(source.code.contains("rt::text_tail_len("));
 }
 
 #[test]

@@ -191,3 +191,21 @@ print(unique([0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,4]));
         "[1, 2] [9]\n2\n3\n[0, 1, 2, 3, 4]",
     );
 }
+
+#[test]
+fn slice_lengths_preserve_argument_order_and_range_diagnostics() {
+    check_both(
+        r#"var calls = 0;
+fn bound():int { calls = calls + 1; return calls - 4; }
+const s = "é🌏字a";
+print(len(textSlice(s,bound(),bound())), calls);
+print(len(textSlice(s,-3)), len(textSlice(s,1,-1)), len(textSlice(s,-2,4)));
+try { print(len(textSlice(s,-5,-1))); } catch(e) { print(e.code,e.message); }
+try { print(len(textSlice(s,5))); } catch(e) { print(e.code,e.message); }
+"#,
+        "1 2
+3 2 2
+KTEXT2002 text slice [-5, -1) is outside length 4
+KTEXT2002 text slice [5, 4) is outside length 4",
+    );
+}

@@ -110,8 +110,8 @@ pub fn text_replace(text: Text, needle: Text, replacement: Text) -> Text {
     text.replace(&*needle, &replacement).into()
 }
 
-fn slice(text: Text, start: i64, end: Option<i64>) -> Text {
-    let Some(range) = text_range(&text, start, end) else {
+fn checked_slice(text: &str, start: i64, end: Option<i64>) -> &str {
+    let Some(range) = text_range(text, start, end) else {
         let length = text.chars().count() as i64;
         let end = end.unwrap_or(length);
         fail(
@@ -119,10 +119,29 @@ fn slice(text: Text, start: i64, end: Option<i64>) -> Text {
             &format!("text slice [{start}, {end}) is outside length {length}"),
         );
     };
-    if range.len() == text.len() {
+    &text[range]
+}
+
+fn slice(text: Text, start: i64, end: Option<i64>) -> Text {
+    let part = checked_slice(&text, start, end);
+    if part.len() == text.len() {
         return text;
     }
-    text[range].into()
+    part.into()
+}
+
+pub fn text_slice_len(text: Text, start: i64, end: i64) -> i64 {
+    let part = checked_slice(&text, start, Some(end));
+    // Validated bounds measured from the same end are already scalar offsets.
+    if (start < 0) == (end < 0) {
+        end - start
+    } else {
+        part.chars().count() as i64
+    }
+}
+
+pub fn text_tail_len(text: Text, start: i64) -> i64 {
+    checked_slice(&text, start, None).chars().count() as i64
 }
 
 pub fn text_slice(text: Text, start: i64, end: i64) -> Text {
